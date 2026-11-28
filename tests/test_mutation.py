@@ -3129,6 +3129,19 @@ def test_the_check_runs_in_processes() -> None:
         assert isinstance(running, ProcessPoolExecutor)
 
 
+@pytest.mark.parametrize(("platform", "expected"), [("win32", 61), ("linux", 100)])
+def test_the_processes_stay_below_the_limit_of_windows(
+    monkeypatch: pytest.MonkeyPatch, platform: str, expected: int
+) -> None:
+    # ProcessPoolExecutor raises a ValueError above 61 processes on Windows.
+    monkeypatch.setattr(sys, "platform", platform)
+    monkeypatch.setattr(mutation, "ProcessPoolExecutor", ThreadPoolExecutor)
+    with mutation.pool(100) as running:
+        assert isinstance(running, ThreadPoolExecutor)
+        # The executor has no public attribute for the number of its workers.
+        assert running._max_workers == expected
+
+
 @pytest.mark.parametrize(
     ("entries", "changed", "expected"),
     [

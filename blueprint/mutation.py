@@ -38,6 +38,7 @@ import inspect
 import json
 import math
 import re
+import sys
 import tomllib
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -1745,7 +1746,7 @@ def survivors_text(report: Report) -> str:
 # ---------------------------------------------------------------- the mutants of a pull request
 
 # What mutmut reads besides the code: a change of one of them checks every file, as
-# does a change of how the check itself runs.
+# does a change of how the check itself runs, whose commands are in cli.py.
 EVERY_FILE = frozenset(
     {
         ".github/mutation-requirements.txt",
@@ -1756,8 +1757,13 @@ EVERY_FILE = frozenset(
         ".github/workflows/mutation.yml",
         ".github/blueprint/mutation.py",
         "blueprint/mutation.py",
+        ".github/blueprint/cli.py",
+        "blueprint/cli.py",
     }
 )
+# The most processes that ProcessPoolExecutor takes on Windows, where it raises a
+# ValueError above it.
+WINDOWS_WORKERS = 61
 # The generated lines before and after the error that the summary shows.
 AROUND = 3
 # mutmut's own generator, which `mutmut run` calls for each file. mutmut has no
@@ -1969,6 +1975,8 @@ def invalid_in(path: str) -> Invalid | None:
 
 def pool(workers: int) -> Executor:
     """One process for each CPU: the mutants of a large project take minutes of CPU."""
+    if sys.platform == "win32":
+        workers = min(workers, WINDOWS_WORKERS)
     return ProcessPoolExecutor(max_workers=workers)
 
 
