@@ -5,7 +5,7 @@ config:
 ---
 flowchart TB
     accTitle: Wie die Mutationstests laufen
-    accDescr: Einmal pro Woche, auf Abruf und für einen Pull Request, der ändert, wie sie laufen, führt der Mutation-Workflow die Mutanten aus. Für Python teilt der Plan den Code in Teile mit etwa gleich vielen Mutanten, ein Pull Request probiert eine Stichprobe davon in einem Teil aus, und ein Job führt die Tests einmal aus und zeichnet auf, welche Tests jede Funktion erreichen: die Stats von mutmut, die jeder Teil lädt. mutmut führt jeden Teil in einem eigenen Job aus, in einer Kopie des Repositorys und ohne die Tests mit der Markierung mutation_unsafe; Infection ändert das PHP einer Nextcloud-App, mit dem Bootstrap ihrer Tests. Die Zusammenfassung zeigt einen Wert und zuerst die Überlebenden, die die Logik ändern, mit ihren Änderungen, das Artefakt bewahrt sie auf und das Dashboard zeigt den Wert. Fällt der Wert des Standard-Branches unter den besten der Läufe davor, öffnet sich ein Issue, das sich schließt, sobald ein Lauf wieder dort ist. Ein Lauf, der nichts gemessen hat, schlägt fehl und nennt die Tests, die ohne jeden Mutanten fehlschlugen; schlagen sie in den Stats fehl, startet kein Teil.
+    accDescr: Einmal pro Woche, auf Abruf und für einen Pull Request, der ändert, wie sie laufen, führt der Mutation-Workflow die Mutanten aus. Für Python teilt der Plan den Code in Teile mit etwa gleich vielen Mutanten, ein Pull Request probiert eine Stichprobe davon in einem Teil aus, und ein Job führt die Tests einmal aus und zeichnet auf, welche Tests jede Funktion erreichen: die Stats von mutmut, die jeder Teil lädt. mutmut führt jeden Teil in einem eigenen Job aus, in einer Kopie des Repositorys und ohne die Tests mit der Markierung mutation_unsafe; Infection ändert das PHP einer Nextcloud-App, mit dem Bootstrap ihrer Tests. Die Zusammenfassung zeigt einen Wert und zuerst die Überlebenden, die die Logik ändern, mit ihren Änderungen, das Artefakt bewahrt sie auf und das Dashboard zeigt den Wert. Fällt der Wert des Standard-Branches unter den besten der Läufe davor, öffnet sich ein Issue, das sich schließt, sobald ein Lauf wieder dort ist. Ein Lauf, der nichts gemessen hat, schlägt fehl und nennt die Tests, die ohne jeden Mutanten fehlschlugen; schlagen sie in den Stats fehl, startet kein Teil. Jeder Pull Request, der ändert, was mutmut liest, erzeugt die Mutanten des Pythons, das er ändert, nach einer Änderung von mutmut oder seiner Konfiguration die von allem, und schlägt an der def jeder Funktion fehl, deren Mutant kein gültiges Python ist, damit der wöchentliche Lauf nicht vor seinem ersten Mutanten stoppt.
 
     start["Einmal pro Woche · auf Abruf<br>ein Pull Request, der<br>mutation.yml oder mutmut ändert"]
     plan["Der Plan<br>das Python in Teilen mit<br>etwa gleich vielen Mutanten"]
@@ -16,6 +16,9 @@ flowchart TB
     dashboard["`Das Dashboard<br>*gefangene Mutanten*`"]
     issue["Ein Issue: Mutation score dropped<br>schließt sich, sobald ein Lauf wieder dort ist"]
     fail["Der Lauf schlägt fehl<br>mit den Tests, die ohne<br>jeden Mutanten fehlschlagen"]
+    pr["Jeder Pull Request<br>der das Python ändert<br>oder was mutmut liest"]
+    mutants["mutation mutants, ein Job<br>der Generator von mutmut: Ist<br>jeder Mutant gültiges Python?"]
+    invalid["Der Check schlägt fehl<br>an der def der Funktion<br>deren Mutant kein Python ist"]
 
     start --> plan
     plan --> stats
@@ -28,10 +31,12 @@ flowchart TB
     stats -. "ein Test schlägt fehl" .-> fail
     python -. "nichts gemessen" .-> fail
     php -. "nichts gemessen" .-> fail
+    pr --> mutants
+    mutants -. "ein Mutant ist kein Python" .-> invalid
 
     classDef bot fill:#526cfe2e,stroke:#526cfe,stroke-width:2px
     classDef done fill:#16a34a2e,stroke:#16a34a,stroke-width:2px
     classDef person fill:#f59e0b2e,stroke:#f59e0b,stroke-width:2px
-    class plan,stats,python,php bot
+    class plan,stats,python,php,mutants bot
     class score,dashboard done
     class issue person

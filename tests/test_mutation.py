@@ -5,12 +5,17 @@ from __future__ import annotations
 
 import ast
 import fnmatch
+import importlib.metadata
 import json
 import re
 import subprocess
+import sys
 from collections.abc import Collection, Sequence
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from types import ModuleType, SimpleNamespace
 from typing import Any
 
 import pytest
@@ -18,6 +23,7 @@ import pytest
 from blueprint import cli, mutation
 from blueprint.github import Api
 from blueprint.mutation import (
+    EVERY_FILE,
     LOGIC,
     MOST_FAILING,
     MOST_KEPT,
@@ -2671,3 +2677,560 @@ def test_a_report_of_infection_without_a_score_fails(
     data = json.loads((out / "mutation.json").read_text(encoding="utf-8"))
     assert data["complete"] is False
     assert not (out / "previous.json").exists()
+
+
+# ---------------------------------------------------------------- the mutants of a pull request
+
+# The function of Dennis-Otto/issue-assistant#573, whose wrapped `not` mutmut 3.8.1
+# writes without its parentheses, and what it generates: the copy of the original and
+# the mutant that drops the `not`, which isn't Python.
+MARKUP = '''class Searches:
+    def comment_end(self, opening: int) -> int:
+        """Where the comment ends, or -1."""
+        start, found = self.comment
+        if (
+            not start
+            <= opening
+            <= (len(self.text) if found < 0 else found - 3)
+        ):
+            found = self.text.find("-->", opening)
+        return found
+'''
+BROKEN = """class Searches:
+    def xǁSearchesǁcomment_end__mutmut_orig(self, opening: int) -> int:
+        start, found = self.comment
+        return found
+
+    def xǁSearchesǁcomment_end__mutmut_2(self, opening: int) -> int:
+        start, found = self.comment
+        if start
+            <= opening
+            <= (len(self.text) if found < 0 else found - 3):
+            found = self.text.find("-->", opening)
+        return found
+"""
+BROKEN_SPANS = {
+    "xǁSearchesǁcomment_end__mutmut_orig": (2, 4),
+    "xǁSearchesǁcomment_end__mutmut_2": (6, 12),
+}
+MUTANT = "issue_assistant.markup.xǁSearchesǁcomment_end__mutmut_2"
+PYTHON_PROJECT = {
+    ".python-version": "3.12\n",
+    ".github/mutation-requirements.txt": "mutmut==3.8.1\n",
+    "src/demo/__init__.py": "",
+}
+
+
+@dataclass(frozen=True)
+class Span:
+    """LineSpan of mutmut: 1-based and inclusive."""
+
+    start: int
+    end: int
+
+
+@dataclass(frozen=True)
+class Mutated:
+    """MutatedFile of mutmut, as mutate_file_contents returns it."""
+
+    code: str
+    line_span_by_function_name: dict[str, Span]
+
+
+def mutated(code: str, spans: dict[str, tuple[int, int]]) -> Mutated:
+    return Mutated(code, {name: Span(*lines) for name, lines in spans.items()})
+
+
+PROBED = mutated(
+    "def x_probe__mutmut_orig(a):\n    return a + 1\n\n"
+    "def x_probe__mutmut_1(a):\n    return a - 1\n",
+    {"x_probe__mutmut_orig": (1, 2), "x_probe__mutmut_1": (4, 5)},
+)
+VALID = mutated("def x_f__mutmut_1():\n    return 2\n", {"x_f__mutmut_1": (1, 2)})
+
+
+class Rejected(Exception):
+    """ParserSyntaxError of libcst."""
+
+
+@dataclass
+class Settings:
+    """The configuration of mutmut, with its should_mutate()."""
+
+    excluded: Collection[str] = ()
+
+    def should_mutate(self, path: Path) -> bool:
+        return path.as_posix() not in self.excluded
+
+
+def fake_mutmut(
+    monkeypatch: pytest.MonkeyPatch,
+    outputs: dict[str, Mutated | None],
+    *,
+    walked: Sequence[str] = (),
+    excluded: Collection[str] = (),
+    mutate: Any = None,
+) -> list[str]:
+    """mutmut's generator, which answers with the outputs by the path of each file and
+    raises the error of libcst for None, its configuration and its walk of the source
+    paths, with threads in place of processes. The paths that it mutated."""
+    calls: list[str] = []
+
+    def mutate_file_contents(
+        filename: str,
+        code: str,
+        covered_lines: set[int] | None = None,
+        coverage_excluded_lines: set[int] | None = None,
+    ) -> Mutated:
+        # As mutmut run calls it without mutate_only_covered_lines.
+        assert covered_lines is None
+        assert coverage_excluded_lines == set()
+        calls.append(filename)
+        found = {"probe.py": PROBED, **outputs}[filename]
+        if found is None:
+            raise Rejected("unsupported syntax")
+        return found
+
+    modules = {
+        "mutmut": ModuleType("mutmut"),
+        "mutmut.mutation": ModuleType("mutmut.mutation"),
+        "mutmut.mutation.file_mutation": ModuleType("mutmut.mutation.file_mutation"),
+        "mutmut.configuration": ModuleType("mutmut.configuration"),
+        "mutmut.utils": ModuleType("mutmut.utils"),
+        "mutmut.utils.file_utils": ModuleType("mutmut.utils.file_utils"),
+        "libcst": ModuleType("libcst"),
+    }
+    modules["mutmut.mutation.file_mutation"].__dict__.update(
+        mutate_file_contents=mutate or mutate_file_contents
+    )
+    modules["libcst"].__dict__.update(ParserSyntaxError=Rejected)
+    modules["mutmut.configuration"].__dict__.update(config=lambda: Settings(excluded))
+    # Paths of the system, as mutmut walks them: with backslashes on Windows.
+    modules["mutmut.utils.file_utils"].__dict__.update(
+        walk_source_files=lambda: iter(Path(path) for path in walked)
+    )
+    for name, module in modules.items():
+        monkeypatch.setitem(sys.modules, name, module)
+    monkeypatch.setattr(mutation, "pool", ThreadPoolExecutor)
+    return calls
+
+
+def test_the_check_names_the_function_whose_mutant_is_no_python(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    files(tmp_path, {"issue_assistant/markup.py": MARKUP})
+    fake_mutmut(
+        monkeypatch,
+        {"issue_assistant/markup.py": mutated(BROKEN, BROKEN_SPANS)},
+        walked=["issue_assistant/markup.py"],
+    )
+
+    assert cli.main(["mutation", "mutants"], root=tmp_path) == 1
+
+    captured = capsys.readouterr()
+    # The annotation on the def of the function, with the module, the function, the
+    # mutant and the message of the parser.
+    assert captured.err == (
+        "::error file=issue_assistant/markup.py,line=2,title=mutmut writes invalid "
+        "Python::mutmut writes invalid Python for Searches.comment_end of "
+        f"issue_assistant.markup: its mutant {MUTANT} doesn't parse (expected ':'), "
+        "so the weekly run of the mutation tests would stop before any mutant. Write "
+        "the construct another way that means the same; the summary of the job shows "
+        "the generated lines.\n"
+    )
+    # The summary shows the generated lines around the error, the line of it marked.
+    assert captured.out.startswith("### mutmut writes invalid Python\n\n")
+    assert (
+        "- `Searches.comment_end` in `issue_assistant/markup.py`: the mutant "
+        f"`{MUTANT}` doesn't parse, `expected ':'`.\n"
+    ) in captured.out
+    assert (
+        "```text\n"
+        "   5 |\n"
+        "   6 |     def xǁSearchesǁcomment_end__mutmut_2(self, opening: int) -> int:\n"
+        "   7 |         start, found = self.comment\n"
+        ">  8 |         if start\n"
+        "   9 |             <= opening\n"
+        "  10 |             <= (len(self.text) if found < 0 else found - 3):\n"
+        '  11 |             found = self.text.find("-->", opening)\n'
+        "```\n"
+    ) in captured.out
+
+
+def test_valid_mutants_pass(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    files(tmp_path, {"demo/core.py": "def f():\n    return 1\n"})
+    calls = fake_mutmut(monkeypatch, {"demo/core.py": VALID}, walked=["demo/core.py"])
+
+    assert cli.main(["mutation", "mutants"], root=tmp_path) == 0
+
+    captured = capsys.readouterr()
+    assert captured.out == "mutmut writes valid Python for every mutant of 1 file.\n"
+    assert captured.err == ""
+    # The probe first, then the file.
+    assert calls == ["probe.py", "demo/core.py"]
+
+
+def test_the_check_names_every_file_whose_mutants_are_no_python(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # mutmut run stops at the first one; the check goes on to the end.
+    names = ["issue_assistant/markup.py", "issue_assistant/other.py", "demo.py"]
+    files(tmp_path, dict.fromkeys(names, MARKUP))
+    broken = mutated(BROKEN, BROKEN_SPANS)
+    fake_mutmut(
+        monkeypatch,
+        {names[0]: broken, names[1]: broken, names[2]: VALID},
+        walked=names,
+    )
+
+    assert cli.main(["mutation", "mutants"], root=tmp_path) == 1
+
+    captured = capsys.readouterr()
+    assert captured.err.count("::error ") == 2
+    assert "file=issue_assistant/markup.py,line=2," in captured.err
+    assert "file=issue_assistant/other.py,line=2," in captured.err
+    assert "`issue_assistant.other.xǁSearchesǁcomment_end__mutmut_2`" in captured.out
+    assert f"`{MUTANT}`" in captured.out
+
+
+def test_a_file_that_libcst_cant_read_is_left_as_mutmut_leaves_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # mutmut copies such a file without any mutant, with a warning only.
+    files(tmp_path, {"demo/new.py": "match x:\n    case 1: pass\n"})
+    fake_mutmut(monkeypatch, {"demo/new.py": None}, walked=["demo/new.py"])
+
+    assert cli.main(["mutation", "mutants"], root=tmp_path) == 0
+
+    assert capsys.readouterr().out == (
+        "mutmut writes valid Python for every mutant of 1 file.\n"
+    )
+
+
+def test_the_check_takes_the_files_that_mutmut_mutates(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Of the changed files those that mutmut's should_mutate() takes, by only_mutate
+    # and do_not_mutate; a deleted file is gone from its walk.
+    files(tmp_path, {"demo/a.py": "", "demo/b.py": "", "demo/c.py": ""})
+    (tmp_path / "changed.txt").write_text(
+        "demo/a.py\ndemo/b.py\ndemo/gone.py\n\nREADME.md\n", encoding="utf-8"
+    )
+    calls = fake_mutmut(
+        monkeypatch,
+        {"demo/a.py": VALID, "demo/b.py": VALID, "demo/c.py": VALID},
+        walked=[str(Path("demo/a.py")), str(Path("demo/b.py")), "demo/c.py"],
+        excluded=["demo/b.py"],
+    )
+
+    files_list = str(tmp_path / "changed.txt")
+    assert cli.main(["mutation", "mutants", "--files", files_list], root=tmp_path) == 0
+
+    assert calls == ["probe.py", "demo/a.py"]
+    assert capsys.readouterr().out == (
+        "mutmut writes valid Python for every mutant of 1 file.\n"
+    )
+
+
+def test_a_pull_request_whose_changes_mutmut_doesnt_mutate_passes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "changed.txt").write_text("demo/gone.py\n", encoding="utf-8")
+    calls = fake_mutmut(monkeypatch, {}, walked=["demo/a.py"])
+
+    files_list = str(tmp_path / "changed.txt")
+    assert cli.main(["mutation", "mutants", "--files", files_list], root=tmp_path) == 0
+
+    # The probe all the same, so that an update of mutmut can't pass unchecked.
+    assert calls == ["probe.py"]
+    assert capsys.readouterr().out == (
+        "mutmut mutates none of the files that the pull request changes.\n"
+    )
+
+
+def test_every_file_of_mutmut_is_checked_without_a_list(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    files(tmp_path, {"demo/a.py": "", "demo/b.py": ""})
+    calls = fake_mutmut(
+        monkeypatch,
+        {"demo/a.py": VALID, "demo/b.py": VALID},
+        walked=["demo/b.py", "demo/a.py"],
+    )
+
+    assert cli.main(["mutation", "mutants"], root=tmp_path) == 0
+
+    assert sorted(calls) == ["demo/a.py", "demo/b.py", "probe.py"]
+    assert capsys.readouterr().out == (
+        "mutmut writes valid Python for every mutant of 2 files.\n"
+    )
+
+
+def unusable(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path, detail: str, version: str
+) -> None:
+    """The check failed with the message of a generator that it can't call."""
+    assert cli.main(["mutation", "mutants"], root=tmp_path) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err.startswith(
+        "::error title=mutmut's generator can't be called::The check calls the "
+        f"generator of mutmut {version}, mutate_file_contents of "
+        "mutmut.mutation.file_mutation, which isn't mutmut's public interface, and "
+        "can't call it as it did: "
+    )
+    assert detail in captured.err
+    # Never the code's fault.
+    assert captured.err.endswith(
+        ". That is no fault of the code: mutation mutants in blueprint/mutation.py of "
+        "the blueprint must follow the new version of mutmut.\n"
+    )
+
+
+def broken_generators() -> dict[str, tuple[str, Any]]:
+    """How an update of mutmut can break what the check calls, and what it says."""
+
+    def two_arguments(filename: str, code: str) -> Mutated:
+        return VALID
+
+    def no_spans(
+        filename: str, code: str, covered: Any = None, excluded: Any = None
+    ) -> object:
+        return SimpleNamespace(code="")
+
+    def spans_elsewhere(
+        filename: str, code: str, covered: Any = None, excluded: Any = None
+    ) -> Mutated:
+        # 0-based lines, say: the first mutant is no longer where its span says.
+        return mutated(PROBED.code, {"x_probe__mutmut_1": (3, 4)})
+
+    def no_mutant(
+        filename: str, code: str, covered: Any = None, excluded: Any = None
+    ) -> Mutated:
+        return mutated("", {})
+
+    return {
+        "signature": ("TypeError: too many positional arguments", two_arguments),
+        "result": ("AttributeError: ", no_spans),
+        "spans": (
+            "the generated function x_probe__mutmut_1 is not on the lines",
+            spans_elsewhere,
+        ),
+        "nothing": (
+            "x_probe__mutmut_1 is not on the lines that line_span_by_function_name names, []",
+            no_mutant,
+        ),
+    }
+
+
+@pytest.mark.parametrize("broken", broken_generators())
+def test_a_generator_that_changed_fails_with_its_own_message(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    broken: str,
+) -> None:
+    detail, mutate = broken_generators()[broken]
+    fake_mutmut(monkeypatch, {}, mutate=mutate)
+    monkeypatch.setattr(importlib.metadata, "version", lambda name: "9.0.0")
+
+    unusable(capsys, tmp_path, detail, "9.0.0")
+
+
+@pytest.mark.parametrize(
+    "missing",
+    [
+        "mutmut.mutation.file_mutation",
+        "libcst",
+        "mutmut.configuration",
+        "mutmut.utils.file_utils",
+    ],
+)
+def test_a_generator_that_cant_be_imported_fails_with_its_own_message(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    missing: str,
+) -> None:
+    fake_mutmut(monkeypatch, {})
+    monkeypatch.setitem(sys.modules, missing, None)
+
+    def not_installed(name: str) -> str:
+        raise importlib.metadata.PackageNotFoundError(name)
+
+    monkeypatch.setattr(importlib.metadata, "version", not_installed)
+
+    unusable(
+        capsys, tmp_path, f"ModuleNotFoundError: import of {missing}", "(not installed)"
+    )
+
+
+def test_a_generator_that_moved_fails_with_its_own_message(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake_mutmut(monkeypatch, {})
+    monkeypatch.delitem(
+        sys.modules["mutmut.mutation.file_mutation"].__dict__, "mutate_file_contents"
+    )
+    monkeypatch.setattr(importlib.metadata, "version", lambda name: "3.10.0")
+
+    unusable(
+        capsys,
+        tmp_path,
+        "AttributeError: module 'mutmut.mutation.file_mutation'",
+        "3.10.0",
+    )
+
+
+def test_an_error_outside_any_mutant_names_the_file() -> None:
+    # Such as in the code that mutmut puts between the functions: no function to name,
+    # and the annotation on the first line of the file.
+    error = SyntaxError("invalid syntax")
+    error.lineno = None
+    invalid = mutation.Invalid.of("src/demo/core.py", "x = 1\n", "x = (\n", {}, error)
+
+    assert invalid.line == 1
+    assert (invalid.function, invalid.mutant) == ("", "")
+    assert invalid.excerpt == ("> 1 | x = (",)
+    assert invalid.annotation().startswith(
+        "::error file=src/demo/core.py,line=1,title=mutmut writes invalid Python::"
+        "mutmut writes invalid Python for demo.core: its code with mutants doesn't "
+        "parse (invalid syntax)"
+    )
+    assert invalid.summary()[0] == (
+        "- `src/demo/core.py`: the code with mutants doesn't parse, `invalid syntax`."
+    )
+
+
+def test_a_mutant_of_a_function_that_the_source_hides_names_the_first_line() -> None:
+    # A function that mutmut names but the source doesn't have, as after a decorator
+    # that the estimate leaves out: the annotation goes to the first line.
+    error = SyntaxError("expected ':'")
+    error.lineno = 2
+    invalid = mutation.Invalid.of(
+        "demo,a.py",
+        "x = 1\n",
+        "def x_g__mutmut_1():\n    if a\n",
+        {"x_g__mutmut_1": (1, 2)},
+        error,
+    )
+
+    assert (invalid.line, invalid.function) == (1, "g")
+    assert invalid.mutant == "demo,a.x_g__mutmut_1"
+    # A comma of the path can't end the property of the workflow command.
+    assert invalid.annotation().startswith("::error file=demo%2Ca.py,line=1,")
+
+
+def test_the_check_runs_in_processes() -> None:
+    # The mutants of a large project take minutes of CPU: one process for each CPU.
+    with mutation.pool(1) as running:
+        assert isinstance(running, ProcessPoolExecutor)
+
+
+@pytest.mark.parametrize(
+    ("entries", "changed", "expected"),
+    [
+        # A Nextcloud app has Infection, which counts a mutant that isn't PHP.
+        ({"appinfo/info.xml": "<info/>"}, ["lib/A.php"], ("none", [])),
+        # A project without the pin of mutmut has no mutation tests.
+        ({".python-version": "3.12\n"}, ["src/demo/core.py"], ("none", [])),
+        # Every file on a schedule and by hand.
+        (PYTHON_PROJECT, None, ("every", [])),
+        # A change of what mutmut reads besides the code.
+        *(
+            (PYTHON_PROJECT, ["README.md", name], ("every", []))
+            for name in sorted(EVERY_FILE)
+        ),
+        # The changed files of the source paths.
+        (
+            PYTHON_PROJECT,
+            [
+                "src/demo/core.py",
+                "src/demo/core.py",
+                "tests/test_core.py",
+                "src/x.txt",
+                "srcs/a.py",
+            ],
+            ("files", ["src/demo/core.py"]),
+        ),
+        (PYTHON_PROJECT, ["README.md", "tests/test_core.py"], ("unchanged", [])),
+        (PYTHON_PROJECT, [], ("unchanged", [])),
+        # A file that the pull request deletes, or renames away, has no mutants left.
+        (PYTHON_PROJECT, ["src/demo/gone.py"], ("unchanged", [])),
+        # The source paths of the project's own configuration.
+        (
+            {
+                **PYTHON_PROJECT,
+                "pyproject.toml": '[tool.mutmut]\nsource_paths = ["./lib/"]\n',
+            },
+            ["lib/a.py", "src/demo/core.py"],
+            ("files", ["lib/a.py"]),
+        ),
+        (
+            {
+                **PYTHON_PROJECT,
+                "setup.cfg": "[mutmut]\nsource_paths=\n    lib\n    one.py\n",
+            },
+            [],
+            ("unchanged", []),
+        ),
+        # A configuration without source paths leaves them to mutmut's guess: every
+        # changed file of Python may be one of them.
+        (
+            {**PYTHON_PROJECT, "setup.cfg": "[mutmut]\ndo_not_mutate=\n    x.py\n"},
+            ["lib/a.py", "tests/test_a.py", "README.md"],
+            ("files", ["lib/a.py", "tests/test_a.py"]),
+        ),
+    ],
+)
+def test_the_changes_that_the_check_of_the_mutants_takes(
+    tmp_path: Path,
+    entries: dict[str, str],
+    changed: list[str] | None,
+    expected: tuple[str, list[str]],
+) -> None:
+    # Every changed file is there, but one that the pull request deletes.
+    there = {name: "" for name in changed or [] if "gone" not in name}
+    root = files(tmp_path, {**there, **entries})
+
+    assert mutation.changes(root, changed) == expected
+
+
+def test_a_project_with_a_configuration_checks_its_own_source_paths(
+    tmp_path: Path,
+) -> None:
+    root = files(
+        tmp_path,
+        {
+            **PYTHON_PROJECT,
+            "setup.cfg": "[mutmut]\nsource_paths=\n    lib\n    one.py\n",
+            "one.py": "",
+            "lib/x/a.py": "",
+            "src/demo/core.py": "",
+        },
+    )
+
+    assert mutation.changes(root, ["one.py", "lib/x/a.py", "src/demo/core.py"]) == (
+        "files",
+        ["lib/x/a.py", "one.py"],
+    )
+
+
+def test_the_changes_go_into_the_output_of_the_step(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = files(tmp_path / "project", {**PYTHON_PROJECT, "src/demo/core.py": ""})
+    changed = tmp_path / "changed.txt"
+    changed.write_text("src/demo/core.py\nREADME.md\n", encoding="utf-8")
+    out = tmp_path / "files.txt"
+
+    arguments = ["mutation", "changes", "--changed", str(changed), "--out", str(out)]
+    assert cli.main(arguments, root=root) == 0
+
+    assert capsys.readouterr().out == "files\n"
+    assert out.read_bytes() == b"src/demo/core.py\n"
+    # Without a list every file, and without --out no file.
+    assert cli.main(["mutation", "changes"], root=root) == 0
+    assert capsys.readouterr().out == "every\n"

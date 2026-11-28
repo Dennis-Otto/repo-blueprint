@@ -29947,7 +29947,7 @@ def test_the_pr_coach_passes_without_blueprint_py(tmp_path: Path) -> None:
                     if 'coach explain "' in line
                 ), f"{path.name}: {job_id}"
                 explained.append(path.name)
-    assert len(explained) == 33
+    assert len(explained) == 34
     done = workflow_steps.run_step(
         tmp_path,
         "ci-python.yml",
@@ -34610,17 +34610,27 @@ def test_the_mutants_run_on_the_php_of_the_tools(
 
 def test_a_pull_request_that_changes_how_the_mutants_run_tries_them() -> None:
     workflow = (ROOT / ".github/workflows/mutation.yml").read_text(encoding="utf-8")
-    events = workflow[workflow.index("\non:\n") : workflow.index("\npermissions:")]
-    for path in (
+    # No path filter: the check of the mutants reports on every pull request, and the
+    # plan runs the stats and the sample only for a change of how the mutants run.
+    assert triggers(workflow)["pull_request"] == []
+    parsed = workflow_steps.workflow("mutation.yml")
+    plan_job = job_in(parsed, "plan")
+    look = step_in(plan_job, LOOK_FOR_HOW_THE_MUTANTS_RUN)
+    reads = re.search(r"reads=\(([^)]*)\)", look["run"])
+    assert reads
+    assert reads[1].split() == [
         ".github/workflows/mutation.yml",
         ".github/mutation-requirements.txt",
         "stacks/mutation/requirements.txt",
-    ):
-        assert f"      - {path}\n" in events, path
+    ]
+    [checkout] = steps_using(plan_job, "actions/checkout")
+    assert checkout["with"] == {"persist-credentials": False, "fetch-depth": 2}
+    assert condition_of(step_in(plan_job, SPLIT_THE_CODE)) == (
+        "steps.changes.outputs.plan == 'true'"
+    )
     # The stats of a pull request take up to 25 minutes, its sample 12 more; every
     # week each takes hours. mutmut keeps the mutants it reached; Infection reports at
     # its end only, within the time of the job.
-    parsed = workflow_steps.workflow("mutation.yml")
     for key, limit, minutes in (("stats", "25m", 40), ("mutation", "12m", 25)):
         job = job_in(parsed, key)
         assert job["env"]["MUTMUT_LIMIT"] == (
@@ -34630,6 +34640,299 @@ def test_a_pull_request_that_changes_how_the_mutants_run_tries_them() -> None:
             f"${{{{ github.event_name == 'pull_request' && {minutes} || 350 }}}}"
         )
         assert scripts_of(job).count('timeout "$MUTMUT_LIMIT" mutmut run ') == 1
+
+
+LOOK_FOR_HOW_THE_MUTANTS_RUN = "Look for a change of how the mutants run"
+SPLIT_THE_CODE = "Split the code into parts of about the same number of mutants"
+LOOK_FOR_MUTATED_CHANGES = "Look for a change that mutmut reads"
+# The kinds of projects whose Python mutmut mutates, and those with mutation.yml.
+MUTATED = ["home-assistant", "github-action", "python-package"]
+WITH_MUTATION = ["blueprint", *MUTATED, "nextcloud-app"]
+
+
+@pytest.mark.parametrize("project", WITH_MUTATION)
+def test_the_check_of_the_mutants_reports_on_its_own(
+    projects: dict[str, Path], project: str
+) -> None:
+    # Without needs and without a path filter, its check reports in every pull
+    # request: one that a skipped job before it leaves out never does.
+    root = ROOT if project == "blueprint" else projects[project]
+    text = (root / ".github/workflows/mutation.yml").read_text(encoding="utf-8")
+    assert triggers(text)["pull_request"] == []
+    job = job_in(parse(text), "mutants")
+    assert job["name"] == "mutation mutants"
+    assert "needs" not in job
+    assert job["permissions"] == {"contents": "read"}
+    assert job["timeout-minutes"] == 15
+    steps = job["steps"]
+    assert steps[0]["uses"].startswith("step-security/harden-runner@")
+    assert steps[0]["with"] == {"egress-policy": "audit"}
+    [checkout] = steps_using(job, "actions/checkout")
+    # The merge commit of the pull request and main, its first parent.
+    assert checkout["with"] == {"persist-credentials": False, "fetch-depth": 2}
+    look = step_in(job, LOOK_FOR_MUTATED_CHANGES)
+    assert look["id"] == "changes"
+    assert look["env"] == {"EVENT": "${{ github.event_name }}"}
+    assert steps.index(look) == steps.index(checkout) + 1
+    # Each step after it sets up or checks only on a change, and the PR coach still
+    # explains a failure.
+    after = steps[steps.index(look) + 1 :]
+    assert after[-1] == explain_step("mutation mutants")
+    assert len(after) == 6
+    for step in after[:-1]:
+        assert condition_of(step) == "steps.changes.outputs.check == 'true'", step
+    # Only the pin of mutmut, without its dependencies such as pytest, for the Python
+    # of the project.
+    [python] = steps_using(job, "actions/setup-python")
+    assert python["with"] == {"python-version-file": ".python-version"}
+    [uv] = steps_using(job, "astral-sh/setup-uv")
+    assert uv["with"]["cache-dependency-glob"].split() == [
+        ".github/mutation-requirements.txt",
+        "stacks/mutation/requirements.txt",
+    ]
+    install = step_in(job, "Install mutmut")["run"]
+    assert (
+        'uv pip install --system --require-hashes --no-deps -r "$mutation"' in install
+    )
+    generate = step_in(job, "Generate the mutants and parse each")["run"]
+    assert 'python "$script" mutation mutants "${files[@]}"' in generate
+
+
+def the_change(tmp_path: Path, before: Sequence[str], after: Sequence[str]) -> Path:
+    """A pull request as a_change makes it, with the tool in .github/, as a checkout
+    of a repository has it."""
+    repository = a_change(tmp_path, before, after)
+    (repository / ".github").mkdir(exist_ok=True)
+    shutil.copy(ROOT / "blueprint.py", repository / ".github/blueprint.py")
+    shutil.copytree(
+        ROOT / "blueprint",
+        repository / ".github/blueprint",
+        ignore=shutil.ignore_patterns("__pycache__", "*.meta"),
+        dirs_exist_ok=True,
+    )
+    return repository
+
+
+CODE = [
+    ".python-version",
+    ".github/mutation-requirements.txt",
+    "src/demo/__init__.py",
+    "src/demo/core.py",
+]
+WITHOUT_THE_PIN = [name for name in CODE if name != ".github/mutation-requirements.txt"]
+# The files of main and of the pull request, the event, and which files it checks:
+# every file, the changed files of the code, or the reason why none.
+UNCHANGED = "The pull request changes nothing that mutmut reads."
+NO_MUTMUT = "The project has no mutation tests of mutmut."
+MUTANTS_CHANGES: dict[str, tuple[list[str], list[str], str, str | list[str]]] = {
+    "code": (CODE, [*CODE, "src/demo/new.py"], "pull_request", ["src/demo/new.py"]),
+    "deletion": ([*CODE, "src/demo/old.py"], CODE, "pull_request", UNCHANGED),
+    "tests": (CODE, [*CODE, "tests/test_core.py"], "pull_request", UNCHANGED),
+    "documents": (
+        CODE,
+        [*CODE, "README.md", "docs/index.md"],
+        "pull_request",
+        UNCHANGED,
+    ),
+    "the pin": (WITHOUT_THE_PIN, CODE, "pull_request", "every"),
+    "the pin of the blueprint": (
+        CODE,
+        [*CODE, "stacks/mutation/requirements.txt"],
+        "pull_request",
+        "every",
+    ),
+    "the Python": ([*CODE[1:], "x.txt"], CODE, "pull_request", "every"),
+    "pyproject.toml": (CODE, [*CODE, "pyproject.toml"], "pull_request", "every"),
+    "setup.cfg": (CODE, [*CODE, "setup.cfg"], "pull_request", "every"),
+    "workflow": (
+        CODE,
+        [*CODE, ".github/workflows/mutation.yml"],
+        "pull_request",
+        "every",
+    ),
+    "the check": (
+        CODE,
+        [*CODE, ".github/blueprint/mutation.py"],
+        "pull_request",
+        "every",
+    ),
+    "the check of the blueprint": (
+        CODE,
+        [*CODE, "blueprint/mutation.py"],
+        "pull_request",
+        "every",
+    ),
+    "schedule": (CODE, CODE, "schedule", "every"),
+    "by hand": (CODE, CODE, "workflow_dispatch", "every"),
+    # A Nextcloud app has Infection, which counts a mutant that isn't PHP.
+    "nextcloud-app": (
+        ["appinfo/info.xml", "lib/A.php"],
+        ["appinfo/info.xml", "lib/A.php", "lib/B.php"],
+        "pull_request",
+        NO_MUTMUT,
+    ),
+    "no pin": (
+        [".python-version", "src/demo/core.py"],
+        [".python-version", "src/demo/core.py", "src/demo/new.py"],
+        "pull_request",
+        NO_MUTMUT,
+    ),
+    "no pin every week": (
+        [".python-version"],
+        [".python-version"],
+        "schedule",
+        NO_MUTMUT,
+    ),
+}
+
+
+# In the copy of the mutation tests, the tool is the code with the mutants, which the
+# variables of mutmut switch in the process that this test starts.
+@pytest.mark.mutation_unsafe
+@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+@pytest.mark.parametrize("change", MUTANTS_CHANGES)
+def test_the_check_of_the_mutants_takes_what_a_pull_request_changes(
+    tmp_path: Path, change: str
+) -> None:
+    before, after, event, expected = MUTANTS_CHANGES[change]
+    done = workflow_steps.run_step(
+        tmp_path,
+        "mutation.yml",
+        "mutants",
+        LOOK_FOR_MUTATED_CHANGES,
+        env={"EVENT": event},
+        stubs={"python3": PYTHON},
+        workspace=the_change(tmp_path, before, after),
+    )
+    assert done.returncode == 0, done.stderr
+    checks = not isinstance(expected, str) or expected == "every"
+    assert done.outputs == {
+        "check": str(checks).lower(),
+        "every": str(expected == "every").lower(),
+    }
+    # The summary of the check says in one line why it checked nothing.
+    assert done.summary == ("" if checks else f"{expected}\n")
+    listed = (done.runner_temp / "files.txt").read_text(encoding="utf-8")
+    assert listed.splitlines() == ([] if isinstance(expected, str) else expected)
+    group = "::group::The changed files of the code that mutmut mutates\n"
+    assert (group in done.stdout) == (not isinstance(expected, str))
+
+
+@pytest.mark.mutation_unsafe
+@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+@pytest.mark.parametrize("project", WITH_MUTATION)
+def test_every_kind_checks_the_mutants_of_the_code_that_it_changes(
+    tmp_path: Path, projects: dict[str, Path], project: str
+) -> None:
+    root = ROOT if project == "blueprint" else projects[project]
+    php = project == "nextcloud-app"
+    before = ["appinfo/info.xml"] if php else CODE
+    done = workflow_steps.run_step(
+        tmp_path,
+        "mutation.yml",
+        "mutants",
+        LOOK_FOR_MUTATED_CHANGES,
+        env={"EVENT": "pull_request"},
+        stubs={"python3": PYTHON},
+        root=root,
+        workspace=the_change(tmp_path, before, [*before, "src/demo/new.py"]),
+    )
+    assert done.returncode == 0, done.stderr
+    assert done.outputs == {"check": str(not php).lower(), "every": "false"}
+
+
+@pytest.mark.mutation_unsafe
+@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+def test_the_check_of_the_mutants_fails_without_the_commit_below_the_merge(
+    tmp_path: Path,
+) -> None:
+    # A checkout without main below the merge commit can't tell what changed: the step
+    # fails rather than pass unchecked.
+    done = workflow_steps.run_step(
+        tmp_path,
+        "mutation.yml",
+        "mutants",
+        LOOK_FOR_MUTATED_CHANGES,
+        env={"EVENT": "pull_request"},
+        stubs={"python3": PYTHON},
+        workspace=shallow(the_change(tmp_path, CODE, [*CODE, "src/demo/new.py"])),
+    )
+    assert done.returncode != 0
+    assert done.outputs == {}
+
+
+def shallow(repository: Path) -> Path:
+    """The checkout without the commit below its HEAD, as one of depth 1."""
+    head = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=repository,
+        capture_output=True,
+        check=True,
+        encoding="utf-8",
+    ).stdout
+    (repository / ".git/shallow").write_text(head, encoding="utf-8", newline="\n")
+    return repository
+
+
+# The files of main and of the pull request, the event, and whether the plan runs the
+# stats and a sample of the mutants.
+PLAN_CHANGES: dict[str, tuple[list[str], list[str], str, bool]] = {
+    "workflow": (CODE, [*CODE, ".github/workflows/mutation.yml"], "pull_request", True),
+    "the pin": (WITHOUT_THE_PIN, CODE, "pull_request", True),
+    "the pin of the blueprint": (
+        CODE,
+        [*CODE, "stacks/mutation/requirements.txt"],
+        "pull_request",
+        True,
+    ),
+    "code": (CODE, [*CODE, "src/demo/new.py"], "pull_request", False),
+    "documents": (CODE, [*CODE, "README.md"], "pull_request", False),
+    "schedule": (CODE, CODE, "schedule", True),
+    "by hand": (CODE, CODE, "workflow_dispatch", True),
+}
+
+
+@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+@pytest.mark.parametrize("change", PLAN_CHANGES)
+def test_the_plan_runs_the_stats_for_a_change_of_how_the_mutants_run(
+    tmp_path: Path, change: str
+) -> None:
+    before, after, event, plans = PLAN_CHANGES[change]
+    done = workflow_steps.run_step(
+        tmp_path,
+        "mutation.yml",
+        "plan",
+        LOOK_FOR_HOW_THE_MUTANTS_RUN,
+        env={"EVENT": event},
+        workspace=a_change(tmp_path, before, after),
+    )
+    assert done.returncode == 0, done.stderr
+    assert done.outputs == {"plan": str(plans).lower()}
+    # Not "No mutation tool for this kind of project yet.": the plan doesn't run.
+    reason = (
+        "The pull request changes nothing of how the mutants run, so the stats and "
+        "the sample of the mutants wait for the weekly run.\n"
+    )
+    assert done.summary == ("" if plans else reason)
+
+
+@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+def test_the_plan_runs_the_stats_without_the_commit_below_the_merge(
+    tmp_path: Path,
+) -> None:
+    # It can't tell whether the pull request changes how the mutants run, and runs
+    # them rather than skip them.
+    done = workflow_steps.run_step(
+        tmp_path,
+        "mutation.yml",
+        "plan",
+        LOOK_FOR_HOW_THE_MUTANTS_RUN,
+        env={"EVENT": "pull_request"},
+        workspace=shallow(a_change(tmp_path, CODE, [*CODE, "README.md"])),
+    )
+    assert done.returncode == 0, done.stderr
+    assert done.outputs == {"plan": "true"}
+    assert "::warning title=No commit below the merge::" in done.stdout
 
 
 @pytest.mark.parametrize("kind", ["home-assistant", "github-action", "python-package"])
