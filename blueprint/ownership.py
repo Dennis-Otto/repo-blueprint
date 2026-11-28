@@ -17,8 +17,9 @@ blueprint itself has no list, so it gets no notice. The bots that bring these fi
 get none either: the blueprint bot's update and the pull requests of the other bots.
 
 One file of the list has lines of the project: an update keeps the text between each
-pair of marked lines of CONTRIBUTING.md, at the end of its sections about the checks and
-about the releases, so a change that stays between the lines of a pair gets no notice.
+pair of marked lines of CONTRIBUTING.md, in ## Checks before the paragraph about the dev
+container, and in ## Releases, so a change that stays between the lines of a pair gets no
+notice.
 """
 
 from __future__ import annotations
