@@ -5,7 +5,7 @@ config:
 ---
 flowchart TB
     accTitle: How the mutation tests run
-    accDescr: Once a week, on demand, and for a pull request that changes how they run, the Mutation workflow runs the mutants. For Python, the plan splits the code into parts of about the same number of mutants, a pull request tries a sample of them in one part, and one job runs the tests once to record which tests reach each function: the stats of mutmut, which every part loads. mutmut runs each part in a job of its own, in a copy of the repository and without the tests marked mutation_unsafe; Infection changes the PHP of a Nextcloud app, with the bootstrap of its tests. The summary shows one score and first the survivors that change the logic, with their changes, the artifact keeps them and the dashboard shows the score. When the score of the default branch drops below the best of the runs before, one issue opens, which closes once a run is back. A run that measured nothing fails and names the tests that failed without any mutant; when they fail in the stats, no part starts.
+    accDescr: Once a week, on demand, and for a pull request that changes how they run, the Mutation workflow runs the mutants. For Python, the plan splits the code into parts of about the same number of mutants, a pull request tries a sample of them in one part, and one job runs the tests once to record which tests reach each function: the stats of mutmut, which every part loads. mutmut runs each part in a job of its own, in a copy of the repository and without the tests marked mutation_unsafe; Infection changes the PHP of a Nextcloud app, with the bootstrap of its tests. The summary shows one score and first the survivors that change the logic, with their changes, the artifact keeps them and the dashboard shows the score. When the score of the default branch drops below the best of the runs before, one issue opens, which closes once a run is back. A run that measured nothing fails and names the tests that failed without any mutant; when they fail in the stats, no part starts. Every pull request that changes what mutmut reads generates the mutants of the Python that it changes, of all of it after a change of mutmut or its configuration, and fails on the def of each function whose mutant isn't valid Python, so that the weekly run doesn't stop before its first mutant.
 
     start["Once a week · on demand<br>a pull request that changes<br>mutation.yml or mutmut"]
     plan["The plan<br>the Python in parts of<br>about the same number of mutants"]
@@ -16,6 +16,9 @@ flowchart TB
     dashboard["`The dashboard<br>*mutants caught*`"]
     issue["One issue: Mutation score dropped<br>closes once a run is back"]
     fail["The run fails<br>with the tests that fail<br>without any mutant"]
+    pr["Every pull request<br>that changes the Python<br>or what mutmut reads"]
+    mutants["mutation mutants, one job<br>mutmut's generator: does<br>every mutant parse?"]
+    invalid["The check fails<br>on the def of the function<br>whose mutant isn't Python"]
 
     start --> plan
     plan --> stats
@@ -28,10 +31,12 @@ flowchart TB
     stats -. "a test fails" .-> fail
     python -. "nothing measured" .-> fail
     php -. "nothing measured" .-> fail
+    pr --> mutants
+    mutants -. "a mutant isn't Python" .-> invalid
 
     classDef bot fill:#526cfe2e,stroke:#526cfe,stroke-width:2px
     classDef done fill:#16a34a2e,stroke:#16a34a,stroke-width:2px
     classDef person fill:#f59e0b2e,stroke:#f59e0b,stroke-width:2px
-    class plan,stats,python,php bot
+    class plan,stats,python,php,mutants bot
     class score,dashboard done
     class issue person

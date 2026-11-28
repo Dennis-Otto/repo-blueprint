@@ -955,6 +955,32 @@ docs = "CONTRIBUTING.md#tests"
 autofix = """A configuration of mutmut or a variable of the repository is the decision
 of a person."""
 
+[check."mutation mutants"]
+title = "The mutants of mutmut"
+problem = """mutmut wrote invalid Python for a mutant of the function that the
+annotation names, on the line of its `def`, and the summary of the check shows the
+generated lines, so the weekly run of the mutation tests would stop before any mutant.
+Or mutmut's generator could not be called, which the message of the job tells apart:
+then the check must follow a new version of mutmut, and the code is not at fault."""
+why = """mutmut stops a run at the first file whose mutants don't parse: a run that
+measures nothing hides every drop of the score until the code or mutmut changes, and
+every later pull request that updates the workflow or the pin of mutmut goes red for
+it."""
+fix = """Write the construct another way that means the same, such as `not (a <= b)` in
+place of a `not` whose condition a formatter wraps in parentheses of its own, or take
+the fix of mutmut once Renovate brings it. Taking the function out of the mutation
+tests only hides it from them. If the generator couldn't be called, `mutation mutants`
+in `blueprint/mutation.py` of the blueprint must follow the new version of mutmut. With
+the pin of mutmut installed, the check runs on your machine as well; the first command
+writes the configuration of mutmut into `setup.cfg` where the project has none:"""
+commands = [
+  "python3 .github/blueprint.py mutation configure",
+  "python3 .github/blueprint.py mutation mutants",
+]
+docs = "CONTRIBUTING.md#tests"
+autofix = """How the code is written, or how the check follows a new version of mutmut,
+is the decision of a person."""
+
 [check."mutation stats"]
 title = "The stats of the mutation tests"
 problem = """mutmut ran the whole suite once in its copy of the repository, `mutants/`,
