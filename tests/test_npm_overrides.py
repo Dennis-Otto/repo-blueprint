@@ -786,13 +786,18 @@ def renovate_names(
 
 
 def update(
-    manifest: str, name: str, value: str, *, lock_only: bool = True
+    manifest: str,
+    name: str,
+    value: str,
+    *,
+    lock_only: bool = True,
+    dep_type: str = "devDependencies",
 ) -> dict[str, Any]:
     """An update as the template of the rule writes it into the data file; Renovate
     has no isLockfileUpdate for one that bumps or replaces a range."""
     found: dict[str, Any] = {
         "packageFile": manifest,
-        "depType": "devDependencies",
+        "depType": dep_type,
         "depName": name,
         "packageName": name,
         "currentValue": value,
@@ -871,7 +876,7 @@ def test_a_range_that_npm_saved_on_an_update_of_the_lock_file_goes_back(
 def test_a_package_that_npm_added_to_the_dependencies_leaves_both_files(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    # npm added minimatch, which only an override names, to the dependencies of
+    # npm added minimatch, which package.json doesn't name, to the dependencies of
     # package.json and of the root of the lock file, where Renovate sets no range back.
     root = committed(
         tmp_path / "repository",
@@ -921,6 +926,102 @@ def test_a_package_that_npm_added_to_the_dependencies_leaves_both_files(
     assert capsys.readouterr().out == (
         "package.json: put back as Git keeps it: its updates of minimatch only move "
         "the lock file, and npm saved them into it.\n"
+        "package.json: the root of its package-lock.json differs in dependencies, so "
+        "npm wrote it anew with the versions that it had.\n"
+    )
+
+
+@needs_git
+def test_a_package_that_only_a_nested_override_names_leaves_the_dependencies(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Renovate's lock file update of minimatch to 11.0.9 in player-switch-for-autodarts
+    # (its pull request #321), which names minimatch only in the override below
+    # addons-linter: npm added minimatch to the dependencies of package.json and of
+    # the root of the lock file. package.json goes back with its override, which npm
+    # still needs, and npm writes the lock file anew, with minimatch 11.0.9.
+    dev = {"web-ext": "10.8.0"}
+    root = committed(
+        tmp_path / "repository",
+        {
+            "package.json": dumped(PLAYER_SWITCH),
+            "package-lock.json": dumped(
+                rooted(
+                    lock(
+                        **{
+                            "web-ext": "10.8.0",
+                            "@eslint/config-array__minimatch": "11.0.8",
+                        },
+                        minimatch="11.0.8",
+                    ),
+                    devDependencies=dev,
+                )
+            ),
+        },
+        monkeypatch,
+    )
+    added = {"minimatch": "^11.0.9"}
+    renovate_wrote(
+        root,
+        {
+            "package.json": dumped(PLAYER_SWITCH | {"dependencies": added}),
+            "package-lock.json": dumped(
+                rooted(
+                    lock(
+                        **{
+                            "web-ext": "10.8.0",
+                            "@eslint/config-array__minimatch": "11.0.9",
+                        },
+                        minimatch="11.0.9",
+                    ),
+                    dependencies=added,
+                    devDependencies=dev,
+                )
+            ),
+        },
+    )
+    renovate_names(
+        tmp_path,
+        monkeypatch,
+        update("package.json", "minimatch", "^11.0.3", dep_type="overrides"),
+    )
+    # Without the override, npm takes minimatch 3.1.5 below @eslint/config-array.
+    trial = rooted(
+        lock(
+            **{"web-ext": "10.8.0", "@eslint/config-array__minimatch": "3.1.5"},
+            minimatch="11.0.9",
+        ),
+        devDependencies=dev,
+    )
+    # With it, npm keeps the versions of Renovate's lock file, as align asks.
+    aligned = rooted(
+        lock(
+            **{"web-ext": "10.8.0", "@eslint/config-array__minimatch": "11.0.9"},
+            minimatch="11.0.9",
+        ),
+        devDependencies=dev,
+    )
+    npm = with_npm(monkeypatch, FakeNpm(trial, aligned))
+
+    assert main(["npm-overrides", "--fix"], root=root) == 0
+
+    # npm runs twice: once without the override, which stays, and once to write the
+    # lock file anew beside package.json as Git keeps it.
+    assert npm.folders == [root, root]
+    assert npm.manifests == [
+        {key: value for key, value in PLAYER_SWITCH.items() if key != "overrides"},
+        PLAYER_SWITCH,
+    ]
+    assert contents(root, "package.json", "package-lock.json") == [
+        dumped(PLAYER_SWITCH).encode(),
+        dumped(aligned).encode(),
+    ]
+    assert capsys.readouterr().out == (
+        "package.json: put back as Git keeps it: its updates of minimatch only move "
+        "the lock file, and npm saved them into it.\n"
+        "package.json: kept the override of minimatch ^11.0.3 below addons-linter: "
+        "without it npm takes minimatch 3.1.5 at "
+        "node_modules/@eslint/config-array/node_modules/minimatch, below ^11.0.3.\n"
         "package.json: the root of its package-lock.json differs in dependencies, so "
         "npm wrote it anew with the versions that it had.\n"
     )
