@@ -22,15 +22,18 @@ from blueprint.github import Api
 from blueprint.ownership import (
     ANNOTATION,
     ANNOTATION_TITLE,
+    CHECKS_END,
+    CHECKS_START,
     FAIL,
     LABEL,
     LABEL_COLOR,
     LABEL_DESCRIPTION,
     LIST,
     MOST_NAMED,
-    PART_END,
     PART_FILE,
-    PART_START,
+    PARTS,
+    RELEASES_END,
+    RELEASES_START,
     changed_lines,
     changed_names,
     check,
@@ -423,7 +426,18 @@ def test_the_command_says_when_it_has_no_listing(
 
 def guide(*part: str, before: str = "One.", after: str = "Two.") -> str:
     """CONTRIBUTING.md with the part of the project, between sentences of the blueprint."""
-    lines = ["# Guide", "", before, "", PART_START, *part, PART_END, "", after, ""]
+    lines = [
+        "# Guide",
+        "",
+        before,
+        "",
+        RELEASES_START,
+        *part,
+        RELEASES_END,
+        "",
+        after,
+        "",
+    ]
     return "\n".join(lines)
 
 
@@ -474,43 +488,47 @@ LONG_PART = [f"Line {number}." for number in range(20)]
         ),
         pytest.param(
             guide("Ours."),
-            guide("Ours.").replace(f"{PART_END}\n\nTwo.\n", f"\nTwo.\n{PART_END}\n"),
+            guide("Ours.").replace(
+                f"{RELEASES_END}\n\nTwo.\n", f"\nTwo.\n{RELEASES_END}\n"
+            ),
             False,
             id="the last mark moved past a sentence of the blueprint",
         ),
         pytest.param(
             guide(),
-            guide().replace(f"One.\n\n{PART_START}\n", f"{PART_START}\nOne.\n\n"),
+            guide().replace(
+                f"One.\n\n{RELEASES_START}\n", f"{RELEASES_START}\nOne.\n\n"
+            ),
             False,
             id="the first mark moved before a sentence of the blueprint",
         ),
         pytest.param(
             guide("Ours."),
-            guide("Ours.").replace(f"{PART_END}\n", ""),
+            guide("Ours.").replace(f"{RELEASES_END}\n", ""),
             False,
             id="the last mark deleted",
         ),
         pytest.param(
             guide("Ours."),
-            guide("Ours.").replace(f"{PART_START}\n", ""),
+            guide("Ours.").replace(f"{RELEASES_START}\n", ""),
             False,
             id="the first mark deleted",
         ),
         pytest.param(
             guide(),
-            guide().replace(PART_END, "<!-- The end. -->"),
+            guide().replace(RELEASES_END, "<!-- The end. -->"),
             False,
             id="a mark reworded",
         ),
         pytest.param(
             guide(),
-            guide().replace(f"\n\n{PART_START}", f"\n{PART_START}"),
+            guide().replace(f"\n\n{RELEASES_START}", f"\n{RELEASES_START}"),
             False,
             id="the line above the first mark removed",
         ),
         pytest.param(
             guide(),
-            guide().replace(f"{PART_END}\n\n", f"{PART_END}\n"),
+            guide().replace(f"{RELEASES_END}\n\n", f"{RELEASES_END}\n"),
             False,
             id="the line below the last mark removed",
         ),
@@ -539,6 +557,111 @@ def test_the_marks_hold_in_a_file_with_the_line_ends_of_windows(tmp_path: Path) 
 )
 def test_what_nobody_can_tell_is_no_change_of_the_part(text: str, diff: str) -> None:
     assert not stays_in_the_part(text, diff)
+
+
+def both_parts(
+    checks: Sequence[str] = (),
+    releases: Sequence[str] = (),
+    *,
+    between: str = "Two.",
+) -> str:
+    """CONTRIBUTING.md with both parts of the project, about its checks and about its
+    releases, and a sentence of the blueprint before, between and after them."""
+    lines = [
+        "# Guide",
+        "",
+        "One.",
+        "",
+        CHECKS_START,
+        *checks,
+        CHECKS_END,
+        "",
+        between,
+        "",
+        RELEASES_START,
+        *releases,
+        RELEASES_END,
+        "",
+        "Three.",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "stays"),
+    [
+        pytest.param(both_parts(), both_parts(["Ours."]), True, id="in the checks"),
+        pytest.param(
+            both_parts(releases=["Ours."]),
+            both_parts(releases=["Theirs."]),
+            True,
+            id="in the releases",
+        ),
+        pytest.param(
+            both_parts(["One of ours."], ["Two of ours."]),
+            both_parts(["One changed."], ["Two changed."]),
+            True,
+            id="in both parts",
+        ),
+        pytest.param(
+            both_parts(*[LONG_PART] * 2),
+            both_parts(LONG_PART[1:], LONG_PART[:-1]),
+            True,
+            id="in both parts of a hunk each",
+        ),
+        pytest.param(
+            both_parts(),
+            both_parts(between="Changed."),
+            False,
+            id="the sentence of the blueprint between the parts",
+        ),
+        pytest.param(
+            both_parts(["Ours."], ["Ours."]),
+            both_parts(["Theirs."], ["Theirs."], between="Changed."),
+            False,
+            id="from one part across a sentence of the blueprint into the other",
+        ),
+        pytest.param(
+            both_parts(["Ours."]),
+            both_parts(["Ours."]).replace(
+                f"{CHECKS_END}\n\nTwo.\n", f"\nTwo.\n{CHECKS_END}\n"
+            ),
+            False,
+            id="the last mark of the checks moved past a sentence of the blueprint",
+        ),
+        pytest.param(
+            both_parts(),
+            both_parts().replace(f"{CHECKS_END}\n", "").replace(RELEASES_START, ""),
+            False,
+            id="the marks between the parts deleted",
+        ),
+        pytest.param(
+            both_parts(),
+            both_parts().replace(CHECKS_START, "<!-- The start. -->"),
+            False,
+            id="a mark of the checks reworded",
+        ),
+        pytest.param(
+            guide(),
+            guide("Ours."),
+            True,
+            id="a guide from before the part of the checks",
+        ),
+    ],
+)
+def test_a_change_stays_in_a_part_only_between_its_marks(
+    tmp_path: Path, old: str, new: str, stays: bool
+) -> None:
+    diff = git_diff(tmp_path, old, new)
+    assert stays_in_the_part(new, diff) is stays
+    assert stays_in_the_part(new, as_github_gives_it(diff)) is stays
+
+
+def test_each_part_has_marks_of_its_own() -> None:
+    marks = [mark for part in PARTS for mark in part]
+    assert len(set(marks)) == len(marks) == 4
+    assert all(mark.startswith("<!-- ") and mark.endswith(" -->") for mark in marks)
 
 
 def test_the_places_of_the_changed_lines() -> None:

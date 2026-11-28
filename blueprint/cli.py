@@ -2500,7 +2500,7 @@ def add_ownership_parser(
         "--contributing-diff",
         type=Path,
         help="the file with the git diff of CONTRIBUTING.md: a change that stays "
-        "between its two marked lines belongs to the project",
+        "between the two marked lines of one of its parts belongs to the project",
     )
     parser.add_argument("--branch", default="", help="the head branch")
     parser.add_argument("--head-repo", default="", help="the repository of the branch")
