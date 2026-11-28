@@ -178,7 +178,9 @@ def test_a_conflict_in_a_workflow_that_the_commit_brings_fails(
     out = capsys.readouterr().out
     assert (
         "::error title=A conflict in Dennis-Otto/demo::The update leaves a conflict"
-        " in .github/workflows/ci.yml of Dennis-Otto/demo.\n"
+        " in .github/workflows/ci.yml of Dennis-Otto/demo: its update pull request"
+        " will wait until someone resolves the markers in .github/workflows/ci.yml"
+        " on blueprint/update.\n"
     ) in out
     # The log shows the conflict.
     assert "::group::Dennis-Otto/demo: .github/workflows/ci.yml\n" in out
@@ -201,20 +203,27 @@ def test_a_conflict_in_a_workflow_that_the_commit_brings_fails(
     assert "- `README.md` (M)\n" in run.summary
 
 
-def test_a_conflict_in_a_page_warns(
+def test_a_conflict_in_a_page_fails(
     blueprint: Path, run: Run, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    # As the paragraph of #1157 met those of the two Nextcloud apps in their
+    # CONTRIBUTING.md: the check of their update failed on the markers, and the
+    # rollout of v1.26.0 stopped there, while Downstream had only warned.
     base = git(blueprint, "rev-parse", "HEAD")
     head = commit(
         blueprint,
         {"template/CONTRIBUTING.md.jinja": "# {{ project_name }}\n\nOpen one.\n"},
     )
 
-    assert run("--head", head, "--base", base) == 0
+    assert run("--head", head, "--base", base) == 1
+    out = capsys.readouterr().out
     assert (
-        "::warning title=A conflict in Dennis-Otto/demo::The update leaves a conflict"
-        " in CONTRIBUTING.md of Dennis-Otto/demo.\n"
-    ) in capsys.readouterr().out
+        "::error title=A conflict in Dennis-Otto/demo::The update leaves a conflict"
+        " in CONTRIBUTING.md of Dennis-Otto/demo: its update pull request will wait"
+        " until someone resolves the markers in CONTRIBUTING.md on blueprint/update.\n"
+    ) in out
+    assert "::warning" not in out
+    assert "::group::Dennis-Otto/demo: CONTRIBUTING.md\n" in out
     assert "| `CONTRIBUTING.md` |" in run.summary
 
 
@@ -471,27 +480,35 @@ def test_a_conflict_in_a_configuration_fails(
     assert run("--head", head, "--base", base) == 1
     assert (
         "::error title=A conflict in Dennis-Otto/demo::The update leaves a conflict"
-        " in .github/repository.toml of Dennis-Otto/demo.\n"
+        " in .github/repository.toml of Dennis-Otto/demo: its update pull request"
+        " will wait until someone resolves the markers in .github/repository.toml"
+        " on blueprint/update.\n"
     ) in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(
-    ("path", "page"),
+    "path",
     [
-        ("CONTRIBUTING.md", True),
-        ("docs/notes.txt", True),
-        ("LICENSE", True),
-        ("LICENSES/LICENSE.md", True),
-        (".github/workflows/ci.yml", False),
-        (".github/issue-assistant/config.toml", False),
-        ("mkdocs.yml", False),
-        ("Dockerfile", False),
-        ("tests/stubs/OC.php", False),
+        "CONTRIBUTING.md",
+        "docs/notes.txt",
+        "LICENSE",
+        "LICENSES/LICENSE.md",
+        ".github/workflows/ci.yml",
+        ".github/issue-assistant/config.toml",
+        "mkdocs.yml",
+        "Dockerfile",
+        "tests/stubs/OC.php",
     ],
 )
-def test_only_a_page_is_no_file_that_breaks(path: str, page: bool) -> None:
+def test_every_file_with_a_conflict_breaks(path: str) -> None:
+    # Without a base, every conflict is the update's; with one, only those of the
+    # files whose update the commit changes.
     update = downstream.Update("Dennis-Otto/demo", Path("demo.yml"), conflicts=[path])
-    assert update.breaking == ([] if page else [path])
+    assert update.breaking == [path]
+    update.touched = ["README.md"]
+    assert update.breaking == []
+    update.touched = [path]
+    assert update.breaking == [path]
 
 
 def test_the_summary_goes_to_the_summary_of_the_job(
