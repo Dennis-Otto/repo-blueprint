@@ -3044,11 +3044,12 @@ def test_a_nextcloud_app_requires_the_php_extensions_of_nextcloud(
     assert lock["platform-dev"] == {}
     assert not {"ext-gd", "ext-zip", "ext-posix", "ext-json"} & set(extensions)
     # A PHP for Windows loads these only once php.ini turns them on, so composer
-    # install would stop there: the guide says so.
+    # install would stop there: the guide says so, for each one that the lock needs.
     guide = (project / "CONTRIBUTING.md").read_text(encoding="utf-8")
     assert (
         "A PHP for Windows loads curl, fileinfo, mbstring and openssl only once its"
-        " `php.ini` turns them on" in guide
+        " `php.ini` turns them on, with a line `extension=<name>` for each of them that"
+        " the list names" in guide
     )
 
 
@@ -10087,7 +10088,7 @@ def test_the_step_of_a_project_leaves_its_part_of_the_guide_alone(
     git("commit", "--quiet", "-m", "main")
     git("update-ref", "refs/remotes/origin/main", "HEAD")
     changed = (
-        guide.replace(ownership.PART_END, f"Ours.\n{ownership.PART_END}")
+        guide.replace(ownership.RELEASES_END, f"Ours.\n{ownership.RELEASES_END}")
         if project_part
         else guide.replace("## Releases\n", "## Releases\n\nOurs.\n")
     )
@@ -10195,7 +10196,8 @@ def test_the_setup_on_windows_fits_the_kind(
     phrases = [
         "Home Assistant runs on Linux and macOS, but",
         "run on Linux alone",
-        "compiled for Linux",
+        # The file of the project that decides it, not what a new project finds there.
+        "`requirements-test.txt`, as the blueprint compiles it for Linux,",
         "the `winrt-runtime` that bleak needs on Windows",
         "the `pyobjc-core` that it needs on macOS",
         "On macOS, run",
@@ -31461,12 +31463,144 @@ def test_the_guide_leaves_a_project_a_part_of_its_section_about_releases(
     # of their own on each side: an update merges line by line, so the lines around
     # the text of a project must be ones that no change of a sentence touches.
     guide = (projects[kind] / "CONTRIBUTING.md").read_text(encoding="utf-8")
-    marks = f"\n\n{ownership.PART_START}\n{ownership.PART_END}\n\n"
+    marks = f"\n\n{ownership.RELEASES_START}\n{ownership.RELEASES_END}\n\n"
     assert guide.count(marks) == 1
     assert marks in releases_of(guide)
     # The step that gives a pull request its notice reads the same lines.
     template = (ROOT / "template/CONTRIBUTING.md.jinja").read_text(encoding="utf-8")
     assert marks in template
+
+
+def checks_section_of(guide: str) -> str:
+    """The section of the contributing guide about the checks."""
+    return guide.split("\n## Checks\n", 1)[1].split("\n## ", 1)[0]
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_the_guide_leaves_a_project_a_part_of_its_section_about_checks(
+    projects: dict[str, Path], kind: str
+) -> None:
+    # As in the section about releases, between two paragraphs that no repository
+    # wrote around: the update that brings the marks merges line by line, and lines
+    # added where a repository added its own conflict. Both Paperless apps have theirs
+    # right after the code block of the section, issue-assistant after the paragraph
+    # about the dev container, so the marks come right before that paragraph.
+    guide = (projects[kind] / "CONTRIBUTING.md").read_text(encoding="utf-8")
+    marks = f"\n\n{ownership.CHECKS_START}\n{ownership.CHECKS_END}\n\n"
+    assert guide.count(marks) == 1
+    hook = "`git update-index --chmod=+x .githooks/pre-push` and a commit make it"
+    assert f"{hook} executable.{marks}The dev container in `.devcontainer/`" in guide
+    assert marks in checks_section_of(guide)
+    template = (ROOT / "template/CONTRIBUTING.md.jinja").read_text(encoding="utf-8")
+    assert marks in template
+    # Both parts, in the order of PARTS, each pair of marks once.
+    places = ownership.places_of_the_parts(guide)
+    assert len(places) == len(ownership.PARTS)
+    assert all(start + 1 == end for start, end in places)
+    assert places == sorted(places)
+
+
+# What the guide said of composer.json until the update, which never writes the
+# composer.json of an existing app: true only in a new one.
+COMPOSER_JSON_SENTENCE = (
+    "`composer.json` requires the PHP extensions that Nextcloud requires of every"
+    " server, and `composer install` stops while one of them is missing. Linux and the"
+    " dev container of `.devcontainer/`, below, have them. A PHP for Windows loads"
+    " curl, fileinfo, mbstring and openssl only once its `php.ini` turns them on with"
+    " a line `extension=<name>` each, or run the checks in the dev container."
+)
+EXTENSIONS_SENTENCE = (
+    "`composer install` stops while the PHP lacks an extension that `composer.json` or"
+    " a package in `composer.lock` requires"
+)
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_the_guide_says_what_stops_composer_in_every_app(
+    projects: dict[str, Path], kind: str
+) -> None:
+    guide = (projects[kind] / "CONTRIBUTING.md").read_text(encoding="utf-8")
+    assert "requires the PHP extensions that Nextcloud requires" not in guide
+    if kind != "nextcloud-app":
+        assert "check-platform-reqs" not in guide
+        return
+    # One line right after the code block of the section, the place of the paragraph
+    # that each app's update merges with: a rewording into two lines, or lines added
+    # right after it, would conflict in both apps again.
+    block = "```sh\ncomposer install\nbash scripts/check.sh\n```\n\n"
+    after = checks_section_of(guide).split(block, 1)[1]
+    line, rest = after.split("\n", 1)
+    assert line.startswith(EXTENSIONS_SENTENCE)
+    assert "`composer check-platform-reqs --lock` lists each of them" in line
+    assert line.endswith("or run the checks in the dev container.")
+    assert rest.startswith("\n")
+    assert not rest.startswith("\n\n")
+    # The template has the same line at the same place, so that a test of a real update
+    # below takes it.
+    template = (ROOT / "template/CONTRIBUTING.md.jinja").read_text(encoding="utf-8")
+    assert f"```\n[% if stack == 'php' %]\n{line}\n[% endif %]" in template
+
+
+# The kinds with the pyproject.toml of the blueprint.
+PYTHON_KINDS = ("home-assistant", "github-action", "python-package")
+# The sentences that a file of the project decides name that file, in each kind that
+# has them, and AGENTS.md as well where it says the same.
+NAMED_FILES = {
+    "nextcloud-app": [
+        (
+            "CONTRIBUTING.md",
+            "parses `appinfo/`, `lib/` and `templates/` with the PHP of `min-version` in"
+            " `appinfo/info.xml`",
+        ),
+    ],
+    "home-assistant": [
+        (name, "`requirements-test.txt`, as the blueprint compiles it for Linux,")
+        for name in ("CONTRIBUTING.md", "AGENTS.md")
+    ],
+    **{
+        kind: [
+            (
+                name,
+                "`scripts/check.sh` fails when a line or a branch of the code runs in no"
+                " test, by `branch = true` and `fail_under = 100` in the"
+                " `[tool.coverage]` tables of `pyproject.toml`.",
+            )
+            for name in ("CONTRIBUTING.md", "AGENTS.md")
+        ]
+        + [
+            (
+                "CONTRIBUTING.md",
+                "which mypy checks in its strict mode, as `strict = true` of"
+                " `[tool.mypy]` in `pyproject.toml` sets it.",
+            ),
+            (
+                "AGENTS.md",
+                "the types, in the strict mode of mypy, as `strict = true` of"
+                " `[tool.mypy]` in `pyproject.toml` sets it.",
+            ),
+        ]
+        for kind in PYTHON_KINDS
+    },
+}
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_a_sentence_that_a_file_of_the_project_decides_names_the_file(
+    projects: dict[str, Path], kind: str
+) -> None:
+    sentences = {pair for pairs in NAMED_FILES.values() for pair in pairs}
+    for name, said in sorted(sentences):
+        text = (projects[kind] / name).read_text(encoding="utf-8")
+        wanted = (name, said) in NAMED_FILES.get(kind, [])
+        assert (said in text) == wanted, (name, said)
+    # The settings that the sentences name are those of the file that a new project gets.
+    if kind in PYTHON_KINDS:
+        pyproject = tomllib.loads(
+            (projects[kind] / "pyproject.toml").read_text(encoding="utf-8")
+        )
+        assert pyproject["tool"]["coverage"]["run"]["branch"] is True
+        assert pyproject["tool"]["coverage"]["report"]["fail_under"] == 100
+        assert pyproject["tool"]["mypy"]["strict"] is True
 
 
 @pytest.mark.parametrize("kind", KINDS)
@@ -31483,7 +31617,12 @@ def test_the_rules_for_agents_name_the_part_of_the_guide(
     projects: dict[str, Path], kind: str
 ) -> None:
     agents = (projects[kind] / "AGENTS.md").read_text(encoding="utf-8")
-    assert "the two marked lines of `## Releases` in `CONTRIBUTING.md`" in agents
+    assert (
+        "Text about the checks of this project goes between the two marked lines of `## Checks` in `CONTRIBUTING.md`, and text about its releases between"
+        " the two marked lines of `## Releases`: these two parts are the only lines of"
+        " that file that belong to the project." in agents
+    )
+    assert "the only lines of that file that belong to the project:" not in agents
 
 
 class GuideReleases:
@@ -31491,7 +31630,7 @@ class GuideReleases:
     writes, and a repository made from it: Copier in full, as the blueprint bot runs it,
     on the one file that it merges here, as the others take seconds to render."""
 
-    MARKS = f"{ownership.PART_START}\n{ownership.PART_END}\n\n"
+    MARKS = f"{ownership.RELEASES_START}\n{ownership.RELEASES_END}\n\n"
 
     def __init__(self, folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         # What the update step of the bot sets, for Git in the background and Copier.
@@ -31663,7 +31802,7 @@ def test_a_real_update_brings_the_sentence_of_an_action_and_merges_around_the_pa
     # paragraphs on both sides of the part keeps the text and brings the new sentences,
     # without a conflict.
     own = "The [release guide](docs/releases.md) describes every step."
-    releases.write_guide(ownership.PART_END, f"{own}\n{ownership.PART_END}")
+    releases.write_guide(ownership.RELEASES_END, f"{own}\n{ownership.RELEASES_END}")
     changes = {
         "The release bot keeps a pull request": "The release bot holds a pull request",
         "A file that the release ships beside": "A file that a release ships beside",
@@ -31675,7 +31814,7 @@ def test_a_real_update_brings_the_sentence_of_an_action_and_merges_around_the_pa
         next_guide = next_guide.replace(old, new)
     releases.release("v3.0.0", next_guide)
     guide = releases.update("v3.0.0")
-    assert f"\n{ownership.PART_START}\n{own}\n{ownership.PART_END}\n" in guide
+    assert f"\n{ownership.RELEASES_START}\n{own}\n{ownership.RELEASES_END}\n" in guide
     for old, new in changes.items():
         assert new in guide
         assert old not in guide
@@ -31697,6 +31836,105 @@ def test_a_real_update_brings_the_part_to_a_repository_with_its_own_sentence(
     assert f"; {own}" in guide
     assert ", and delivers it to HACS." not in guide
     assert f"\n\n{releases.MARKS}" in guide
+
+
+# The paragraphs of an app about its end-to-end tests, as both Paperless apps have them
+# one blank line after the paragraph of the blueprint about the extensions.
+OWN_CHECKS = (
+    "The end-to-end tests run the app in Docker against every supported Nextcloud"
+    " version; `bash tests/e2e/run.sh` runs them against one version:\n"
+    "\n"
+    "```sh\n"
+    "bash tests/e2e/run-all.sh\n"
+    "```\n"
+)
+
+
+def a_nextcloud_app_with_its_own_checks(releases: GuideReleases) -> str:
+    """A Nextcloud app made from the guide before the part of the checks, with its own
+    paragraphs after the paragraph of the blueprint about the extensions, and the line
+    of the current guide that took that paragraph's place."""
+    current = releases.current
+    [line] = [
+        line for line in current.split("\n") if line.startswith(EXTENSIONS_SENTENCE)
+    ]
+    marks = f"{ownership.CHECKS_START}\n{ownership.CHECKS_END}\n\n"
+    assert current.count(marks) == 1
+    releases.release(
+        "v1.0.0", current.replace(line, COMPOSER_JSON_SENTENCE).replace(marks, "")
+    )
+    releases.copy("v1.0.0", "nextcloud-app")
+    releases.write_guide(
+        f"{COMPOSER_JSON_SENTENCE}\n", f"{COMPOSER_JSON_SENTENCE}\n\n{OWN_CHECKS}"
+    )
+    return line
+
+
+def test_a_real_update_rewords_the_paragraph_of_an_app_with_its_own_after_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The update that both Paperless apps take: the paragraph changes as one line, and
+    # the marks come before the paragraph about the dev container, so neither touches
+    # the lines that the app added right after the paragraph.
+    releases = GuideReleases(tmp_path, monkeypatch)
+    line = a_nextcloud_app_with_its_own_checks(releases)
+    releases.release("v2.0.0", releases.current)
+    guide = releases.update("v2.0.0")
+    assert COMPOSER_JSON_SENTENCE not in guide
+    assert f"```\n\n{line}\n\n{OWN_CHECKS}\n" in guide
+    marks = f"{ownership.CHECKS_START}\n{ownership.CHECKS_END}\n"
+    assert f"\n\n{marks}\nThe dev container in `.devcontainer/`" in guide
+
+
+def test_a_real_update_brings_the_part_of_the_checks_above_text_at_their_end(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # issue-assistant wrote its own paragraphs at the end of the section, after the
+    # paragraph about the dev container: marks there would conflict with them.
+    releases = GuideReleases(tmp_path, monkeypatch)
+    marks = f"{ownership.CHECKS_START}\n{ownership.CHECKS_END}\n\n"
+    releases.release("v1.0.0", releases.current.replace(marks, ""))
+    releases.copy("v1.0.0", "github-action")
+    own = "Update `requirements-dev.txt` with `pip-compile`."
+    end = "and `bash scripts/check.sh` runs.\n"
+    releases.write_guide(end, f"{end}\n{own}\n")
+    releases.release("v2.0.0", releases.current)
+    guide = releases.update("v2.0.0")
+    assert f"\n\n{marks}The dev container in `.devcontainer/`" in guide
+    assert f"{end}\n{own}\n\n## When a check fails\n" in guide
+
+
+def test_a_real_update_keeps_the_part_of_the_checks_and_changes_what_is_around_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    releases = GuideReleases(tmp_path, monkeypatch)
+    line = a_nextcloud_app_with_its_own_checks(releases)
+    releases.release("v2.0.0", releases.current)
+    releases.update("v2.0.0")
+    # The app moves its paragraphs into the part, in a pull request of its own.
+    releases.write_guide(f"{line}\n\n{OWN_CHECKS}\n", f"{line}\n\n")
+    releases.write_guide(ownership.CHECKS_END, f"{OWN_CHECKS}{ownership.CHECKS_END}")
+    # A release that changes the paragraph about the extensions again and those on
+    # both sides of the part keeps the text of the app and brings the new sentences.
+    changes = {
+        line: line.replace("lists each of them", "names each of them"),
+        "The dev container in `.devcontainer/` has all of this set up": (
+            "The dev container in `.devcontainer/` has all of this ready"
+        ),
+        "A check that fails explains itself.": "A failing check explains itself.",
+    }
+    next_guide = releases.current
+    for old, new in changes.items():
+        assert next_guide.count(old) == 1, old
+        next_guide = next_guide.replace(old, new)
+    releases.release("v3.0.0", next_guide)
+    guide = releases.update("v3.0.0")
+    part = f"\n{ownership.CHECKS_START}\n{OWN_CHECKS}{ownership.CHECKS_END}\n"
+    assert part in guide
+    assert guide.count(OWN_CHECKS) == 1
+    for old, new in changes.items():
+        assert new in guide
+        assert old not in guide
 
 
 def test_a_node_package_that_no_registry_takes_says_so_everywhere(

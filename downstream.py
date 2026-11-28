@@ -14,8 +14,11 @@ answers of each of these repositories, and
         the repository that name a file that a release removed, and with
         --base the files whose update REF changes against BASE, such as the commit of
         main that a pull request merges into. An update that fails fails it, and so
-        does a conflict that REF brings into a file that isn't a page of text, such
-        as a workflow, a script or the configuration of a bot. It warns of answers in
+        does every conflict that REF brings, in a page as in a workflow, a script or
+        the configuration of a bot: the update pull request of that repository stops
+        at it, since its scripts/check.sh fails on the markers and its blueprint bot
+        turns auto-merge off. A conflict that BASE leaves already isn't REF's and
+        fails nothing. It warns of answers in
         tests/answers/ that differ from those of the repository, and with
         --drift-fails, as in the weekly run, they fail it.
     python3 downstream.py --answers
@@ -52,7 +55,7 @@ from jinja2.sandbox import SandboxedEnvironment
 
 import reference
 from blueprint.migrate import moved_lines
-from blueprint.update import MARKERS
+from blueprint.update import BRANCH, MARKERS
 
 ROOT = Path(__file__).resolve().parent
 ANSWERS = Path("tests/answers")
@@ -69,10 +72,6 @@ HEADER = """\
 # and the Downstream workflow warns when they differ from those of the repository:
 # change them with the repository.
 """
-# The pages of a repository, whose conflict leaves a text to resolve. Every other file
-# runs or is read by a tool, a workflow, a hook, a script, code or the configuration
-# of a check or a bot, and its conflict breaks them.
-PAGES = re.compile(r"\.(?:md|txt)$|(?:^|/)LICENSE[^/]*$", re.IGNORECASE)
 # Each clone and download tries three times, 10 and 20 seconds apart, as the
 # workflows do.
 TRIES = 3
@@ -119,12 +118,11 @@ class Update:
 
     @property
     def breaking(self) -> list[str]:
-        """The conflicts that REF brings into files that aren't pages."""
-        return [
-            path
-            for path in self.conflicts
-            if self.ours(path) and not PAGES.search(path)
-        ]
+        """The conflicts that REF brings, in any file: each one stops the update pull
+        request of the repository, a page as much as a workflow, since its
+        scripts/check.sh fails on the markers and its blueprint bot turns auto-merge
+        off for every conflict."""
+        return [path for path in self.conflicts if self.ours(path)]
 
 
 def environment() -> dict[str, str]:
@@ -410,14 +408,12 @@ def findings(update: Update, drift_fails: bool = False) -> list[str]:
         f"::warning title=A removed file in {name}::{name}: {line}"
         for line in update.moved
     ]
-    for path in update.conflicts:
-        if not update.ours(path):
-            continue
-        level = "error" if path in update.breaking else "warning"
-        lines.append(
-            f"::{level} title=A conflict in {name}::The update leaves a conflict in "
-            f"{path} of {name}."
-        )
+    lines += [
+        f"::error title=A conflict in {name}::The update leaves a conflict in {path} "
+        f"of {name}: its update pull request will wait until someone resolves the "
+        f"markers in {path} on {BRANCH}."
+        for path in update.breaking
+    ]
     return lines
 
 

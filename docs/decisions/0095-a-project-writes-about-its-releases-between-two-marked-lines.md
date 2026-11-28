@@ -32,3 +32,12 @@ Existing repositories move their sentences once, in a pull request after the upd
 A project can still damage the part, by deleting a marked line. The change then gets the notice like any other, and the next update leaves the deletion as it is.
 
 The part is one place in one file, on purpose. A second one is a new line in `blueprint/ownership.py` and in this record, not a mechanism that any Markdown file can use.
+
+## Amendment of 2026-11-28: a second part, about the checks
+
+`## Checks` had no place for the text of a project, so paperless-sync and paperless-unified-search kept their paragraphs about the end-to-end tests right after the code block of the section, the line at which the blueprint then added a paragraph of its own: the update that brought it conflicted in both. That paragraph also said what `composer.json` requires, a file of the project that an update never writes, so it held only in a new app.
+
+- **The second part** is what lies between `CHECKS_START` and `CHECKS_END` in `blueprint/ownership.py`, which `template/CONTRIBUTING.md.jinja` writes in `## Checks` between the paragraph about the hook and the one about the dev container, the one place of the section around which no repository of `.github/fleet.toml` wrote. Not right after the paragraph about the extensions, where the paragraphs of both Paperless apps are, nor at the end of the section, where issue-assistant has its own: lines that an update adds where a repository added its own conflict, as `downstream.py` showed for issue-assistant. `PARTS` lists both parts, and a diff gets no notice when each of its changed lines lies inside one of them; a diff that runs from one part across a line of the blueprint into the other still counts.
+- **A sentence of the blueprint says only what is true in every repository.** Where a file of the project decides it, such as `composer.json`, `composer.lock`, `appinfo/info.xml`, `pyproject.toml` or `requirements-test.txt`, the sentence names that file instead of what a new project finds in it. Such a sentence changes in place, as one line, so that the update that rewords it merges.
+
+Existing repositories move their own paragraphs about the checks into the part in a pull request of their own, after a release with the part has reached them; that move gets the notice once, as it changes lines of the blueprint's section.
