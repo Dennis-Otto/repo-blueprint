@@ -29949,7 +29949,7 @@ def test_the_pr_coach_passes_without_blueprint_py(tmp_path: Path) -> None:
                     if 'coach explain "' in line
                 ), f"{path.name}: {job_id}"
                 explained.append(path.name)
-    assert len(explained) == 34
+    assert len(explained) == 35
     done = workflow_steps.run_step(
         tmp_path,
         "ci-python.yml",
@@ -30483,7 +30483,29 @@ def test_the_downstream_workflow_updates_each_repository_read_only() -> None:
         for setup in steps_using(job, "astral-sh/setup-uv")
     ] == ["stacks/copier/requirements.txt"]
     run = script_of(job, "Update every repository that takes the blueprint")
-    assert 'arguments=(--head "$(git rev-parse HEAD)")\n' in run
+    # The matrix of the jobs downstream (<name>): each repository whose update or
+    # answers the pull request changes (#1166).
+    assert '--output "$GITHUB_OUTPUT")\n' in run
+    assert job["outputs"] == {
+        "matrix": "${{ steps.update.outputs.matrix }}",
+        "run": "${{ steps.update.outputs.run }}",
+    }
+    checks = job_in(parsed, "checks")
+    assert checks["permissions"] == {"contents": "read"}
+    [checkout] = steps_using(checks, "actions/checkout")
+    assert checkout["with"] == {"fetch-depth": 0, "persist-credentials": False}
+    uv = steps_using(checks, "astral-sh/setup-uv")
+    assert [setup["with"]["enable-cache"] for setup in uv] == [False]
+    assert steps_using(checks, "step-security/harden-runner")
+    update = script_of(checks, "Update the repository")
+    assert '--only "$NAME" --work "$KEPT"' in update
+    assert 'arguments+=(--base "$(git rev-parse HEAD^1)")\n' in update
+    # The checks run without the token, which only the download of krankerl takes.
+    checked = script_of(checks, "Run the checks of the repository")
+    assert 'downstream.py --checks "$NAME" --work "$KEPT"' in checked
+    assert [
+        step.get("name") for step in checks["steps"] if "github.token" in str(step)
+    ] == ["Install krankerl, which builds the package of the app"]
     assert 'arguments+=(--base "$(git rev-parse HEAD^1)")\n' in run
     assert 'python3 downstream.py "${arguments[@]}"\n' in run
     # Answers of tests/answers/ that differ fail the weekly run, as a warning in a

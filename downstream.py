@@ -21,6 +21,21 @@ answers of each of these repositories, and
         fails nothing. It warns of answers in
         tests/answers/ that differ from those of the repository, and with
         --drift-fails, as in the weekly run, they fail it.
+        With --output, as in the workflow, it writes the matrix of the jobs
+        `downstream (NAME)` into that file: each repository whose update REF
+        changes against BASE, or every one without a base.
+    python3 downstream.py --only NAME --work DIR [--head REF] [--base REF]
+        updates only the repository of tests/answers/NAME.yml and keeps in DIR its
+        clone updated to REF and the tree to compare it with: the update to BASE, or
+        without a base the repository as it is.
+    python3 downstream.py --checks NAME --work DIR [--prepare COMMAND]
+        runs the repository's own `bash scripts/check.sh` on the trees that --only
+        kept, after COMMAND, which installs its tools. When they fail, it makes the
+        fixes of the fix bot, `python3 .github/blueprint.py fix run`, and runs them
+        again; when they still fail, it runs them on the tree to compare with. It
+        fails when only the update fails them, or fails a step that the other tree
+        passes, and names the repository, the step and what failed; when both fail
+        it only warns, since the failure is the repository's.
     python3 downstream.py --answers
         writes tests/answers/ anew from the answers of each repository on GitHub, and
         the file of a new canary of .github/fleet.toml.
@@ -37,6 +52,7 @@ import argparse
 import json
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import sys
@@ -86,6 +102,26 @@ COMMITTER = (
     "commit.gpgsign=false",
 )
 
+# The files that every job `downstream (NAME)` runs with beside the update of its
+# repository, which no update shows: a pull request that changes one runs every job.
+EVERY_LEG = {
+    ".github/workflows/downstream.yml": "the steps of every job",
+    "downstream.py": "the update and the checks of every job",
+    "stacks/copier/requirements.txt": "the Copier of every job",
+}
+EVERY_RUN = "a run without a pull request runs every job"
+SAME = "not needed, since the commit changes neither its update nor its answers"
+CHECKS = "scripts/check.sh"
+# What the fix bot runs on the update pull request of a repository after its checks
+# failed, in every ci-*.yml of the blueprint.
+FIX = "python3 .github/blueprint.py fix run"
+# The step of a run of the checks whose tools failed to install, before check.sh.
+TOOLS = "The tools of the repository"
+# The commit of the update in a kept clone, as the blueprint bot makes it.
+UPDATE_MESSAGE = "chore: update the blueprint"
+# Up to this many of the findings of a step name what failed.
+SHOWN = 10
+
 Fetch = Callable[[str], str]
 Sleep = Callable[[float], None]
 
@@ -111,6 +147,15 @@ class Update:
     # The lines that name a file that a release removed, as migrate names them.
     moved: list[str] = field(default_factory=list)
     error: str = ""
+    # The stack of its answers, which decides the tools of its job downstream (NAME),
+    # and why that job runs its checks, or nothing when it needn't.
+    stack: str = ""
+    checks: str = ""
+
+    @property
+    def name(self) -> str:
+        """The name of its file of tests/answers/, and of its job downstream (NAME)."""
+        return self.answers.stem
 
     def ours(self, path: str) -> bool:
         """Whether REF brings the conflict in path: every conflict without a base."""
@@ -192,6 +237,18 @@ def questions(root: Path, answers: Mapping[str, Any]) -> set[str]:
     Each `when` sees what it sees in Copier: the questions in their order, with the
     default of each that has no answer, as the derived values such as `stack` never do,
     and the filters of Copier."""
+    return rendered(root, answers)[0]
+
+
+def stack_of(root: Path, answers: Mapping[str, Any]) -> str:
+    """The stack that copier.yml derives from these answers, such as php for a
+    Nextcloud app, or generic where it derives none."""
+    return str(rendered(root, answers)[1].get("stack") or "generic")
+
+
+def rendered(root: Path, answers: Mapping[str, Any]) -> tuple[set[str], dict[str, Any]]:
+    """The questions that copier.yml asks with these answers, and every answer and
+    derived value as Copier renders it."""
     template = read(root / "copier.yml")
     jinja = SandboxedEnvironment(
         loader=jinja2.FileSystemLoader(root),
@@ -204,8 +261,8 @@ def questions(root: Path, answers: Mapping[str, Any]) -> set[str]:
     known = dict(answers)
     asked: set[str] = set()
 
-    def rendered(text: str) -> str:
-        return jinja.from_string(text).render(**known)
+    def text(source: str) -> str:
+        return jinja.from_string(source).render(**known)
 
     try:
         for key, spec in template.items():
@@ -216,17 +273,17 @@ def questions(root: Path, answers: Mapping[str, Any]) -> set[str]:
             if key not in known:
                 known[key] = default
                 if isinstance(default, str):
-                    known[key] = rendered(default)
+                    known[key] = text(default)
                     if details.get("type") not in (None, "str"):
                         known[key] = yaml.safe_load(known[key])
             when = details.get("when", True)
             if isinstance(when, str):
-                when = yaml.safe_load(rendered(when))
+                when = yaml.safe_load(text(when))
             if when:
                 asked.add(key)
     except (jinja2.TemplateError, yaml.YAMLError) as error:
         raise Failed(f"copier.yml can't be rendered: {error}") from error
-    return asked
+    return asked, known
 
 
 def new(
@@ -331,20 +388,25 @@ def try_one(
     source: str,
     work: Path,
     sleep: Sleep,
+    keep: bool = False,
 ) -> Update:
-    """Update one repository to head, and to base as well when it is given."""
+    """Update one repository to head, and to base as well when it is given. With keep,
+    the folder NAME-base keeps the tree to compare the checks with, also without a
+    base: the repository as it is."""
     ours = read(answers)
     result = Update(repository_of(ours), answers.relative_to(template))
     folder = work / answers.stem
+    other = work / f"{answers.stem}-base"
     try:
+        result.stack = stack_of(template, ours)
         clone(source.format(repository=result.repository), folder, sleep)
         theirs = mapping(point(folder, template), ANSWERS_FILE)
         result.version = str(theirs.get("_commit", ""))
         result.drift = drift(ours, theirs, questions(template, theirs))
         before: dict[str, bytes] = {}
-        if base is not None:
-            other = work / f"{answers.stem}-base"
+        if base is not None or keep:
             shutil.copytree(folder, other, symlinks=True)
+        if base is not None:
             before = update(other, base)
         after = update(folder, head)
         result.changed = changes(folder)
@@ -444,7 +506,11 @@ def details(update: Update) -> list[str]:
     return lines
 
 
-def summary(updates: Sequence[Update], head: str, base: str | None) -> str:
+def summary(
+    updates: Sequence[Update], head: str, base: str | None, checks: bool = True
+) -> str:
+    """The table of the updates; with checks, also where the checks of each
+    repository run, in its job downstream (NAME), or that they needn't."""
     against = f", and against {short(base)}" if base is not None else ""
     lines = [
         "## The update of each repository that takes the blueprint",
@@ -458,9 +524,14 @@ def summary(updates: Sequence[Update], head: str, base: str | None) -> str:
     columns = ["Repository", "Has", "Files of the update", "Conflicts"]
     if base is not None:
         columns.insert(3, "Files of this commit")
+    if checks:
+        columns.append("Checks")
     lines += [
         f"| {' | '.join(columns)} |",
-        "| --- | --- | ---: |" + (" ---: |" if base is not None else "") + " --- |",
+        "| --- | --- | ---: |"
+        + (" ---: |" if base is not None else "")
+        + " --- |"
+        + (" --- |" if checks else ""),
     ]
     for update in updates:
         link = f"[{update.repository}](https://github.com/{update.repository})"
@@ -474,8 +545,24 @@ def summary(updates: Sequence[Update], head: str, base: str | None) -> str:
         cells = [link, update.version, str(len(update.changed)), conflicts or "none"]
         if update.touched is not None:
             cells.insert(3, str(len(update.touched)))
+        if checks:
+            cells.append(
+                code(f"downstream ({update.name})") if update.checks else "not needed"
+            )
         lines.append(f"| {' | '.join(cells)} |")
     lines.append("")
+    if checks:
+        lines += [
+            f"The job `downstream (<name>)` of a repository runs its own `{CHECKS}` on "
+            "its update and fails when only the update fails them. Whether it runs:",
+            "",
+        ]
+        lines += [
+            f"- {update.repository}: {update.checks or SAME}."
+            for update in updates
+            if not update.error
+        ]
+        lines.append("")
     for update in updates:
         if not update.error:
             lines += details(update)
@@ -520,6 +607,358 @@ def try_all(
             show_conflicts(update, work / answers.stem)
         updates.append(update)
     return updates
+
+
+def listing(names: Sequence[str]) -> str:
+    """Up to three names, and how many more: a change of many files fills no page."""
+    shown = ", ".join(code(name) for name in names[:3])
+    more = len(names) - 3
+    return f"{shown} and {more} more" if more > 0 else shown
+
+
+def changed_files(root: Path, head: str, base: str | None) -> set[str] | None:
+    """The files of this checkout that head changes against base, with the changes
+    that aren't committed yet for HEAD; None without a base."""
+    if base is None:
+        return None
+    if head != "HEAD":
+        names = git(root, "diff", "--name-only", "--no-renames", "-z", base, head)
+    else:
+        names = git(root, "diff", "--name-only", "--no-renames", "-z", base)
+        names += git(root, "ls-files", "-z", "--others", "--exclude-standard")
+    return set(names.split("\0")[:-1])
+
+
+def plan(updates: Sequence[Update], changed: set[str] | None) -> None:
+    """Whether the job downstream (NAME) of each repository runs its checks, and why:
+    every one without a base, as the tools and the repositories move on their own;
+    with a base each one whose update or answers the commit changes, and every one
+    when it changes a file that each job runs with, which no update shows."""
+    every = EVERY_RUN if changed is None else ""
+    for name, what in EVERY_LEG.items():
+        if not every and changed is not None and name in changed:
+            every = f"`{name}` changes, {what}"
+    for update in updates:
+        if update.error:
+            continue
+        if every:
+            update.checks = every
+        elif changed is not None and update.answers.as_posix() in changed:
+            update.checks = f"`{update.answers.as_posix()}` changes"
+        elif update.touched:
+            update.checks = f"its update changes in {listing(update.touched)}"
+
+
+def outputs(updates: Sequence[Update]) -> str:
+    """The outputs of the step: the matrix of the jobs downstream (NAME), and whether
+    it has one, since GitHub stops at a matrix without a job."""
+    include = [
+        {"name": update.name, "stack": update.stack}
+        for update in updates
+        if update.checks
+    ]
+    matrix = json.dumps({"include": include}, separators=(",", ":"))
+    return f"matrix={matrix}\nrun={'true' if include else 'false'}\n"
+
+
+@dataclass
+class Outcome:
+    """How the checks of one tree of a repository ended."""
+
+    passed: bool
+    # The steps of scripts/check.sh that it started, in their order: every one but
+    # the last passed.
+    steps: list[str]
+    output: str
+    # Whether they passed or failed only after the fixes of the fix bot.
+    fixed: bool = False
+
+    @property
+    def step(self) -> str:
+        return self.steps[-1] if self.steps else CHECKS
+
+    def found(self) -> list[str]:
+        """What failed: the errors that the checks annotate, as the files of a pull
+        request show them, else the tests that pytest names, else the last lines."""
+        errors = []
+        for match in re.finditer(
+            r"^::error(?: (?P<properties>[^:]*))?::(?P<message>.*?)\r?$",
+            self.output,
+            re.MULTILINE,
+        ):
+            properties = dict(
+                part.split("=", 1)
+                for part in (match["properties"] or "").split(",")
+                if "=" in part
+            )
+            where = unescape(properties.get("file") or properties.get("title") or "")
+            message = unescape(match["message"])
+            errors.append(f"{where}: {message}" if where else message)
+        if not errors:
+            errors = re.findall(r"^FAILED (.+?)\r?$", self.output, re.MULTILINE)
+        if not errors:
+            errors = [
+                line.strip()
+                for line in self.output.splitlines()
+                if line.strip() and not line.startswith("== ")
+            ][-3:]
+        return list(dict.fromkeys(errors))[:SHOWN]
+
+
+def unescape(text: str) -> str:
+    """A property or the message of a command of GitHub's as text on one line."""
+    for escaped, plain in (
+        ("%0D", ""),
+        ("%0A", " "),
+        ("%3A", ":"),
+        ("%2C", ","),
+        ("%25", "%"),
+    ):
+        text = text.replace(escaped, plain)
+    return text.strip()
+
+
+def stream(
+    folder: Path, command: Sequence[str], env: Mapping[str, str], title: str
+) -> tuple[int, str]:
+    """Run a command of the repository with its output in a group of the log as it
+    comes, in which no line is a command of GitHub's: an annotation of the repository
+    would point at a file of the blueprint. Give its exit code and its output."""
+    token = f"downstream-{secrets.token_hex(8)}"
+    print(f"::group::{title}\n::stop-commands::{token}", flush=True)
+    lines = []
+    with subprocess.Popen(
+        command,
+        cwd=folder,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    ) as process:
+        assert process.stdout is not None
+        for line in process.stdout:
+            print(line, end="", flush=True)
+            lines.append(line)
+    print(f"\n::{token}::\n::endgroup::", flush=True)
+    return process.returncode, "".join(lines)
+
+
+def snapshot(folder: Path) -> str:
+    """The tree of every file of the clone, but those that it ignores."""
+    git(folder, "add", "--all")
+    return git(folder, "write-tree").strip()
+
+
+def check(
+    folder: Path,
+    what: str,
+    commands: Commands,
+    env: Mapping[str, str],
+    fix_base: str = "",
+) -> Outcome:
+    """The checks of one tree: its tools, scripts/check.sh, and when it fails, the
+    fixes of the fix bot and scripts/check.sh once more, if they changed a file. The
+    fixes of an update run against fix_base, the commit of the repository that it is
+    on, as the fix step of the CI sets FIX_BASE to the main of a pull request."""
+    if commands.prepare:
+        status, output = stream(
+            folder, [commands.bash, "-c", commands.prepare], env, f"{what}: its tools"
+        )
+        if status:
+            return Outcome(False, [TOOLS], output)
+    status, output = stream(folder, [commands.bash, CHECKS], env, f"{what}: {CHECKS}")
+    if not status:
+        return Outcome(True, steps_of(output), output)
+    before = snapshot(folder)
+    # A fix that fails leaves the failure of the checks as it is.
+    fixing = {**env, "FIX_BASE": fix_base} if fix_base else env
+    stream(folder, [commands.bash, "-c", commands.fix], fixing, f"{what}: the fixes")
+    if snapshot(folder) == before:
+        return Outcome(False, steps_of(output), output)
+    status, output = stream(
+        folder, [commands.bash, CHECKS], env, f"{what}: {CHECKS} after the fixes"
+    )
+    return Outcome(not status, steps_of(output), output, fixed=True)
+
+
+def steps_of(output: str) -> list[str]:
+    """The steps that scripts/check.sh started, by the line `== NAME` of each."""
+    return re.findall(r"^== (.+?)\s*$", output, re.MULTILINE)
+
+
+@dataclass(frozen=True)
+class Commands:
+    """How the checks of a repository run: the bash, what installs its tools in a
+    tree, and what fixes what they found, as the fix bot does."""
+
+    bash: str
+    prepare: str = ""
+    fix: str = FIX
+
+
+def as_pull_request(folder: Path) -> str:
+    """Make the update of a kept clone what its update pull request has: the answers
+    name the blueprint as the repository has it, and the update is one commit on the
+    repository as it is. Give that commit of the repository."""
+    original = git(folder, "rev-parse", "HEAD^").strip()
+    # point() made sure that the answers of the repository name it.
+    source = next(
+        line
+        for line in git(folder, "show", f"{original}:{ANSWERS_FILE}").splitlines()
+        if line.startswith("_src_path: ")
+    )
+    path = folder / ANSWERS_FILE
+    text = re.sub(
+        r"^_src_path: .*$",
+        lambda _: source,
+        path.read_text(encoding="utf-8"),
+        count=1,
+        flags=re.MULTILINE,
+    )
+    path.write_text(text, encoding="utf-8", newline="\n")
+    git(folder, "reset", "--quiet", "--soft", original)
+    git(folder, "add", "--all")
+    # An update that brings nothing, as to a base of the version that it has, is
+    # still the tree to check.
+    git(
+        folder,
+        *COMMITTER,
+        "commit",
+        "--quiet",
+        "--allow-empty",
+        "--message",
+        UPDATE_MESSAGE,
+    )
+    return original
+
+
+# What a run of the blueprint says of its own event, which the checks of a repository
+# would take for theirs, such as the number of a pull request of the blueprint.
+EVENT = (
+    "GH_TOKEN",
+    "GITHUB_TOKEN",
+    "FIX_BASE",
+    "GITHUB_EVENT_NAME",
+    "GITHUB_EVENT_PATH",
+    "GITHUB_REF",
+    "GITHUB_REF_NAME",
+    "GITHUB_SHA",
+    "GITHUB_BASE_REF",
+    "GITHUB_HEAD_REF",
+)
+
+
+def surroundings(work: Path, name: str, repository: str) -> dict[str, str]:
+    """The environment of the checks of a repository: without a token or the event of
+    this run, in the name of the repository, and with files of its own for what a
+    step of GitHub's passes on, so that the checks of the repository write nothing
+    into the summary, the outputs or the PATH of this job."""
+    env = environment()
+    for key in EVENT:
+        env.pop(key, None)
+    env["GITHUB_REPOSITORY"] = repository
+    files = work / f"{name}-files"
+    files.mkdir(exist_ok=True)
+    for key in (
+        "GITHUB_STEP_SUMMARY",
+        "GITHUB_OUTPUT",
+        "GITHUB_ENV",
+        "GITHUB_PATH",
+        "GITHUB_STATE",
+    ):
+        if key in env:
+            env[key] = str(files / key.lower())
+    return env
+
+
+def run_checks(name: str, work: Path, commands: Commands, summary: Path | None) -> int:
+    """The checks of the repository whose clones --only kept in work."""
+    kept = work / f"{name}.json"
+    if not kept.is_file():
+        print(
+            f"downstream.py: {kept.as_posix()} is missing: run --only {name} with the "
+            "same --work first",
+            file=sys.stderr,
+        )
+        return 2
+    meta = json.loads(kept.read_text(encoding="utf-8"))
+    repository, base = str(meta["repository"]), meta.get("base")
+    head, other = work / name, work / f"{name}-base"
+    link = f"[{repository}](https://github.com/{repository})"
+    compared = (
+        f"the update to {short(base)}" if base else "the repository without the update"
+    )
+    if not (head / CHECKS).is_file():
+        print(
+            f"::notice title=The checks of {repository}::{repository} has no {CHECKS}."
+        )
+        row = f"no `{CHECKS}`"
+        failed = False
+    else:
+        commit = as_pull_request(head)
+        env = surroundings(work, name, repository)
+        outcome = check(head, repository, commands, env, commit)
+        failed = not outcome.passed
+        row = "pass, after the fixes of the fix bot" if outcome.fixed else "pass"
+        if failed:
+            theirs = ""
+            if base:
+                theirs = as_pull_request(other)
+            else:
+                git(other, "reset", "--quiet", "--hard", "HEAD^")
+            env = surroundings(work, f"{name}-base", repository)
+            against = check(other, f"{repository}, {compared}", commands, env, theirs)
+            # A step that the other tree passed, as each step before its last one.
+            failed = against.passed or outcome.step in against.steps[:-1]
+            row = verdict(repository, outcome, against, compared, failed)
+    lines = [
+        f"## The checks of {repository}",
+        "",
+        f"Its own `bash {CHECKS}` on its update to {short(meta['head'])}, as its update "
+        "pull request runs it, after the fixes of the fix bot where it failed, and "
+        f"compared with {compared} where it still failed.",
+        "",
+        "| Repository | Checks |",
+        "| --- | --- |",
+        f"| {link} | {row} |",
+        "",
+    ]
+    add_to(summary, "\n".join(lines))
+    return 1 if failed else 0
+
+
+def verdict(
+    repository: str, outcome: Outcome, against: Outcome, compared: str, failed: bool
+) -> str:
+    """The annotation of checks that failed, and the cell of the summary: an error
+    when only the update fails them, a warning when they fail without it as well."""
+    found = outcome.found()
+    what = f"the step {outcome.step}: {'; '.join(found)}"
+    if failed:
+        print(
+            f"::error title=The checks of {repository}::The update fails the checks "
+            f"of {repository} in {what}. Its update pull request will fail the same "
+            f"way, while {compared} passes "
+            f"{'them' if against.passed else f'the step {outcome.step}'}."
+        )
+        return f"fail in {code(outcome.step)}: {'; '.join(found)}"
+    print(
+        f"::warning title=The checks of {repository}::The checks of {repository} "
+        f"fail in {what}, and {compared} fails them as well, in the step "
+        f"{against.step}: the failure is the repository's."
+    )
+    return f"fail in {code(outcome.step)} without the update as well"
+
+
+def add_to(path: Path | None, text: str) -> None:
+    """Add to the file of a step, or print on a machine without one."""
+    if path:
+        with path.open("a", encoding="utf-8") as file:
+            file.write(text)
+    else:
+        print(text)
 
 
 def download(
@@ -586,11 +1025,41 @@ def refresh(root: Path, fetch: Fetch) -> list[str]:
     return written
 
 
+def keep_one(
+    root: Path,
+    arguments: argparse.Namespace,
+    head: str,
+    base: str | None,
+    work: Path,
+    sleep: Sleep,
+) -> int:
+    """Update one repository and keep its trees for --checks. The conflicts and the
+    answers that differ are the errors of the run of every repository, so only an
+    update that fails fails here."""
+    name = arguments.only
+    answers = root / ANSWERS / f"{name}.yml"
+    if not answers.is_file():
+        print(f"downstream.py: {answers.as_posix()} doesn't exist", file=sys.stderr)
+        return 2
+    update = try_one(answers, root, head, base, arguments.source, work, sleep, True)
+    add_to(arguments.summary, summary([update], head, base, checks=False))
+    if update.error:
+        print(
+            f"::error title=The update of {update.repository}::{update.repository} {update.error}"
+        )
+        return 1
+    meta = {"repository": update.repository, "head": head, "base": base}
+    (work / f"{name}.json").write_text(json.dumps(meta), encoding="utf-8")
+    return 0
+
+
 def main(
     argv: Sequence[str] | None = None,
     root: Path = ROOT,
     fetch: Fetch = download,
     sleep: Sleep = time.sleep,
+    bash: str | None = None,
+    fix: str = FIX,
 ) -> int:
     parser = argparse.ArgumentParser(
         prog="downstream.py", description=__doc__.split("\n\n")[0]
@@ -624,7 +1093,41 @@ def main(
         action="store_true",
         help=f"write {ANSWERS.as_posix()}/ anew from the answers on GitHub, also of a new canary",
     )
+    parser.add_argument(
+        "--output",
+        type=Path,
+        help="the file of the outputs of the step, such as $GITHUB_OUTPUT: the matrix "
+        "of the jobs downstream (NAME)",
+    )
+    parser.add_argument(
+        "--only",
+        metavar="NAME",
+        help=f"update only the repository of {ANSWERS.as_posix()}/NAME.yml, and keep "
+        "its clone and the tree to compare it with in --work for --checks",
+    )
+    parser.add_argument(
+        "--checks",
+        metavar="NAME",
+        help=f"run the repository's own {CHECKS} on the clones that --only NAME kept "
+        "in --work",
+    )
+    parser.add_argument(
+        "--prepare",
+        default="",
+        metavar="COMMAND",
+        help="with --checks: the command of bash that installs the tools of the "
+        "repository in each of its trees, such as npm ci --ignore-scripts",
+    )
     arguments = parser.parse_args(argv)
+    if arguments.checks:
+        if not arguments.work:
+            parser.error("--checks needs the --work of --only")
+        commands = Commands(
+            bash or shutil.which("bash") or "bash", arguments.prepare, fix
+        )
+        return run_checks(
+            arguments.checks, arguments.work.resolve(), commands, arguments.summary
+        )
     if arguments.answers:
         try:
             written = refresh(root, fetch)
@@ -643,13 +1146,14 @@ def main(
         # which a short name of Windows, as TEMP has it, doesn't match.
         work = (arguments.work or Path(temporary)).resolve()
         work.mkdir(parents=True, exist_ok=True)
+        if arguments.only:
+            return keep_one(root, arguments, head, base, work, sleep)
         updates = try_all(root, head, base, arguments.source, work, sleep)
-    text = summary(updates, head, base)
-    if arguments.summary:
-        with arguments.summary.open("a", encoding="utf-8") as file:
-            file.write(text)
-    else:
-        print(text)
+    plan(updates, changed_files(root, head, base))
+    add_to(arguments.summary, summary(updates, head, base))
+    if arguments.output:
+        with arguments.output.open("a", encoding="utf-8") as file:
+            file.write(outputs(updates))
     failed = False
     for update in updates:
         for line in findings(update, arguments.drift_fails):

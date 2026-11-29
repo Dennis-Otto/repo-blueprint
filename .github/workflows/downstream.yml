@@ -20,10 +20,25 @@ name: Downstream
 # answers hold, and fails again when they don't, since this is no required check and its
 # run in the pull request proves nothing by the merge (decision 1061).
 #
+#
+# Then a job downstream (<name>) for each repository runs its own checks on its update:
+# it clones the repository again without a token, updates it to the pull request, sets
+# up the tools of its stack as the job check (<stack>) of the repository does, and runs
+# its bash scripts/check.sh. Where they fail, it makes the fixes of the fix bot and runs
+# them again, and where they still fail, it runs them on the tree to compare with: the
+# update to main in a pull request, the repository without the update in the weekly run
+# and the run of a push. Only a failure that the update brings fails the job, with the
+# repository, the step and what failed; one that the other tree has as well warns
+# (decision 1166). A pull request runs the job only for the repositories whose update
+# or answers it changes, or for every one when it changes this workflow, downstream.py
+# or the Copier; a run without a pull request runs every one. The job pushes nothing,
+# keeps nothing in a cache and reads only public repositories.
+#
 # No required check: a conflict can be the right change, with a line in the changelog
-# that says how a repository resolves it; the red run of its pull request tells the
-# maintainer which repository will need that commit. The Variants workflow makes a
-# repository with the answers of each one and runs its checks.
+# that says how a repository resolves it, and a repository whose main is red on its own
+# would block every pull request; the red run of its pull request tells the maintainer
+# which repository will need that commit. The Variants workflow makes a repository with
+# the answers of each one as well.
 # https://github.com/Dennis-Otto/repo-blueprint
 
 on:
@@ -74,6 +89,10 @@ jobs:
     # A few times its longest run, so that a run that hangs ends early; a step that
     # installs ends after five minutes.
     timeout-minutes: 15
+    outputs:
+      # The jobs downstream (<name>), and whether there is one.
+      matrix: ${{ steps.update.outputs.matrix }}
+      run: ${{ steps.update.outputs.run }}
     steps:
       - name: Record the network traffic of the job
         uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
@@ -107,9 +126,10 @@ jobs:
       # of GitHub that merges it; its first parent is the commit of main that it merges
       # into.
       - name: Update every repository that takes the blueprint
+        id: update
         timeout-minutes: 12
         run: |
-          arguments=(--head "$(git rev-parse HEAD)")
+          arguments=(--head "$(git rev-parse HEAD)" --output "$GITHUB_OUTPUT")
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
             arguments+=(--base "$(git rev-parse HEAD^1)")
           else
@@ -168,6 +188,177 @@ jobs:
         if: failure()
         env:
           CHECK: downstream
+        run: |
+          script=.github/blueprint.py
+          [[ -f "$script" ]] || script=blueprint.py
+          [[ -f "$script" ]] || { echo "No blueprint.py: the checkout failed, so the PR coach has nothing to explain."; exit 0; }
+          python3 "$script" coach explain "$CHECK"
+
+  checks:
+    name: downstream (${{ matrix.name }})
+    needs: downstream
+    # Also when the update of another repository conflicts, which fails the job
+    # downstream; GitHub stops at a matrix without a job.
+    if: ${{ !cancelled() && needs.downstream.outputs.run == 'true' }}
+    runs-on: ubuntu-24.04
+    # A few times its longest run, so that a run that hangs ends early: the checks of
+    # issue-assistant, the slowest, took 5.6 minutes in its update to v1.26.0 on
+    # 2026-11-24, and a job whose checks fail runs them on two trees, with the fixes
+    # of the fix bot in between. A step that installs ends after five minutes.
+    timeout-minutes: 30
+    # The job pushes nothing, and its token reads only the blueprint.
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      # downstream.py names the repositories whose update or answers the pull request
+      # changes, each with the stack of its answers.
+      matrix: ${{ fromJSON(needs.downstream.outputs.matrix) }}
+    env:
+      NAME: ${{ matrix.name }}
+      STACK: ${{ matrix.stack }}
+      # Inside the workspace, where actions such as setup-node look for their files.
+      KEPT: .downstream
+    steps:
+      - name: Record the network traffic of the job
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: audit
+      # With every tag, for the version that the repository has.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        timeout-minutes: 5
+        with:
+          python-version-file: .python-version
+      # Without a cache: no code of a repository writes into a cache of the blueprint.
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        timeout-minutes: 5
+        with:
+          # renovate: datasource=pypi depName=uv
+          version: "0.13.8"
+          enable-cache: false
+      - name: Install the hash-pinned Copier
+        timeout-minutes: 5
+        run: uv pip install --system --require-hashes -r stacks/copier/requirements.txt
+      # The clone, updated as in the job downstream, and the tree to compare it with;
+      # the conflicts and the answers that differ are errors of that job.
+      - name: Update the repository
+        timeout-minutes: 5
+        run: |
+          arguments=(--only "$NAME" --work "$KEPT" --head "$(git rev-parse HEAD)")
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            arguments+=(--base "$(git rev-parse HEAD^1)")
+          fi
+          # The Python with Copier, before that of the repository comes first on the PATH.
+          echo "BLUEPRINT_PYTHON=$(command -v python3)" >> "$GITHUB_ENV"
+          # The clones are no change of the checkout of the blueprint, which Copier reads.
+          echo "/$KEPT/" >> .git/info/exclude
+          python3 downstream.py "${arguments[@]}"
+
+      # The tools of the stack, as the job check (<stack>) of the repository sets them
+      # up, on the versions that the update brings.
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: contains(fromJSON('["python", "home-assistant"]'), matrix.stack)
+        timeout-minutes: 5
+        with:
+          python-version-file: ${{ env.KEPT }}/${{ matrix.name }}/.python-version
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: matrix.stack == 'node'
+        timeout-minutes: 5
+        with:
+          node-version-file: ${{ env.KEPT }}/${{ matrix.name }}/.nvmrc
+      # The frontend of an integration, if it has one.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: matrix.stack == 'home-assistant' && hashFiles(format('{0}/{1}/package.json', env.KEPT, matrix.name)) != ''
+        timeout-minutes: 5
+        with:
+          node-version: 24
+      # The tools of an app on the PHP of config.platform.php in composer.json, beside
+      # the oldest PHP of appinfo/info.xml.
+      - name: Find the PHP of the tools and the oldest PHP of the app
+        id: php
+        if: matrix.stack == 'php'
+        working-directory: ${{ env.KEPT }}/${{ matrix.name }}
+        run: |
+          python3 - >> "$GITHUB_OUTPUT" <<'EOF'
+          import json
+          import sys
+          from xml.etree import ElementTree
+
+
+          def minor(version):
+              return ".".join(version.split(".")[:2])
+
+
+          with open("composer.json", encoding="utf-8") as manifest:
+              platform = json.load(manifest).get("config", {}).get("platform", {})
+          php = ElementTree.parse("appinfo/info.xml").find("dependencies/php")
+          oldest = minor(php.get("min-version", "")) if php is not None else ""
+          tools = minor(platform.get("php", "")) or oldest
+          if not tools:
+              sys.exit("Neither config.platform.php of composer.json nor appinfo/info.xml names a PHP.")
+          print(f"tools={tools}")
+          print(f"oldest={oldest or tools}")
+          EOF
+      - name: Set up the oldest PHP of the app
+        if: matrix.stack == 'php' && steps.php.outputs.oldest != steps.php.outputs.tools
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        timeout-minutes: 5
+        with:
+          php-version: ${{ steps.php.outputs.oldest }}
+          extensions: ctype, curl, dom, fileinfo, filter, libxml, mbstring, openssl, pdo, session, simplexml, xml, xmlreader, xmlwriter, zlib
+          coverage: none
+      - name: Set up the PHP of the tools
+        if: matrix.stack == 'php'
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        timeout-minutes: 5
+        with:
+          php-version: ${{ steps.php.outputs.tools }}
+          extensions: ctype, curl, dom, fileinfo, filter, libxml, mbstring, openssl, pdo, session, simplexml, xml, xmlreader, xmlwriter, zlib
+          coverage: pcov
+          tools: composer:v2
+      # The krankerl that ci-php.yml pins, which the update brings, through the API
+      # with the token of this job, as ci-php.yml downloads it (decision 0133). The
+      # checks of the repository run without the token.
+      - name: Install krankerl, which builds the package of the app
+        if: matrix.stack == 'php'
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pin() { sed -nE "s/^ +$1: (.+)$/\1/p" .github/workflows/ci-php.yml | head -n 1; }
+          KRANKERL_VERSION="$(pin KRANKERL_VERSION)"
+          KRANKERL_SHA256="$(pin KRANKERL_SHA256)"
+          KRANKERL_ASSET="$(pin KRANKERL_ASSET)"
+          deb="$RUNNER_TEMP/krankerl/$KRANKERL_ASSET"
+          bash .github/download.sh ChristophWurst/krankerl "v$KRANKERL_VERSION" \
+            "$KRANKERL_ASSET" "$deb" "$KRANKERL_SHA256"
+          echo "$KRANKERL_SHA256  $deb" | sha256sum --check --strict
+          sudo dpkg --install "$deb"
+
+      # The checks of the repository, without a token, on its update and, where they
+      # still fail after the fixes of the fix bot, on the tree to compare with. Each
+      # tree first gets the tools that its lock files name, as its job check (<stack>)
+      # installs them.
+      - name: Run the checks of the repository
+        run: |
+          case "$STACK" in
+            python) prepare='uv pip install --system --require-hashes -r requirements-dev.txt' ;;
+            home-assistant) prepare='uv pip install --system --require-hashes -r requirements-test.txt && { [[ ! -f package.json ]] || npm ci --ignore-scripts; }' ;;
+            php) prepare='composer install --no-interaction --prefer-dist --no-progress' ;;
+            node) prepare='npm ci --ignore-scripts' ;;
+            *) prepare='' ;;
+          esac
+          "$BLUEPRINT_PYTHON" downstream.py --checks "$NAME" --work "$KEPT" --prepare "$prepare"
+      # The PR coach: what failed, why it matters and how to fix it, in the summary
+      # of the check and as its annotation, from .github/checks.toml.
+      - name: Explain the failure
+        if: failure()
+        env:
+          CHECK: downstream (${{ matrix.name }})
         run: |
           script=.github/blueprint.py
           [[ -f "$script" ]] || script=blueprint.py
