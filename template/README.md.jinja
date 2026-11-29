@@ -63,6 +63,15 @@ npm install {= project_slug =}
 Install **{= project_name =}** from the Chrome Web Store, which Edge installs from as well, once Google has reviewed its first release; [docs/releases.md](docs/releases.md) says how each release gets there.
 
 To try it unpacked, build it with `npm ci --ignore-scripts && npm run build`, open `chrome://extensions`, switch on the *Developer mode* and choose *Load unpacked* with the folder `extension`.
+[% elif project_type == 'electron-app' %]
+Download the installer of your system from the [latest release](https://github.com/{= owner =}/{= project_slug =}/releases/latest): the `.exe` for Windows, the `.dmg` for macOS or the `.AppImage` for Linux. The installed app updates itself from every new release; [docs/releases.md](docs/releases.md) says what each file is for and how to open an unsigned installer.
+
+To run it from the code, in a window of Electron:
+
+```sh
+npm ci --ignore-scripts
+npm start
+```
 [% elif project_type == 'cloudflare-worker' %]
 **{= project_name =}** runs on [Cloudflare Workers](https://developers.cloudflare.com/workers/): Cloudflare builds it from this repository and deploys each release, without a key of Cloudflare in GitHub; [docs/releases.md](docs/releases.md) says how to connect it once and how a release goes live.
 

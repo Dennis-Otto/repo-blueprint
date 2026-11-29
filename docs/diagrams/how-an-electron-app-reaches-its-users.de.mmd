@@ -1,0 +1,24 @@
+---
+config:
+  flowchart:
+    wrappingWidth: 400
+---
+flowchart TB
+    accTitle: Wie eine Electron-App zu ihren Nutzern kommt
+    accDescr: Jeder Pull Request baut die Installer auf Windows, macOS und Linux und startet auf jedem die installierte App. Das Zusammenführen des Release-Pull-Requests veröffentlicht das Release, dessen isolierter Build die Installer aus dem signierten Tag auf jedem System baut; der Job, der das Release attestiert, attestiert sie und hängt sie mit den Dateien der Updates an. Verify the release prüft sie, und die installierte App aktualisiert sich aus dem neuesten Release.
+
+    pr["`*installers* jedes Pull Requests: auf Windows, macOS und Linux gebaut, die installierte App auf jedem gestartet`"]
+    merge["Du führst den Release-Pull-Request zusammen"]
+    build["`Der isolierte Build baut die Installer aus dem signierten Tag auf jedem System, mit einem Token, der nur lesen darf`"]
+    attest["`*release assets*: attestiert die Installer und **latest*.yml** und hängt sie an den Entwurf`"]
+    verify["Verify the release: ein Installer jedes Systems, und die Dateien der Updates nennen sie"]
+    users["Nutzer installieren das Release; eine installierte App aktualisiert sich daraus"]
+
+    pr --> merge --> build --> attest --> verify --> users
+
+    classDef you fill:#f59e0b2e,stroke:#f59e0b,stroke-width:2px
+    classDef bot fill:#526cfe2e,stroke:#526cfe,stroke-width:2px
+    classDef done fill:#16a34a2e,stroke:#16a34a,stroke-width:2px
+    class merge you
+    class pr,build,attest,verify bot
+    class users done

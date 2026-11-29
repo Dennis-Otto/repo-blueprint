@@ -1,6 +1,7 @@
 [#- The tools of the stack: those of a Worker, those of an extension, with the types of
-    Chrome, or those of every other package of Node. -#]
-[%- set registry -%][% if project_type == 'cloudflare-worker' %][% include "stacks/worker/package.json" %][% elif project_type == 'chrome-extension' %][% include "stacks/extension/package.json" %][% else %][% include "stacks/node/package.json" %][% endif %][%- endset -%]
+    Chrome, those of an Electron app, with Electron and its builder, or those of every
+    other package of Node. -#]
+[%- set registry -%][% if project_type == 'cloudflare-worker' %][% include "stacks/worker/package.json" %][% elif project_type == 'chrome-extension' %][% include "stacks/extension/package.json" %][% elif project_type == 'electron-app' %][% include "stacks/electron/package.json" %][% else %][% include "stacks/node/package.json" %][% endif %][%- endset -%]
 [%- set stack_manifest = registry | from_json -%]
 {
   "name": "{= project_slug =}",
@@ -20,6 +21,9 @@
   "license": "{= license =}",
   "author": {= author | to_json(ensure_ascii=False) =},
   "type": "module",
+[%- if project_type == 'electron-app' %]
+  "main": "dist/main/index.js",
+[%- endif %]
 [%- if project_type == 'node-package' %]
   "exports": {
     ".": {
@@ -43,6 +47,13 @@
     "dev": "wrangler dev",
     "typecheck": "wrangler types && tsc --project tsconfig.json",
     "test": "vitest run --coverage"
+[%- elif project_type == 'electron-app' %]
+    "build": "tsc --project tsconfig.build.json && node scripts/copy-static.mjs",
+    "start": "npm run build && node scripts/fetch-electron.mjs && electron .",
+    "typecheck": "tsc --project tsconfig.json",
+    "test": "node --test --experimental-test-coverage --test-coverage-include=\"src/**\" --test-coverage-exclude=\"src/**/index.ts\" --test-coverage-exclude=\"src/**/*.cts\" --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=lcov.info \"test/**/*.test.ts\"",
+    "e2e": "node scripts/e2e-app.mjs",
+    "installers": "bash scripts/build-installers.sh"
 [%- else %]
     "build": "tsc --project tsconfig.build.json",
     "typecheck": "tsc --project tsconfig.json",
@@ -51,6 +62,13 @@
     "e2e": "node scripts/load-extension.mjs"[% endif %]
 [%- endif %]
   },
+[%- if stack_manifest.dependencies %]
+  "dependencies": {
+[%- for name, version in stack_manifest.dependencies.items() %]
+    {= name | to_json(ensure_ascii=False) =}: {= version | to_json(ensure_ascii=False) =}[% if not loop.last %],[% endif %]
+[%- endfor %]
+  },
+[%- endif %]
   "devDependencies": {
 [%- for name, version in stack_manifest.devDependencies.items() %]
     {= name | to_json(ensure_ascii=False) =}: {= version | to_json(ensure_ascii=False) =}[% if not loop.last %],[% endif %]

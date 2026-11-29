@@ -186,13 +186,14 @@ KINDS = [
     "python-package",
     "node-package",
     "chrome-extension",
+    "electron-app",
     "cloudflare-worker",
     "container",
     "generic",
 ]
-# The kinds of the stack of Node: a package of npm, a Chrome extension and a Cloudflare
-# Worker, which the same tools lint and check.
-NODE = ("node-package", "chrome-extension", "cloudflare-worker")
+# The kinds of the stack of Node: a package of npm, a Chrome extension, an Electron app
+# and a Cloudflare Worker, which the same tools lint and check.
+NODE = ("node-package", "chrome-extension", "electron-app", "cloudflare-worker")
 NPM = shutil.which("npm")
 NPX = shutil.which("npx")
 # The languages that CodeQL analyzes in each kind of project by default, besides the
@@ -205,6 +206,7 @@ CODEQL = {
     "python-package": "python, actions",
     "node-package": "javascript-typescript, actions",
     "chrome-extension": "javascript-typescript, actions",
+    "electron-app": "javascript-typescript, actions",
     "cloudflare-worker": "javascript-typescript, actions",
     "container": "actions",
     "generic": "actions",
@@ -767,6 +769,7 @@ def test_the_workflows_are_the_blueprints_own(
 TRIGGERS: dict[str, dict[str, Any]] = {
     "action-test.yml": {"push": {"branches": ["main"]}, "pull_request": None},
     "blueprint-update.yml": {"schedule": [{"cron": "40 4 * * 2"}]},
+    "installers.yml": {"push": {"branches": ["main"]}, "pull_request": None},
     "newest-node.yml": {
         "push": {"branches": ["main"]},
         "schedule": [{"cron": "40 3 * * 2"}],
@@ -958,6 +961,10 @@ def test_every_job_runs_on_a_runner_named_with_its_version(
     exceptions = {
         # The checks of the blueprint on Windows, as a contributor there runs them.
         ("windows.yml", "windows-2025"),
+        # The installers of an Electron app, each on the system that runs it, in a
+        # pull request and in the build of a release.
+        ("installers.yml", "${{ matrix.runner }}"),
+        ("build-release.yml", "${{ matrix.runner }}"),
         # The variants, on the runner that a run by hand or the Next runner names.
         ("variants.yml", f"${{{{ inputs.runner || '{RUNNER}' }}}}"),
     }
@@ -3193,6 +3200,7 @@ DESCRIBED_KINDS = {
     "python-package": ("Python", "Python"),
     "node-package": ("Node/TypeScript", "Node/TypeScript"),
     "chrome-extension": ("Chrome extensions", "Chrome-Erweiterungen"),
+    "electron-app": ("Electron apps", "Electron-Apps"),
     "cloudflare-worker": ("Cloudflare Workers", "Cloudflare Workers"),
     "container": ("containers", "Container"),
     "generic": None,
@@ -9919,6 +9927,14 @@ AGENT_COMMANDS = {
         "`npm test`",
         "`npx --no -- biome check --write .`",
     ],
+    "electron-app": [
+        "npm ci --ignore-scripts",
+        "`npm test`",
+        "`npx --no -- biome check --write .`",
+        "`npm start`",
+        "`node scripts/e2e-app.mjs`",
+        "`bash scripts/build-installers.sh`",
+    ],
     "cloudflare-worker": [
         "npm ci --ignore-scripts",
         "`npm test`: the tests in workerd",
@@ -13239,6 +13255,7 @@ WHAT_THE_USERS_RUN = {
     "python-package": [("pep621", "project.dependencies", "pyproject.toml")],
     "node-package": [("npm", "dependencies", "package.json")],
     "chrome-extension": [("npm", "dependencies", "package.json")],
+    "electron-app": [("npm", "dependencies", "package.json")],
     "cloudflare-worker": [("npm", "dependencies", "package.json")],
     "container": [("dockerfile", "final", "Dockerfile")],
     "generic": [],
@@ -13267,6 +13284,7 @@ THE_TOOLS_OF_A_KIND = {
     ],
     "node-package": [("npm", "devDependencies", "package.json")],
     "chrome-extension": [("npm", "devDependencies", "package.json")],
+    "electron-app": [("npm", "devDependencies", "package.json")],
     "cloudflare-worker": [("npm", "devDependencies", "package.json")],
     "container": [],
     "generic": [],
@@ -16675,6 +16693,7 @@ TOPICS = {
     "python-package": ["python", "pypi"],
     "node-package": ["typescript", "nodejs", "npm"],
     "chrome-extension": ["chrome-extension", "browser-extension", "manifest-v3"],
+    "electron-app": ["electron", "desktop-app", "typescript"],
     "cloudflare-worker": ["cloudflare-workers", "cloudflare", "typescript"],
     "container": ["docker", "container", "ghcr"],
     "generic": [],
@@ -19504,6 +19523,153 @@ def test_only_an_extension_type_checks_the_dom_and_the_api_of_chrome(
         assert "//" not in text
 
 
+# The files that only an Electron app renders.
+ELECTRON_FILES = [
+    "electron-builder.yml",
+    "scripts/build-installers.sh",
+    "scripts/copy-static.mjs",
+    "scripts/e2e-app.mjs",
+    "scripts/fetch-electron.mjs",
+    "src/main/app.ts",
+    "src/main/index.ts",
+    "src/main/protocol.ts",
+    "src/preload/index.cts",
+    "src/renderer/index.html",
+    "src/renderer/index.ts",
+    "src/renderer/view.ts",
+    "src/shared/greet.ts",
+    ".github/workflows/installers.yml",
+]
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_only_an_electron_app_builds_its_installers(
+    projects: dict[str, Path], kind: str
+) -> None:
+    project = projects[kind]
+    electron = kind == "electron-app"
+    for name in ELECTRON_FILES:
+        assert (project / name).is_file() == electron, name
+    settings = tomllib.loads(
+        (project / ".github/repository.toml").read_text(encoding="utf-8")
+    )
+    assert (settings["variables"]["PUBLISH_TO"] == "installers") == electron
+    required = settings["branch"]["required_checks"]
+    installers = [check for check in required if check.startswith("installers")]
+    assert installers == (["installers"] if electron else [])
+    check = (project / "scripts/check.sh").read_text(encoding="utf-8")
+    assert ('step "App"' in check) == electron
+    if not electron:
+        return
+    # The workflow of the pull requests builds on each system that the release
+    # builds on, with the same script, and starts the installed app there.
+    workflow = parse(
+        (project / ".github/workflows/installers.yml").read_text(encoding="utf-8")
+    )
+    assert "pull_request" in workflow["on"]
+    job = workflow["jobs"]["build"]
+    assert "if" not in job
+    # One required check sums up the legs, also when one of them fails.
+    summary = workflow["jobs"]["installers"]
+    assert (summary["name"], summary["if"], summary["needs"]) == (
+        "installers",
+        "always()",
+        "build",
+    )
+    assert job["name"] == "installers (${{ matrix.system }})"
+    legs = job["strategy"]["matrix"]["include"]
+    assert {leg["system"]: leg["runner"] for leg in legs} == {
+        "windows": "windows-2025",
+        "macos": "macos-15",
+        "linux": RUNNER,
+    }
+    build = parse(
+        (project / ".github/workflows/build-release.yml").read_text(encoding="utf-8")
+    )
+    release = build["jobs"]["installers"]
+    assert release["strategy"]["matrix"]["include"] == legs
+    assert release["if"] == "vars.PUBLISH_TO == 'installers'"
+    assert release["permissions"] == {"contents": "read"}
+    for steps in (job["steps"], release["steps"]):
+        runs = "\n".join(step.get("run", "") for step in steps)
+        assert 'bash scripts/build-installers.sh "$RUNNER_TEMP/installers"' in runs
+        assert "node scripts/e2e-app.mjs --installed" in runs
+        assert "npm ci --ignore-scripts" in runs
+    # The job assets waits for the installers where there are some, and takes them.
+    assets = build["jobs"]["assets"]
+    assert assets["needs"] == ["project-assets", "installers"]
+    assert assets["if"] == "${{ !cancelled() && !failure() }}"
+    # A private package on the tools of the stack of an Electron app, which keeps
+    # those of a Node package at their locked versions.
+    package = json.loads((project / "package.json").read_text(encoding="utf-8"))
+    stack = json.loads(
+        (ROOT / "stacks/electron/package.json").read_text(encoding="utf-8")
+    )
+    node = json.loads((ROOT / "stacks/node/package.json").read_text(encoding="utf-8"))
+    assert package["private"] is True
+    assert package["main"] == "dist/main/index.js"
+    assert package["dependencies"] == stack["dependencies"]
+    assert list(stack["dependencies"]) == ["electron-updater"]
+    assert package["devDependencies"] == stack["devDependencies"]
+    assert {
+        name: version
+        for name, version in stack["devDependencies"].items()
+        if name in node["devDependencies"]
+    } == node["devDependencies"]
+    locks = {
+        name: json.loads(
+            (ROOT / "stacks" / name / "package-lock.json").read_text(encoding="utf-8")
+        )["packages"]
+        for name in ("node", "electron")
+    }
+    for name in node["devDependencies"]:
+        entry = f"node_modules/{name}"
+        assert locks["electron"][entry]["version"] == locks["node"][entry]["version"]
+    lock = json.loads((project / "package-lock.json").read_text(encoding="utf-8"))
+    assert lock["name"] == "demo-project"
+    assert lock["packages"][""]["dependencies"] == stack["dependencies"]
+    assert lock["packages"]["node_modules/electron"]["integrity"].startswith("sha512-")
+    # The entries that only Electron runs are left to the step App, nothing else.
+    test = package["scripts"]["test"]
+    assert re.findall(r'--test-coverage-exclude="([^"]+)"', test) == [
+        "src/**/index.ts",
+        "src/**/*.cts",
+    ]
+    assert "--test-coverage-branches=100" in test
+    # Each installer by a name that GitHub keeps, with the files of the updates.
+    builder = load_yaml((project / "electron-builder.yml").read_text(encoding="utf-8"))
+    assert builder["artifactName"] == "${name}-${version}-${os}-${arch}.${ext}"
+    assert builder["publish"] == {
+        "provider": "github",
+        "owner": "Dennis-Otto",
+        "repo": "demo-project",
+    }
+    assert builder["mac"]["target"] == ["dmg", "zip"]
+    # The defaults of the security checklist of Electron.
+    app = (project / "src/main/app.ts").read_text(encoding="utf-8")
+    for setting in (
+        "contextIsolation: true",
+        "nodeIntegration: false",
+        "sandbox: true",
+        "app.enableSandbox()",
+        'setWindowOpenHandler(() => ({ action: "deny" }))',
+        "callback(false)",
+    ):
+        assert setting in app, setting
+    page = (project / "src/renderer/index.html").read_text(encoding="utf-8")
+    assert "default-src 'self'; script-src 'self'" in page
+    # What electron-builder writes never reaches git.
+    ignored = (project / ".gitignore").read_text(encoding="utf-8").split("\n")
+    assert "/release/" in ignored
+    # The page of the installers, and its place in the menu of the website.
+    releases = (project / "docs/releases.md").read_text(encoding="utf-8")
+    assert "## Try the installers once" in releases
+    site = (project / "mkdocs.yml").read_text(encoding="utf-8")
+    assert "Releases and installers: releases.md" in site
+    security = (project / "SECURITY.md").read_text(encoding="utf-8")
+    assert "--pattern '*-win-x64.exe'" in security
+
+
 # The files that only a Cloudflare Worker renders.
 WORKER_FILES = [
     "wrangler.jsonc",
@@ -19521,12 +19687,15 @@ def test_only_cloudflare_builds_and_deploys_a_worker(
     worker = kind == "cloudflare-worker"
     for name in WORKER_FILES:
         assert (project / name).is_file() == worker, name
-    # Both deliveries outside GitHub have the page of their one-time set-up.
+    # Both deliveries outside GitHub have the page of their one-time set-up, and an
+    # Electron app the page of its installers.
     releases = project / "docs/releases.md"
-    assert releases.is_file() == (kind in ("chrome-extension", "cloudflare-worker"))
+    assert releases.is_file() == (
+        kind in ("chrome-extension", "electron-app", "cloudflare-worker")
+    )
     # Wrangler bundles a Worker, so tsc compiles nothing of it.
     assert (project / "tsconfig.build.json").is_file() == (
-        kind in ("node-package", "chrome-extension")
+        kind in ("node-package", "chrome-extension", "electron-app")
     )
     settings = tomllib.loads(
         (project / ".github/repository.toml").read_text(encoding="utf-8")
@@ -25067,6 +25236,7 @@ ON_PUSH_TO_MAIN = {
     "cancels": {
         "action-test.yml",
         "ci.yml",
+        "installers.yml",
         "codeql.yml",
         "links.yml",
         "osv-scanner.yml",
@@ -28515,6 +28685,12 @@ PANELS = {
         '<div class="url">example.com</div>',
         ".popup {",
     ),
+    "electron-app": (
+        "<b>demo-project-win-x64.exe</b>",
+        "<b>demo-project-mac-arm64.dmg</b>",
+        "attested, and the installed app updates itself",
+        ".term {",
+    ),
     "cloudflare-worker": (
         "host: demo-project.dennis-otto.workers.dev",
         "answered at Cloudflare's edge",
@@ -29949,7 +30125,7 @@ def test_the_pr_coach_passes_without_blueprint_py(tmp_path: Path) -> None:
                     if 'coach explain "' in line
                 ), f"{path.name}: {job_id}"
                 explained.append(path.name)
-    assert len(explained) == 35
+    assert len(explained) == 38
     done = workflow_steps.run_step(
         tmp_path,
         "ci-python.yml",
@@ -31192,10 +31368,14 @@ def test_the_assets_of_a_project_are_built_in_a_job_that_may_write_nothing() -> 
     # The job of the release takes what it built, after it checked the tag, and adds
     # it after its own assets, before it attests them all.
     assets = parsed["jobs"]["assets"]
-    assert assets["needs"] == "project-assets"
-    (download,) = steps_using(assets, "actions/download-artifact")
+    assert assets["needs"] == ["project-assets", "installers"]
+    assert assets["if"] == "${{ !cancelled() && !failure() }}"
+    # The installers of an Electron app come with a download of their own.
+    download, installers = steps_using(assets, "actions/download-artifact")
     assert download["if"] == HOOK
     assert download["with"] == {name: upload["with"][name] for name in ("name", "path")}
+    assert installers["if"] == "env.PUBLISH_TO == 'installers'"
+    assert installers["with"]["pattern"] == "installers-*"
     assert step_named(assets, "Add the assets of the project")["if"] == HOOK
     assert step_named(assets, "Add the assets of the project")["id"] == (
         "add-project-assets"

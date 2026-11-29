@@ -68,6 +68,7 @@
   'nextcloud-appstore': ' and from the Nextcloud App Store, signed with the certificate of the app, which Nextcloud checks',
   'chrome-web-store': ' and from the Chrome Web Store, which signs every package that it delivers',
   'github-action': ', where the README asks each repository that uses the action to pin the commit hash of a release',
+  'installers': ', from which the installed app updates itself, to an installer whose sha512 the release names',
 }.get(publish_to, '') -%]
 [#- What signs a release besides GitHub and Sigstore. -#]
 [%- set signed = {

@@ -1,0 +1,63 @@
+---
+description: "Eine Vorlage für eine Desktop-App von Electron in TypeScript: die App in jeder Prüfung in Electron gestartet, ihre Installer für Windows, macOS und Linux in jedem Pull Request gebaut und in jedem Release attestiert, aus dem sich die installierte App selbst aktualisiert."
+---
+
+# Vorlage für eine Electron-App mit Installern für Windows, macOS und Linux
+
+Eine Desktop-App von Electron in TypeScript auf Node 24, mit den Voreinstellungen der Sicherheits-Checkliste von Electron. Jeder Pull Request baut ihre Installer auf Windows, macOS und Linux und startet dort die installierte App, und jedes Release trägt sie, attestiert wie jedes andere Asset, mit den Dateien, aus denen sich die installierte App selbst aktualisiert.
+
+## Eine anlegen
+
+```sh
+uvx --from copier==9.19.1 copier copy --data project_type=electron-app gh:Dennis-Otto/repo-blueprint my-app
+cd my-app
+python3 .github/blueprint.py create
+```
+
+Mit [uv](https://docs.astral.sh/uv/) und der GitHub CLI, wie [der Schnellstart](../guide.md#ein-repository-anlegen) zeigt. Copier fragt nach dem Namen, dem Besitzer und den übrigen Antworten, und `create` legt das Repository auf GitHub an, wendet die Einstellungen als Code an und zeigt die Checkliste.
+
+## Was du bekommst
+
+- **Das Beispiel:** ein Fenster, das grüßt, in drei Teilen, wie Electron sie ausführt: der Hauptprozess in `src/main/`, das Preload-Skript in `src/preload/index.cts` und die Seite in `src/renderer/`, mit Code für alle in `src/shared/`. Jede Seite läuft in der Sandbox von Chromium, mit Context Isolation und ohne Node, und erreicht die App nur über die Aufrufe von `window.app`, die ihr das Preload-Skript gibt. Die Seiten kommen von `app://bundle/` statt von `file://`, unter einer Content Security Policy ohne Inline-Skript, und die App blockiert jede Navigation weg, jedes neue Fenster und jede Berechtigung. `npm start` startet sie. Ersetze den Gruß durch die echte App; ihre Tests zeigen, wie man den Hauptprozess mit Fakes von Electron testet.
+- **Die Schritte von `scripts/check.sh` für diese Art,** auf deinem Rechner wie in der CI: die eines Node-Pakets, die Lock-Datei, Biome, tsc und node:test mit jeder Zeile, jedem Zweig und jeder Funktion abgedeckt, und dann *App*. Er baut die App und startet sie mit `scripts/e2e-app.mjs` in Electron, das durch ihr Fenster grüßt und fehlschlägt, wenn die Seite `require`, `process` oder sonst etwas von Node erreicht. Die Einstiege der Prozesse, `src/**/index.ts` und das Preload-Skript, die nur Electron ausführt, deckt dieser Schritt ab. `npm ci --ignore-scripts` lässt den Download von Electron mit dem Installationsskript seines Pakets aus, darum führt `scripts/fetch-electron.mjs` dieses Skript bewusst aus, das das Programm gegen die Prüfsummen des gesperrten Pakets prüft.
+- **Die Installer:** `scripts/build-installers.sh` baut die des Systems, auf dem es läuft, mit [electron-builder](https://www.electron.build/) nach `electron-builder.yml`: eine `.exe` von NSIS für Windows, ein `.dmg` und das Zip der Updates für macOS auf Apple Silicon und auf Intel und ein AppImage für Linux, jeweils mit der `latest*.yml`, aus der eine installierte App von einem Release erfährt. Sie sind unsigniert, bis die Secrets einer Signatur gesetzt sind; `docs/releases.md` des neuen Repositorys sagt, wie man sie öffnet und was eine Signatur braucht.
+- **Workflows dieser Art:** *Installers* (`installers.yml`), der in jedem Pull Request die Installer auf Windows, macOS und Linux baut, dort die installierte App startet und sie eine Woche als Artefakte behält, und das neueste Node auf `main` (`newest-node.yml`).
+- **Die Schritte jeder Art:** die Textdateien, die Diagramme, die Seiten in einer Spalte, die Dateien des Projekts, die Fragmente des Changelogs, die akzeptierten Advisories, die Lock-Dateien, die Version, die Git-Hooks, ShellCheck für die Shell-Skripte und der strikte Build der Website.
+- **Alles, was jedes Repository bekommt:** der PR-Coach und der Fix-Bot, der Release-Bot, Renovate, die Einstellungen als Code, der Issue-Assistent, die Website auf Englisch und Deutsch, die Sicherheitsprüfungen und der Blueprint-Bot, wie [der Leitfaden](../guide.md#was-ein-neues-repository-bekommt) sie aufzählt.
+
+## Die Prüfungen, die ein Pull Request braucht
+
+Das Ruleset *Protect main* von `.github/repository.toml` lässt einen Pull Request zusammenführen, sobald diese Prüfungen bestehen:
+
+- `check (node)`: `scripts/check.sh` mit den Werkzeugen von Node, mit der in Electron gestarteten App unter Linux.
+- `installers`: die Installer, auf Windows, macOS und Linux gebaut, jeweils in einem eigenen Job, und die dort gestartete installierte App.
+- `lint`, `diagrams`, `docs`, `conventional title`, `codeql`, `dependency-review` und `gitleaks`, die jede Art braucht: jeder Linter in einem Job, die Bilder der Diagramme, der strikte Build der Website, der Titel des Pull Requests mit seinem Eintrag im Changelog, CodeQL, die Prüfung neuer Abhängigkeiten und die Suche nach Secrets.
+
+## Auslieferung
+
+Das Zusammenführen des Release-Pull-Requests veröffentlicht das Release. Sein isolierter Build baut die Installer aus dem signierten Tag, jeweils auf Windows, macOS und Linux, in Jobs mit einem Token, der nur lesen darf, und ohne Secret, und startet auf jedem die installierte App. Der Job, der das Release attestiert, nimmt sie dann, attestiert sie mit den SBOMs und der signierten Provenance nach SLSA Build Level 3 und hängt sie an, und *Verify the release* prüft, dass ein Installer jedes Systems da ist und jede `latest*.yml` die Version und Installer des Releases nennt. Eine installierte App liest sie mit [electron-updater](https://www.electron.build/auto-update) und aktualisiert sich selbst: auf Windows und Linux unsigniert, auf macOS erst, wenn die App signiert ist. Harden-Runner zeichnet den Verkehr der Builds auf Windows und macOS auf, wo es nicht blockieren kann. [Entscheidung 1179](../decisions/1179-an-electron-app-ships-its-installers-in-its-release.md) hält fest, warum.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/diagrams/how-an-electron-app-reaches-its-users.de.dark.svg">
+  <img src="../images/diagrams/how-an-electron-app-reaches-its-users.de.svg" alt="Wie eine Electron-App zu ihren Nutzern kommt: Jeder Pull Request baut die Installer auf Windows, macOS und Linux und startet auf jedem die installierte App. Das Zusammenführen des Release-Pull-Requests veröffentlicht das Release, dessen isolierter Build die Installer aus dem signierten Tag auf jedem System baut; der Job, der das Release attestiert, attestiert sie und hängt sie mit den Dateien der Updates an. Verify the release prüft sie, und die installierte App aktualisiert sich aus dem neuesten Release.">
+</picture>
+
+## Einmal von Hand
+
+`python3 .github/blueprint.py checklist` hakt jeden Schritt ab, den es sehen kann, und nennt den Rest, jeweils mit seinem Link: die Release-App des Besitzers mit ihrem privaten Schlüssel, wie [dein eigenes Konto](../own-account.md) zeigt, der Token des Issue-Assistenten, außer seine AI ist aus, OpenSSF Best Practices, die REUSE-API und die Social Preview.
+
+Diese Art bringt diese Schritte dazu:
+
+- Nach dem ersten Release einen Installer von Hand auf jedem System ausprobieren, für das die App ist; sie sind unsigniert, bis die Secrets einer Signatur gesetzt sind, und `docs/releases.md` des neuen Repositorys sagt, wie jedes System einen öffnet.
+
+GitHub sieht nicht, ob du sie ausprobiert hast, also nennt die Checkliste das als einen Schritt, den sie nicht abhaken kann.
+
+## Ein echtes Repository
+
+<!-- --8<-- [start:real-repository] -->
+
+Noch folgt kein öffentliches Repository dieser Art dem Blueprint. Der Workflow Variants des Blueprints macht bei jeder Änderung seiner Dateien eines daraus und führt seine Prüfungen mit ihren echten Werkzeugen aus, und er aktualisiert eines von der neuesten Version, wie sein Blueprint-Bot es täte.
+
+<!-- --8<-- [end:real-repository] -->
+
+Wie sich der Blueprint mit anderen Vorlagen vergleicht: [der Vergleich](../compare.md).

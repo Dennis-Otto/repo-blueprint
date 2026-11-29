@@ -1,0 +1,45 @@
+# Releases and installers
+
+**{= project_name =}** is a desktop app of [Electron](https://www.electronjs.org/). Every release carries its installers for Windows, macOS and Linux, which the release builds on each system and attests with the rest of the release, and an installed app learns of the next release from it and updates itself.
+
+## What a release carries
+
+| Asset | For |
+| --- | --- |
+| `{= project_slug =}-X.Y.Z-win-x64.exe` | Windows: the installer, which asks where to install the app for its user |
+| `{= project_slug =}-X.Y.Z-mac-arm64.dmg`, `{= project_slug =}-X.Y.Z-mac-x64.dmg` | macOS on Apple silicon and on Intel: the disk image to drag the app from |
+| `{= project_slug =}-X.Y.Z-mac-arm64.zip`, `{= project_slug =}-X.Y.Z-mac-x64.zip` | macOS: the app from which an installed one updates |
+| `{= project_slug =}-X.Y.Z-linux-x86_64.AppImage` | Linux: the app in one file, to make executable and start |
+| `latest.yml`, `latest-mac.yml`, `latest-linux.yml` and the `.blockmap` files | the installed app: which version is the latest, its files and their checksums, and the blocks that an update downloads |
+
+The SBOMs, the licenses of the third-party components and the signed provenance of SLSA Build Level 3 come with every asset, as [SECURITY.md](https://github.com/{= owner =}/{= project_slug =}/blob/main/SECURITY.md#verify-a-release) shows: `gh attestation verify` checks each installer before you start it.
+
+A beta, such as `2.0.0-beta.1`, carries its installers as well; it is marked as a prerelease, so an installed app takes it only when its code allows prereleases (`autoUpdater.allowPrerelease`).
+
+## How an installed app updates
+
+`src/main/app.ts` calls `autoUpdater.checkForUpdatesAndNotify()` of [electron-updater](https://www.electron.build/auto-update) once the app is ready, in an installed app only. It reads `latest*.yml` of the latest release on GitHub, downloads the installer of its system, checks it against the sha512 there and installs it when the app quits.
+
+- **Windows and Linux** update without a signature.
+- **macOS** installs an update only into an app signed with a certificate of Apple, which needs the Apple Developer Program. Until the secrets of a signature are set, a user of a Mac installs a new release by hand from its `.dmg`.
+
+## Try the installers once
+
+The check *installers* of every pull request builds the installers on Windows, macOS and Linux and starts the installed app there; its run keeps them for a week as artifacts. After the first release, install it once on each system that the app is for:
+
+- **Windows** warns of an unsigned installer from an unknown publisher with *Windows protected your PC*: *More info*, then *Run anyway*.
+- **macOS** opens no unsigned app by a double-click: open it once with a right-click and *Open*, or allow it under *System Settings → Privacy & Security*. A disk image downloaded with a browser may be marked as damaged; `xattr -dr com.apple.quarantine "/Applications/{= project_name =}.app"` removes the mark.
+- **Linux:** `chmod +x {= project_slug =}-*.AppImage`, then start it.
+
+On your machine, `bash scripts/build-installers.sh` builds those of its own system into `release/installers`, and `node scripts/e2e-app.mjs --installed` starts the app that it unpacked.
+
+## Sign the installers later
+
+The installers are unsigned until the secrets of a signature exist: electron-builder signs when it finds them in its environment. To sign, a later release of the blueprint passes them to the build of the installers from the environment `signing`:
+
+- **macOS:** a certificate *Developer ID Application* of the [Apple Developer Program](https://developer.apple.com/programs/) as a `.p12` in base64 (`CSC_LINK`) with its password (`CSC_KEY_PASSWORD`), and for the notarization by Apple `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID`.
+- **Windows:** a certificate of code signing, which today lives in a hardware module or a service such as [Azure Artifact Signing](https://learn.microsoft.com/azure/artifact-signing/), with the settings of `win.azureSignOptions` in `electron-builder.yml`.
+
+## When the build of a release fails
+
+The release stays a draft with its signed tag until each installer is built and attested, and the PR coach explains the failed job *installers of the release*. Re-run the failed jobs when GitHub or npm had a hiccup; otherwise fix the build in a pull request with a `fix:` title, whose check *installers* builds them first, and delete the old draft once the fix is out with `gh release delete vX.Y.Z --yes`, which keeps the tag.

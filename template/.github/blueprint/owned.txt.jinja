@@ -141,6 +141,9 @@
 [%- if project_type in ['python-package', 'github-action'] %]
 .github/workflows/fuzz.yml
 [%- endif %]
+[%- if publish_to == 'installers' %]
+.github/workflows/installers.yml
+[%- endif %]
 .github/workflows/issue-assistant.yml
 .github/workflows/issue-lifecycle.yml
 .github/workflows/labels.yml
@@ -225,6 +228,9 @@ phpunit.xml
 psalm.xml
 [%- endif %]
 release-please-config.json
+[%- if project_type == 'electron-app' %]
+scripts/build-installers.sh
+[%- endif %]
 [%- if project_type == 'chrome-extension' %]
 scripts/check-manifest.mjs
 [%- endif %]
@@ -232,10 +238,19 @@ scripts/check.sh
 [%- if project_type == 'chrome-extension' %]
 scripts/chrome-for-testing.sh
 [%- endif %]
+[%- if project_type == 'electron-app' %]
+scripts/copy-static.mjs
+[%- endif %]
 [%- if project_type == 'cloudflare-worker' %]
 scripts/deploy-worker.sh
 [%- endif %]
 scripts/diagrams.sh
+[%- if project_type == 'electron-app' %]
+scripts/e2e-app.mjs
+[%- endif %]
+[%- if project_type == 'electron-app' %]
+scripts/fetch-electron.mjs
+[%- endif %]
 [%- if project_type == 'chrome-extension' %]
 scripts/load-extension.mjs
 [%- endif %]

@@ -1,7 +1,7 @@
 [%- set repo = owner ~ '/' ~ project_slug -%]
 [%- set image = 'ghcr.io/' ~ repo | lower -%]
 [%- set initials = (project_name.split() | map('first') | join)[:2] | upper | e -%]
-[%- set kind = {'home-assistant': 'Home Assistant integration', 'nextcloud-app': 'Nextcloud app', 'github-action': 'GitHub Action', 'python-package': 'Python package', 'node-package': 'Node package', 'chrome-extension': 'Chrome extension', 'cloudflare-worker': 'Cloudflare Worker', 'container': 'container image', 'generic': 'repository'}[project_type] -%]
+[%- set kind = {'home-assistant': 'Home Assistant integration', 'nextcloud-app': 'Nextcloud app', 'github-action': 'GitHub Action', 'python-package': 'Python package', 'node-package': 'Node package', 'chrome-extension': 'Chrome extension', 'electron-app': 'Electron app', 'cloudflare-worker': 'Cloudflare Worker', 'container': 'container image', 'generic': 'repository'}[project_type] -%]
 <!doctype html>
 <html lang="en">
 <head>
@@ -15,7 +15,7 @@
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body { width: 1280px; height: 640px; overflow: hidden; }
 body {
-  --accent: [% if project_type == 'home-assistant' %]#41bdf5[% elif project_type == 'nextcloud-app' %]#7aa2ff[% elif project_type == 'github-action' %]#a78bfa[% elif project_type == 'python-package' %]#facc15[% elif project_type == 'node-package' %]#4ade80[% elif project_type == 'chrome-extension' %]#fbbf24[% elif project_type == 'cloudflare-worker' %]#f38020[% elif project_type == 'container' %]#22d3ee[% else %]#94a3b8[% endif %];
+  --accent: [% if project_type == 'home-assistant' %]#41bdf5[% elif project_type == 'nextcloud-app' %]#7aa2ff[% elif project_type == 'github-action' %]#a78bfa[% elif project_type == 'python-package' %]#facc15[% elif project_type == 'node-package' %]#4ade80[% elif project_type == 'chrome-extension' %]#fbbf24[% elif project_type == 'electron-app' %]#9feaf9[% elif project_type == 'cloudflare-worker' %]#f38020[% elif project_type == 'container' %]#22d3ee[% else %]#94a3b8[% endif %];
   position: relative;
   font-family: "Inter", "Liberation Sans", "FreeSans", sans-serif;
   color: #f8fafc;
@@ -48,7 +48,7 @@ li::before { content: ""; width: 12px; height: 12px; border-radius: 50%; backgro
 .lines i { display: block; height: 11px; border-radius: 6px; background: rgba(148, 163, 184, 0.16); }
 .switch { width: 40px; height: 22px; border-radius: 999px; background: var(--accent); position: relative; flex: none; }
 .switch::after { content: ""; position: absolute; right: 3px; top: 3px; width: 16px; height: 16px; border-radius: 50%; background: #0a0f1d; }
-[%- if project_type in ['github-action', 'python-package', 'node-package', 'container'] %]
+[%- if project_type in ['github-action', 'python-package', 'node-package', 'electron-app', 'container'] %]
 .term { padding: 20px 26px 24px; font-size: 16px; line-height: 1.8; color: #94a3b8; }
 .term div { white-space: pre-wrap; overflow-wrap: anywhere; }
 .term b { color: #f8fafc; font-weight: 600; }
@@ -131,7 +131,7 @@ li::before { content: ""; width: 12px; height: 12px; border-radius: 50%; backgro
 <div class="left">
   <div class="logo"><div class="monogram">{= initials =}</div></div>
   <h1>{= project_name | e =}</h1>
-[% if project_type != 'generic' %]  <div class="subtitle">[% if project_type == 'home-assistant' %]for Home Assistant[% elif project_type == 'nextcloud-app' %]for Nextcloud[% elif project_type == 'github-action' %]GitHub Action[% elif project_type == 'python-package' %]Python package[% elif project_type == 'node-package' %]Node package[% elif project_type == 'chrome-extension' %]Chrome extension[% elif project_type == 'cloudflare-worker' %]Cloudflare Worker[% else %]Container image[% endif %]</div>
+[% if project_type != 'generic' %]  <div class="subtitle">[% if project_type == 'home-assistant' %]for Home Assistant[% elif project_type == 'nextcloud-app' %]for Nextcloud[% elif project_type == 'github-action' %]GitHub Action[% elif project_type == 'python-package' %]Python package[% elif project_type == 'node-package' %]Node package[% elif project_type == 'chrome-extension' %]Chrome extension[% elif project_type == 'electron-app' %]Desktop app[% elif project_type == 'cloudflare-worker' %]Cloudflare Worker[% else %]Container image[% endif %]</div>
 [% endif %]  <!-- Three short bullets, <ul><li>…</li></ul>, say more at a glance than one sentence. -->
   <p class="text">{= description | e =}</p>
 </div>
@@ -184,6 +184,17 @@ li::before { content: ""; width: 12px; height: 12px; border-radius: 50%; backgro
       <div><span class="p">&gt;</span> <b>await import("{= project_slug =}")</b></div>
       <div>[Module: null prototype] { … }</div>
       <div><span class="p">&gt;</span> <span class="cursor"></span></div>
+    </div>
+  </div>
+[%- elif project_type == 'electron-app' %]
+  <div class="card">
+    <div class="bar"><i></i><i></i><i></i><span class="mono">Latest release</span></div>
+    <div class="term mono">
+      <div class="hl"><b>{= project_slug =}-win-x64.exe</b></div>
+      <div><b>{= project_slug =}-mac-arm64.dmg</b></div>
+      <div><b>{= project_slug =}-linux-x86_64.AppImage</b></div>
+      <div>latest.yml · latest-mac.yml · latest-linux.yml</div>
+      <div><span class="ok">attested, and the installed app updates itself</span></div>
     </div>
   </div>
 [%- elif project_type == 'container' %]

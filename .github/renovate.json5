@@ -178,9 +178,10 @@
       enabled: false,
     },
     {
-      // The tools of a Node package and the types of Chrome, which a new extension
-      // starts from; tests/test_template.py keeps the tools that both share equal.
-      matchFileNames: ["stacks/node/**", "stacks/extension/**"],
+      // The tools of a Node package, the types of Chrome, which a new extension starts
+      // from, and Electron with its builder, which a new Electron app starts from;
+      // tests/test_template.py keeps the tools that they share equal.
+      matchFileNames: ["stacks/node/**", "stacks/extension/**", "stacks/electron/**"],
       matchUpdateTypes: ["minor", "patch"],
       groupName: "the tools of the Node packages",
     },

@@ -470,12 +470,12 @@ jobs:
           composer install --no-interaction --prefer-dist --no-progress
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        if: matrix.start != 'adopted' && contains(fromJSON('["node-package", "chrome-extension", "cloudflare-worker"]'), matrix.kind)
+        if: matrix.start != 'adopted' && contains(fromJSON('["node-package", "chrome-extension", "electron-app", "cloudflare-worker"]'), matrix.kind)
         timeout-minutes: 5
         with:
           node-version-file: ${{ env.PROJECT }}/.nvmrc
       - name: Install the locked packages
-        if: matrix.start != 'adopted' && contains(fromJSON('["node-package", "chrome-extension", "cloudflare-worker"]'), matrix.kind)
+        if: matrix.start != 'adopted' && contains(fromJSON('["node-package", "chrome-extension", "electron-app", "cloudflare-worker"]'), matrix.kind)
         working-directory: ${{ env.PROJECT }}
         timeout-minutes: 5
         run: npm ci --ignore-scripts
@@ -517,6 +517,16 @@ jobs:
           docker run --rm --volume "$PWD/$PROJECT:/repo:ro" --workdir /repo \
             ghcr.io/hadolint/hadolint:v2.15.1@sha256:32dac94127fd60b7b7e3fbfc65e1383b9b5e25c9bfd7b8536de7a539fe68a12d \
             hadolint --no-color Dockerfile
+
+      # The step App of an Electron app starts it in Electron, which needs a screen, the
+      # virtual one of xvfb, and its sandbox, which the AppArmor of Ubuntu 24.04 keeps
+      # from the namespaces of an unprivileged user unless it lets them, as CI (node).
+      - name: Give Electron a screen and its sandbox
+        if: matrix.start != 'adopted' && matrix.kind == 'electron-app'
+        timeout-minutes: 5
+        run: |
+          sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
+          command -v xvfb-run >/dev/null || sudo apt-get install --yes --no-install-recommends xvfb
 
       # Not in a repository that takes the blueprint: its checks need its own code.
       - name: Run the checks of the project

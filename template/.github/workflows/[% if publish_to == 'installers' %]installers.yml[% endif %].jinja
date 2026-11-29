@@ -1,0 +1,11 @@
+[%- from "includes/replace.jinja" import by_hand, replaced with context -%]
+[%- set guard = "    # Not in the blueprint itself; generated repositories don't have this line.\n    if: github.repository != 'Dennis-Otto/repo-blueprint'\n" -%]
+[#- The triggers of a repository, those of its CI; the blueprint starts the workflow
+    only by hand. -#]
+[%- set triggers -%]
+on:
+  push:
+    branches: [main]
+  pull_request:
+[% endset -%]
+{= replaced(".github/workflows/installers.yml", [[by_hand, triggers], [guard, ""]]) -=}

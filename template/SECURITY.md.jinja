@@ -84,7 +84,9 @@ gh attestation verify ./*.whl --repo {= owner =}/{= project_slug =} --signer-wor
 gh release download vX.Y.Z --repo {= owner =}/{= project_slug =} --pattern '*.tgz'
 gh attestation verify ./*.tgz --repo {= owner =}/{= project_slug =} --signer-workflow {= owner =}/{= project_slug =}/.github/workflows/build-release.yml --source-ref refs/heads/main --deny-self-hosted-runners[% elif publish_to == 'chrome-web-store' %]
 gh release download vX.Y.Z --repo {= owner =}/{= project_slug =} --pattern '*.zip'
-gh attestation verify ./*.zip --repo {= owner =}/{= project_slug =} --signer-workflow {= owner =}/{= project_slug =}/.github/workflows/build-release.yml --source-ref refs/heads/main --deny-self-hosted-runners[% elif publish_to == 'ghcr' %]
+gh attestation verify ./*.zip --repo {= owner =}/{= project_slug =} --signer-workflow {= owner =}/{= project_slug =}/.github/workflows/build-release.yml --source-ref refs/heads/main --deny-self-hosted-runners[% elif publish_to == 'installers' %]
+gh release download vX.Y.Z --repo {= owner =}/{= project_slug =} --pattern '*-win-x64.exe'
+gh attestation verify ./*-win-x64.exe --repo {= owner =}/{= project_slug =} --signer-workflow {= owner =}/{= project_slug =}/.github/workflows/build-release.yml --source-ref refs/heads/main --deny-self-hosted-runners[% elif publish_to == 'ghcr' %]
 gh attestation verify oci://ghcr.io/{= owner | lower =}/{= project_slug =}:X.Y.Z --repo {= owner =}/{= project_slug =} --signer-workflow {= owner =}/{= project_slug =}/.github/workflows/build-image.yml --source-ref refs/heads/main --deny-self-hosted-runners[% else %]
 gh release download vX.Y.Z --repo {= owner =}/{= project_slug =} --pattern '<asset>'
 gh attestation verify <asset> --repo {= owner =}/{= project_slug =} --signer-workflow {= owner =}/{= project_slug =}/.github/workflows/build-release.yml --source-ref refs/heads/main --deny-self-hosted-runners[% endif %]
@@ -107,6 +109,8 @@ The private key of the certificate is the one secret of the environment `signing
 `npm audit signatures` checks the signatures and the provenance of the package as npm installed it.
 [% elif publish_to == 'chrome-web-store' %]
 The Chrome Web Store gets exactly this zip: the workflow *Chrome Web Store* downloads it from the release, checks its provenance as above and only then uploads it, signed in to Google without a stored secret, as [docs/releases.md](docs/releases.md) describes. The Chrome Web Store signs every package that it delivers, and Chrome checks that signature when it installs or updates the extension from the store.
+[% elif publish_to == 'installers' %]
+The pattern of the installer of another system, such as `'*-mac-arm64.dmg'` or `'*.AppImage'`, checks that one the same way: the release builds each installer on its own system, from the signed tag, and attests all of them in one isolated job. An installed app updates only to an installer whose sha512 the `latest*.yml` of the release names, and the installers are unsigned until the secrets of a signature are set, as [docs/releases.md](docs/releases.md) describes.
 [% elif publish_to == 'cloudflare-workers' %]
 Cloudflare deploys exactly the commit of a release: Workers Builds builds the Worker from the commit of `main` that the release tags, with the lock file of that commit, and `scripts/deploy-worker.sh` deploys only that commit, as [docs/releases.md](docs/releases.md) describes. No key of Cloudflare is stored in GitHub, and the secrets of the Worker live in Cloudflare, never in the repository.
 [% elif publish_to == 'github-action' %]

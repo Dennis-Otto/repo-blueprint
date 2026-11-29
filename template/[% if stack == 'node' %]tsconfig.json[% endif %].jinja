@@ -14,6 +14,14 @@
     // The types of every package in node_modules/@types: those of Node and of
     // Chrome, and an extension without @types/chrome still compiles.
     "types": ["*"],
+[%- elif project_type == 'electron-app' %]
+    "target": "es2024",
+    // The main process and the preload script run in Node, the page in the DOM of
+    // Chromium; the types of Electron come with its package.
+    "lib": ["es2024", "dom"],
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "types": ["node"],
 [%- else %]
     "target": "es2024",
     "lib": ["es2024"],

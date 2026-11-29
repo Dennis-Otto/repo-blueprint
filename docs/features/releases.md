@@ -103,6 +103,12 @@ For a Chrome extension: every release goes to the Chrome Web Store as the zip th
 
 **How:** `publish-store.yml`, `scripts/store-status.mjs`, [the page of the kind](../kinds/chrome-extension.md).
 
+## Installers
+
+For an Electron app: the isolated build builds its installers from the signed tag on Windows, macOS and Linux, each on its own system with a token that may only read, starts the installed app on each, and attests them with the rest of the release, with the `latest*.yml` from which the installed app updates itself. Every pull request builds them the same way first, in the required check *installers*.
+
+**How:** `installers.yml`, `scripts/build-installers.sh`, [the page of the kind](../kinds/electron-app.md).
+
 ## Cloudflare
 
 For a Cloudflare Worker: Cloudflare's Workers Builds builds every commit of `main` and deploys only the merge of the release pull request, as the version of the release; every other commit becomes a version without traffic. No key of Cloudflare is stored in GitHub, and the secrets of the Worker live in Cloudflare.

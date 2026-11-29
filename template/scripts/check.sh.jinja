@@ -764,6 +764,26 @@ step "Extension"
 # release builds it.
 node scripts/check-manifest.mjs
 bash scripts/package-extension.sh
+[%- elif project_type == 'electron-app' %]
+
+step "App"
+# The build in dist/, then the app itself in Electron: scripts/e2e-app.mjs downloads
+# the Electron of the lock by its checksum, starts the app and greets through its
+# window, and fails when its page reaches anything of Node. Linux without a screen,
+# such as the CI, gives it the virtual one of xvfb-run.
+npm run --silent build
+if [[ "$(uname -s)" == Linux && -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]]; then
+  if command -v xvfb-run >/dev/null 2>&1; then
+    xvfb-run --auto-servernum node scripts/e2e-app.mjs
+  elif [[ -n "${CI:-}" ]]; then
+    echo "The app needs a screen, and xvfb-run, which gives it a virtual one, is not installed here."
+    exit 1
+  else
+    echo "This Linux has no screen and no xvfb-run, so the app doesn't start here; the CI starts it."
+  fi
+else
+  node scripts/e2e-app.mjs
+fi
 [%- elif project_type == 'cloudflare-worker' %]
 
 step "Worker"

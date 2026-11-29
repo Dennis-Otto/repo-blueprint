@@ -103,6 +103,12 @@ Für eine Chrome-Erweiterung: jedes Release kommt in den Chrome Web Store, als d
 
 **Womit:** `publish-store.yml`, `scripts/store-status.mjs`, [die Seite der Art](../kinds/chrome-extension.md).
 
+## Installer
+
+Für eine Electron-App: Der isolierte Build baut ihre Installer aus dem signierten Tag auf Windows, macOS und Linux, jeden auf seinem eigenen System mit einem Token, der nur lesen darf, startet auf jedem die installierte App und attestiert sie mit dem Rest des Releases, mit den `latest*.yml`, aus denen sich die installierte App selbst aktualisiert. Jeder Pull Request baut sie vorher genauso, in der Pflichtprüfung *installers*.
+
+**Womit:** `installers.yml`, `scripts/build-installers.sh`, [die Seite der Art](../kinds/electron-app.md).
+
 ## Cloudflare
 
 Für einen Cloudflare Worker: Workers Builds von Cloudflare baut jeden Commit von `main` und liefert nur den Merge des Release-Pull-Requests aus, als die Version des Releases; jeder andere Commit wird eine Version ohne Verkehr. Kein Schlüssel von Cloudflare liegt in GitHub, und die Geheimnisse des Workers liegen bei Cloudflare.

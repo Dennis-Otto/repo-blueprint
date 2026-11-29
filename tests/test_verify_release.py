@@ -329,6 +329,32 @@ CHROME: dict[str, Any] = {
 }
 
 
+def feed(version: str, *files: str) -> str:
+    """A latest*.yml of electron-builder: the version and the files of its system."""
+    listed = "".join(
+        f"  - url: {name}\n    sha512: abc=\n    size: 1\n" for name in files
+    )
+    return f"version: {version}\nfiles:\n{listed}path: {files[0]}\nsha512: abc=\n"
+
+
+# The installers of an Electron app for each system, and the files of its updates.
+WINDOWS = f"r-{VERSION}-win-x64.exe"
+MAC_DMG = f"r-{VERSION}-mac-arm64.dmg"
+MAC_ZIP = f"r-{VERSION}-mac-arm64.zip"
+LINUX = f"r-{VERSION}-linux-x86_64.AppImage"
+INSTALLER_FILES: dict[str, str | bytes | None] = {
+    WINDOWS: "exe",
+    f"{WINDOWS}.blockmap": "map",
+    MAC_DMG: "dmg",
+    MAC_ZIP: "zip",
+    LINUX: "AppImage",
+    "latest.yml": feed(VERSION, WINDOWS),
+    "latest-mac.yml": feed(VERSION, MAC_ZIP, MAC_DMG),
+    "latest-linux.yml": feed(VERSION, LINUX),
+}
+INSTALLERS: dict[str, Any] = {"publish_to": "installers", "assets": INSTALLER_FILES}
+
+
 def info_xml_at(tag: str) -> str:
     """The call of gh for the appinfo/info.xml of the Nextcloud app at the tag."""
     return (
@@ -403,6 +429,10 @@ PASSES: dict[str, tuple[dict[str, Any], str]] = {
     "the image in GHCR": (
         {"publish_to": "ghcr"},
         f"{IMAGE} carries the signed provenance of its isolated build.",
+    ),
+    "the installers of an Electron app": (
+        INSTALLERS,
+        f"latest-mac.yml names the version {VERSION} and installers of the release.",
     ),
     "the zip of the extension": (
         CHROME,
@@ -606,6 +636,31 @@ PROBLEMS: dict[str, tuple[dict[str, Any], str]] = {
     "an image without a provenance": (
         {"publish_to": "ghcr", "answers": [exact(ATTESTED_IMAGE, code=1)]},
         f"{IMAGE} has no valid provenance of its isolated build.",
+    ),
+    "an Electron app without the installer of Linux": (
+        {**INSTALLERS, "assets": {**INSTALLER_FILES, LINUX: None}},
+        "The release has no installer *.AppImage.",
+    ),
+    "the updates of an Electron app without their file": (
+        {**INSTALLERS, "assets": {**INSTALLER_FILES, "latest-linux.yml": None}},
+        "The release has no latest-linux.yml, so an installed app doesn't learn of it.",
+    ),
+    "the updates of an Electron app of another version": (
+        {
+            **INSTALLERS,
+            "assets": {**INSTALLER_FILES, "latest.yml": feed("1.2.2", WINDOWS)},
+        },
+        f"latest.yml names another version than {VERSION}.",
+    ),
+    "the updates of an Electron app that name a missing installer": (
+        {
+            **INSTALLERS,
+            "assets": {
+                **INSTALLER_FILES,
+                "latest-mac.yml": feed(VERSION, MAC_ZIP, "r-1.2.3-mac-x64.zip"),
+            },
+        },
+        "latest-mac.yml names an installer that the release lacks: r-1.2.3-mac-x64.zip.",
     ),
     "two zips of the extension": (
         {**CHROME, "assets": {"r.zip": zip_of({}), "s.zip": zip_of({})}},
