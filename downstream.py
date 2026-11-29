@@ -54,6 +54,7 @@ import os
 import re
 import secrets
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -130,6 +131,19 @@ class Failed(Exception):
     """What went wrong with one repository."""
 
 
+class Private(Failed):
+    """A repository that can't be cloned without credentials, such as a private one."""
+
+
+# What git says when a clone without credentials asks for them: GitHub asks for a
+# private repository as for one that doesn't exist.
+CREDENTIALS = (
+    "could not read Username",
+    "terminal prompts disabled",
+    "Authentication failed",
+)
+
+
 @dataclass
 class Update:
     """The update of one repository to REF."""
@@ -147,6 +161,8 @@ class Update:
     # The lines that name a file that a release removed, as migrate names them.
     moved: list[str] = field(default_factory=list)
     error: str = ""
+    # Why the run leaves the repository out, such as a private one: a notice.
+    left_out: str = ""
     # The stack of its answers, which decides the tools of its job downstream (NAME),
     # and why that job runs its checks, or nothing when it needn't.
     stack: str = ""
@@ -178,6 +194,8 @@ def environment() -> dict[str, str]:
         "GIT_CONFIG_COUNT": "1",
         "GIT_CONFIG_KEY_0": "maintenance.auto",
         "GIT_CONFIG_VALUE_0": "false",
+        # A clone that needs credentials fails at once instead of asking for them.
+        "GIT_TERMINAL_PROMPT": "0",
     }
 
 
@@ -309,6 +327,10 @@ def clone(source: str, folder: Path, sleep: Sleep) -> None:
             git(folder.parent, "clone", "--quiet", "--depth", "1", source, folder.name)
             return
         except Failed as error:
+            if any(text in str(error) for text in CREDENTIALS):
+                raise Private(
+                    f"can't be cloned from {source} without credentials"
+                ) from error
             if attempt == TRIES:
                 raise Failed(f"could not be cloned from {source}: {error}") from error
             shutil.rmtree(folder, ignore_errors=True)
@@ -421,6 +443,8 @@ def try_one(
                 if comparable(name, before.get(name))
                 != comparable(name, after.get(name))
             )
+    except Private as error:
+        result.left_out = str(error)
     except Failed as error:
         result.error = str(error)
     return result
@@ -466,6 +490,8 @@ def findings(update: Update, drift_fails: bool = False) -> list[str]:
         )
     if update.error:
         lines.append(f"::error title=The update of {name}::{name} {update.error}")
+    if update.left_out:
+        lines.append(f"::notice title=The update of {name}::{name} {update.left_out}.")
     lines += [
         f"::warning title=A removed file in {name}::{name}: {line}"
         for line in update.moved
@@ -538,6 +564,9 @@ def summary(
         if update.error:
             lines.append(f"| {link} | {update.version or '?'} | {update.error} |")
             continue
+        if update.left_out:
+            lines.append(f"| {link} | ? | left out: it {update.left_out} |")
+            continue
         conflicts = ", ".join(
             code(path) if update.ours(path) else f"{code(path)} (base)"
             for path in update.conflicts
@@ -560,11 +589,11 @@ def summary(
         lines += [
             f"- {update.repository}: {update.checks or SAME}."
             for update in updates
-            if not update.error
+            if not (update.error or update.left_out)
         ]
         lines.append("")
     for update in updates:
-        if not update.error:
+        if not (update.error or update.left_out):
             lines += details(update)
     drifted = [update for update in updates if update.drift]
     if drifted:
@@ -603,7 +632,7 @@ def try_all(
     for answers in sorted((root / ANSWERS).glob("*.yml")):
         print(f"{answers.stem}: the update to {short(head)}", flush=True)
         update = try_one(answers, root, head, base, source, work, sleep)
-        if not update.error:
+        if not (update.error or update.left_out):
             show_conflicts(update, work / answers.stem)
         updates.append(update)
     return updates
@@ -639,7 +668,7 @@ def plan(updates: Sequence[Update], changed: set[str] | None) -> None:
         if not every and changed is not None and name in changed:
             every = f"`{name}` changes, {what}"
     for update in updates:
-        if update.error:
+        if update.error or update.left_out:
             continue
         if every:
             update.checks = every
@@ -910,8 +939,14 @@ def run_checks(name: str, work: Path, commands: Commands, summary: Path | None) 
                 git(other, "reset", "--quiet", "--hard", "HEAD^")
             env = surroundings(work, f"{name}-base", repository)
             against = check(other, f"{repository}, {compared}", commands, env, theirs)
-            # A step that the other tree passed, as each step before its last one.
-            failed = against.passed or outcome.step in against.steps[:-1]
+            # A step that the other tree passed, as each step before its last one, and
+            # every step when the tools of the other tree failed to install, which
+            # shows nothing about the failure.
+            failed = (
+                against.passed
+                or outcome.step in against.steps[:-1]
+                or (against.step == TOOLS and outcome.step != TOOLS)
+            )
             row = verdict(repository, outcome, against, compared, failed)
     lines = [
         f"## The checks of {repository}",
@@ -936,6 +971,14 @@ def verdict(
     when only the update fails them, a warning when they fail without it as well."""
     found = outcome.found()
     what = f"the step {outcome.step}: {'; '.join(found)}"
+    if failed and not against.passed and against.step == TOOLS:
+        print(
+            f"::error title=The checks of {repository}::The update fails the checks "
+            f"of {repository} in {what}. The tools of {compared} failed to install "
+            f"({'; '.join(against.found())}), so nothing shows that the failure is "
+            "the repository's: run the job again."
+        )
+        return f"fail in {code(outcome.step)}: {'; '.join(found)}; the tree to compare with has no tools"
     if failed:
         print(
             f"::error title=The checks of {repository}::The update fails the checks "
@@ -1025,6 +1068,20 @@ def refresh(root: Path, fetch: Fetch) -> list[str]:
     return written
 
 
+def writable(function: Callable[..., object], path: str, error: BaseException) -> None:
+    """Remove a file that Git left read-only, as Windows keeps its objects."""
+    if not isinstance(error, PermissionError):
+        raise error
+    os.chmod(path, stat.S_IWRITE)
+    function(path)
+
+
+def remove(folder: Path) -> None:
+    """A folder with everything in it, if it is there."""
+    if folder.exists():
+        shutil.rmtree(folder, onexc=writable)
+
+
 def keep_one(
     root: Path,
     arguments: argparse.Namespace,
@@ -1041,7 +1098,14 @@ def keep_one(
     if not answers.is_file():
         print(f"downstream.py: {answers.as_posix()} doesn't exist", file=sys.stderr)
         return 2
+    # The trees and the record of an earlier run with the same --work.
+    for kept in (name, f"{name}-base", f"{name}-files"):
+        remove(work / kept)
+    (work / f"{name}.json").unlink(missing_ok=True)
     update = try_one(answers, root, head, base, arguments.source, work, sleep, True)
+    if update.left_out:
+        print(findings(update)[0])
+        return 0
     add_to(arguments.summary, summary([update], head, base, checks=False))
     if update.error:
         print(

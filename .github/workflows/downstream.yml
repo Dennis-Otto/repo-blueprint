@@ -32,7 +32,8 @@ name: Downstream
 # (decision 1166). A pull request runs the job only for the repositories whose update
 # or answers it changes, or for every one when it changes this workflow, downstream.py
 # or the Copier; a run without a pull request runs every one. The job pushes nothing,
-# keeps nothing in a cache and reads only public repositories.
+# keeps nothing in a cache and reads only public repositories: one that can't be cloned
+# without credentials is left out with a notice.
 #
 # No required check: a conflict can be the right change, with a line in the changelog
 # that says how a repository resolves it, and a repository whose main is red on its own
@@ -201,11 +202,12 @@ jobs:
     # downstream; GitHub stops at a matrix without a job.
     if: ${{ !cancelled() && needs.downstream.outputs.run == 'true' }}
     runs-on: ubuntu-24.04
-    # A few times its longest run, so that a run that hangs ends early: the checks of
+    # Room for its longest run, so that a run that hangs still ends: the checks of
     # issue-assistant, the slowest, took 5.6 minutes in its update to v1.26.0 on
-    # 2026-11-24, and a job whose checks fail runs them on two trees, with the fixes
-    # of the fix bot in between. A step that installs ends after five minutes.
-    timeout-minutes: 30
+    # 2026-11-24, and a job whose checks fail runs them up to four times, twice on
+    # each of two trees with the fixes of the fix bot in between, after two installs.
+    # A step that installs ends after five minutes.
+    timeout-minutes: 45
     # The job pushes nothing, and its token reads only the blueprint.
     permissions:
       contents: read

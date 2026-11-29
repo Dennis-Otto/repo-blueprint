@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import io
 import json
+import os
+import stat
 import subprocess
 import sys
 import urllib.error
@@ -387,6 +389,57 @@ def test_a_repository_that_cannot_be_cloned_fails(
         in (run.summary)
     )
     assert "<details>" not in run.summary
+
+
+def private(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every clone asks for credentials, as GitHub does for a private repository."""
+    real = downstream.git
+
+    def git_without_credentials(folder: Path, *arguments: str) -> str:
+        if arguments[0] == "clone":
+            raise downstream.Failed(
+                "fatal: could not read Username for 'https://github.com': "
+                "terminal prompts disabled"
+            )
+        return real(folder, *arguments)
+
+    monkeypatch.setattr(downstream, "git", git_without_credentials)
+
+
+def test_a_repository_that_needs_credentials_is_left_out_with_a_notice(
+    run: Run, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    private(monkeypatch)
+    output = run.tmp_path / "output"
+
+    assert run("--base", "HEAD", "--output", str(output)) == 0
+    # Tried once: credentials don't come with a second try.
+    assert run.sleeps == []
+    out = capsys.readouterr().out
+    assert (
+        "::notice title=The update of Dennis-Otto/demo::Dennis-Otto/demo can't be "
+        "cloned from "
+    ) in out
+    assert "::error" not in out
+    assert "| ? | left out: it can't be cloned from " in run.summary
+    assert "without credentials |" in run.summary
+    assert "<details>" not in run.summary
+    assert "- Dennis-Otto/demo:" not in run.summary
+    assert output.read_text(encoding="utf-8") == 'matrix={"include":[]}\nrun=false\n'
+
+
+def test_a_kept_repository_that_needs_credentials_is_left_out_with_a_notice(
+    blueprint: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    private(monkeypatch)
+    arguments = ["--only", "demo", "--work", str(tmp_path / "kept")]
+
+    assert downstream.main(arguments, root=blueprint, sleep=lambda seconds: None) == 0
+    assert capsys.readouterr().out.endswith("without credentials.\n")
+    assert not (tmp_path / "kept" / "demo.json").exists()
 
 
 def test_a_clone_that_fails_once_is_tried_again(
@@ -1411,6 +1464,52 @@ def test_tools_that_fail_to_install_only_with_the_update_fail(
     assert "::group::Dennis-Otto/demo: its tools\n" in result.out
 
 
+def test_tools_that_fail_to_install_on_the_tree_to_compare_with_fail(
+    blueprint: Path,
+    remote: Path,
+    project: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Both trees fail the tests, but the other one never got that far: a failure
+    # that only the update brings must not pass as the repository's.
+    commit(project, {"red": "\n"})
+    base = git(blueprint, "rev-parse", "HEAD")
+    head = commit(blueprint, {"template/SUPPORT.md": "# Support\n"})
+    prepare = '[[ -f SUPPORT.md ]] || { echo "uv error: a download failed"; exit 1; }'
+
+    result = checked(blueprint, remote, tmp_path, capsys, head, base, prepare)
+
+    assert result.checks == 1
+    assert commands_of(result.out) == [
+        "::error title=The checks of Dennis-Otto/demo::The update fails the checks of "
+        "Dennis-Otto/demo in the step Tests: Tests: the main of the repository is red. "
+        f"The tools of the update to {base[:7]} failed to install (uv error: a "
+        "download failed), so nothing shows that the failure is the repository's: "
+        "run the job again."
+    ]
+    assert "; the tree to compare with has no tools |" in result.summary
+
+
+def test_a_second_run_of_only_in_the_same_folder_starts_anew(
+    blueprint: Path,
+    remote: Path,
+    project: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    base = git(blueprint, "rev-parse", "HEAD")
+    head = commit(blueprint, {"template/SUPPORT.md": "# Support\n"})
+    (tmp_path / "kept" / "demo-files").mkdir(parents=True)
+    (tmp_path / "kept" / "demo-files" / "stale").write_text("\n", encoding="utf-8")
+
+    first = checked(blueprint, remote, tmp_path, capsys, head, base)
+    second = checked(blueprint, remote, tmp_path, capsys, head, base)
+
+    assert (first.kept, first.checks, second.kept, second.checks) == (0, 0, 0, 0)
+    assert not (tmp_path / "kept" / "demo-files" / "stale").exists()
+
+
 def test_a_repository_without_checks_gets_a_notice(
     blueprint: Path, remote: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -1480,3 +1579,15 @@ def test_what_failed_comes_from_the_annotations_the_tests_or_the_last_lines(
 ) -> None:
     assert downstream.Outcome(False, [], output).found() == found
     assert downstream.Outcome(False, [], output).step == "scripts/check.sh"
+
+
+def test_a_file_that_git_left_read_only_is_removed(tmp_path: Path) -> None:
+    kept = tmp_path / "object"
+    kept.write_text("\n", encoding="utf-8")
+    kept.chmod(stat.S_IREAD)
+
+    downstream.writable(os.unlink, str(kept), PermissionError(str(kept)))
+
+    assert not kept.exists()
+    with pytest.raises(FileNotFoundError):
+        downstream.writable(os.unlink, str(kept), FileNotFoundError(str(kept)))
