@@ -637,8 +637,17 @@ PROBLEMS: dict[str, tuple[dict[str, Any], str]] = {
         {"publish_to": "ghcr", "answers": [exact(ATTESTED_IMAGE, code=1)]},
         f"{IMAGE} has no valid provenance of its isolated build.",
     ),
+    # The feed of Linux names another file of the release, so that only the missing
+    # installer is the problem.
     "an Electron app without the installer of Linux": (
-        {**INSTALLERS, "assets": {**INSTALLER_FILES, LINUX: None}},
+        {
+            **INSTALLERS,
+            "assets": {
+                **INSTALLER_FILES,
+                LINUX: None,
+                "latest-linux.yml": feed(VERSION, WINDOWS),
+            },
+        },
         "The release has no installer *.AppImage.",
     ),
     "the updates of an Electron app without their file": (

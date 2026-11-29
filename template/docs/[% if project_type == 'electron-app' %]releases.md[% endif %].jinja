@@ -18,7 +18,7 @@ A beta, such as `2.0.0-beta.1`, carries its installers as well; it is marked as 
 
 ## How an installed app updates
 
-`src/main/app.ts` calls `autoUpdater.checkForUpdatesAndNotify()` of [electron-updater](https://www.electron.build/auto-update) once the app is ready, in an installed app only. It reads `latest*.yml` of the latest release on GitHub, downloads the installer of its system, checks it against the sha512 there and installs it when the app quits.
+`src/main/app.ts` calls `autoUpdater.checkForUpdatesAndNotify()` of [electron-updater](https://www.electron.build/docs/features/auto-update/) once the app is ready, in an installed app only. It reads `latest*.yml` of the latest release on GitHub, downloads the installer of its system, checks it against the sha512 there and installs it when the app quits.
 
 - **Windows and Linux** update without a signature.
 - **macOS** installs an update only into an app signed with a certificate of Apple, which needs the Apple Developer Program. Until the secrets of a signature are set, a user of a Mac installs a new release by hand from its `.dmg`.
