@@ -2289,7 +2289,7 @@ jobs:
     permissions:
       contents: read
       security-events: write
-    uses: Dennis-Otto/issue-assistant/.github/workflows/reusable-findings.yml@fd539748326e8c9bc09245a3f228baae8c2af700 # v1.16.0
+    uses: Dennis-Otto/issue-assistant/.github/workflows/reusable-findings.yml@317901a6338f5095257512b7932fcecfd9bcba11 # v1.18.1
     with:
       dry_run: false
 
@@ -2305,7 +2305,7 @@ jobs:
     permissions:
       contents: read
       security-events: write
-    uses: Dennis-Otto/issue-assistant/.github/workflows/reusable-findings.yml@fd539748326e8c9bc09245a3f228baae8c2af700 # v1.16.0
+    uses: Dennis-Otto/issue-assistant/.github/workflows/reusable-findings.yml@317901a6338f5095257512b7932fcecfd9bcba11 # v1.18.1
     with:
       dry_run: false
 
