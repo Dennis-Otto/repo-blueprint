@@ -920,7 +920,8 @@ whose update the pull request changes: a page such as `CONTRIBUTING.md` as much 
 workflow, a script or the configuration of a bot. The summary of the check names each
 repository with the files whose update the pull request changes and those with a
 conflict, a conflict that `main` leaves already as `(base)`, which fails nothing, and
-the log shows each conflict."""
+the log shows each conflict. Its column *Checks* names the job `downstream (…)` that
+runs the checks of each repository whose update the pull request changes."""
 why = """The Rollout brings every release to these repositories within minutes, and
 each conflict stops the update pull request there: its `scripts/check.sh` fails on the
 markers, also in a page, and its blueprint bot turns auto-merge off. A workflow or a
@@ -940,6 +941,35 @@ them anew with `python3 downstream.py --answers` and keeps them for the fix bot,
 which brings them in its pull request of the fixes of `main`."""
 # The answers of each repository, kept as fixes-downstream.
 writes = ["tests/answers/*.yml"]
+
+[check."downstream (*)"]
+title = "The checks of a repository that takes the blueprint, on its update"
+problem = """The repository's own `scripts/check.sh` fails on its update to the pull
+request, also after the fixes of the fix bot, and passes on the tree to compare with:
+the update to the `main` that the pull request merges into, or the repository without
+the update in a run without a pull request. Or it fails a step there that the other
+tree passes. The error names the repository, the step and what failed, such as a
+conflict in a page, a test of the repository that reads a file of the blueprint, or a
+new file of the blueprint that a configuration of the repository doesn't know; the log
+shows the output of each run of the checks. When the step that failed comes before the
+checks, such as one that installs the tools, a download failed or hung: that usually
+passes when the job runs again. A failure that the other tree has as well only warns:
+it is the repository's."""
+why = """The Rollout brings every release to the repository within minutes, and its update
+pull request runs the same checks: they would fail there, after the release, and the
+update would wait for a commit by hand on `blueprint/update`."""
+fix = """Change the template so that the repository keeps passing, such as by keeping
+what it changed in a page, or say in the changelog what the repository changes with
+the update, such as its own test or configuration: this check is not required, so the
+pull request can merge, and the error names the repository that will need that commit.
+Clone the repository, and run its checks on its update on your machine with its tools:"""
+commands = [
+  "python3 downstream.py --only NAME --work ../downstream --base origin/main",
+  "python3 downstream.py --checks NAME --work ../downstream",
+]
+docs = "CONTRIBUTING.md#tests"
+autofix = """The fixes of the fix bot run before a failure counts; what the template or the
+repository must change after them is the decision of a person."""
 
 [check."mutation plan"]
 title = "The plan of the mutation tests"

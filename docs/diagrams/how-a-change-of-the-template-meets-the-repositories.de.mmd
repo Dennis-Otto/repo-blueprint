@@ -5,27 +5,29 @@ config:
 ---
 flowchart TB
     accTitle: Wie eine Änderung der Vorlage die Repositorys vor ihrem Release trifft
-    accDescr: Ein Pull Request ändert, was die Repositorys vom Blueprint bekommen. Der Variants-Workflow erzeugt ein neues Repository jeder Art, deren Dateien der Pull Request ändert, bringt jeweils eines davon vom letzten Release auf den Stand und eines mit den Antworten jedes Repositorys aus tests/answers, dessen Dateien er ändert, das jede Datei so bekommen muss wie ein neues Repository mit diesen Antworten und den Bau seiner Website und den Lint seiner Workflows und seines Markdowns bestehen muss. Der Downstream-Workflow klont jedes Repository und aktualisiert es wie sein Blueprint-Bot, auf main und auf den Pull Request, und nennt die Dateien, deren Update der Pull Request ändert, und jeden Konflikt; jeder Konflikt, den der Pull Request bringt, lässt ihn scheitern, in einer Textseite wie in einem Workflow oder einem Skript. Dann wird der Pull Request gemergt, und das Release und der Rollout bringen ihn in jedes Repository.
+    accDescr: Ein Pull Request ändert, was die Repositorys vom Blueprint bekommen. Der Variants-Workflow erzeugt ein neues Repository jeder Art, deren Dateien der Pull Request ändert, bringt jeweils eines davon vom letzten Release auf den Stand und eines mit den Antworten jedes Repositorys aus tests/answers, dessen Dateien er ändert, das jede Datei so bekommen muss wie ein neues Repository mit diesen Antworten und den Bau seiner Website und den Lint seiner Workflows und seines Markdowns bestehen muss. Der Downstream-Workflow klont jedes Repository und aktualisiert es wie sein Blueprint-Bot, auf main und auf den Pull Request, und nennt die Dateien, deren Update der Pull Request ändert, und jeden Konflikt; für jedes Repository, dessen Update der Pull Request ändert, führt ein eigener Job die Prüfungen des Repositorys selbst auf dem Update aus, nach den Korrekturen des Fix-Bots, und auf dem Update auf main. Jeder Konflikt, den der Pull Request bringt, lässt ihn scheitern, in einer Textseite wie in einem Workflow oder einem Skript, und ebenso Prüfungen, die nur mit dem Pull Request scheitern. Dann wird der Pull Request gemergt, und das Release und der Rollout bringen ihn in jedes Repository.
 
     change(["Ein Pull Request ändert die Vorlage"])
     variants["Variants: für jede Art, deren Dateien er ändert,<br>ein neues Repository und eines vom letzten Release aktualisiert,<br>und eines mit den Antworten jedes Repositorys<br>aus tests/answers/, dessen Dateien er ändert"]
     downstream["Downstream: jedes Repository geklont<br>und wie von seinem Blueprint-Bot aktualisiert,<br>auf main und auf den Pull Request"]
     summary["Die Zusammenfassung: die Dateien, deren Update<br>der Pull Request ändert, und jeder Konflikt"]
-    conflict{"Ein Konflikt, den der<br>Pull Request bringt,<br>in irgendeiner Datei?"}
-    fix(["Die Vorlage korrigieren oder im Changelog sagen,<br>wie ein Repository ihn löst"])
+    checks["downstream (name): das eigene scripts/check.sh<br>des Repositorys auf seinem Update, nach den Korrekturen<br>des Fix-Bots, und auf dem Update auf main"]
+    broken{"Ein Konflikt, den der Pull Request bringt,<br>oder Prüfungen, die nur mit ihm scheitern?"}
+    fix(["Die Vorlage korrigieren oder im Changelog sagen,<br>was ein Repository ändert"])
     merge["Der Pull Request wird gemergt"]
     rollout(["Das Release und der Rollout bringen ihn<br>in jedes Repository"])
 
     change --> variants & downstream
-    downstream --> summary --> conflict
-    conflict -- "ja: die Prüfung scheitert" --> fix --> change
-    conflict -- "nein" --> merge
+    downstream --> summary & checks
+    summary & checks --> broken
+    broken -- "ja: die Prüfung scheitert" --> fix --> change
+    broken -- "nein" --> merge
     variants -- "jede laufende Variante besteht" --> merge
     merge --> rollout
 
     classDef bot fill:#526cfe2e,stroke:#526cfe,stroke-width:2px
     classDef person fill:#f59e0b2e,stroke:#f59e0b,stroke-width:2px
     classDef result fill:#16a34a2e,stroke:#16a34a,stroke-width:2px
-    class variants,downstream,summary bot
+    class variants,downstream,summary,checks bot
     class change,fix person
     class rollout result

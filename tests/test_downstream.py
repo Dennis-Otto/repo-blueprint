@@ -5,15 +5,21 @@ release and Copier as the blueprint bot runs it, all offline."""
 from __future__ import annotations
 
 import io
+import json
+import os
+import stat
 import subprocess
 import sys
 import urllib.error
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from email.message import Message
 from pathlib import Path
 from typing import Any
 
 import pytest
+from shared import load_yaml
+from shell import BASH
 
 import downstream
 
@@ -261,10 +267,17 @@ def test_without_a_base_every_conflict_counts(
     # HEAD by default, as a person runs it.
     assert run() == 1
     assert "::error title=A conflict in Dennis-Otto/demo::" in capsys.readouterr().out
-    assert "| Repository | Has | Files of the update | Conflicts |\n" in run.summary
-    assert "| --- | --- | ---: | --- |\n" in run.summary
+    assert "| Repository | Has | Files of the update | Conflicts | Checks |\n" in (
+        run.summary
+    )
+    assert "| --- | --- | ---: | --- | --- |\n" in run.summary
     assert "to HEAD. A conflict" in run.summary
-    assert "| 2 | `.github/workflows/ci.yml` |" in run.summary
+    # Without a base, the checks of every repository run.
+    assert "| 2 | `.github/workflows/ci.yml` | `downstream (demo)` |" in run.summary
+    assert (
+        "- Dennis-Otto/demo: a run without a pull request runs every job.\n"
+        in run.summary
+    )
     assert "this commit changes" not in run.summary
 
 
@@ -376,6 +389,57 @@ def test_a_repository_that_cannot_be_cloned_fails(
         in (run.summary)
     )
     assert "<details>" not in run.summary
+
+
+def private(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every clone asks for credentials, as GitHub does for a private repository."""
+    real = downstream.git
+
+    def git_without_credentials(folder: Path, *arguments: str) -> str:
+        if arguments[0] == "clone":
+            raise downstream.Failed(
+                "fatal: could not read Username for 'https://github.com': "
+                "terminal prompts disabled"
+            )
+        return real(folder, *arguments)
+
+    monkeypatch.setattr(downstream, "git", git_without_credentials)
+
+
+def test_a_repository_that_needs_credentials_is_left_out_with_a_notice(
+    run: Run, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    private(monkeypatch)
+    output = run.tmp_path / "output"
+
+    assert run("--base", "HEAD", "--output", str(output)) == 0
+    # Tried once: credentials don't come with a second try.
+    assert run.sleeps == []
+    out = capsys.readouterr().out
+    assert (
+        "::notice title=The update of Dennis-Otto/demo::Dennis-Otto/demo can't be "
+        "cloned from "
+    ) in out
+    assert "::error" not in out
+    assert "| ? | left out: it can't be cloned from " in run.summary
+    assert "without credentials |" in run.summary
+    assert "<details>" not in run.summary
+    assert "- Dennis-Otto/demo:" not in run.summary
+    assert output.read_text(encoding="utf-8") == 'matrix={"include":[]}\nrun=false\n'
+
+
+def test_a_kept_repository_that_needs_credentials_is_left_out_with_a_notice(
+    blueprint: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    private(monkeypatch)
+    arguments = ["--only", "demo", "--work", str(tmp_path / "kept")]
+
+    assert downstream.main(arguments, root=blueprint, sleep=lambda seconds: None) == 0
+    assert capsys.readouterr().out.endswith("without credentials.\n")
+    assert not (tmp_path / "kept" / "demo.json").exists()
 
 
 def test_a_clone_that_fails_once_is_tried_again(
@@ -894,3 +958,636 @@ def test_a_command_that_fails_without_a_word_names_its_exit_code(
 ) -> None:
     with pytest.raises(downstream.Failed, match=r"^exit code 3$"):
         downstream.run(tmp_path, sys.executable, "-c", "raise SystemExit(3)")
+
+
+# ------------------------------------------------- the jobs downstream (NAME)
+
+
+def outputs_of(run: Run, *arguments: str, source: str = "") -> str:
+    """The outputs that a run of every repository writes for the workflow."""
+    path = run.tmp_path / f"output-{run.runs + 1}"
+    run(*arguments, "--output", str(path), source=source)
+    return path.read_text(encoding="utf-8")
+
+
+def test_a_commit_that_changes_the_update_runs_the_checks_of_its_repository(
+    blueprint: Path, run: Run
+) -> None:
+    base = git(blueprint, "rev-parse", "HEAD")
+    head = commit(blueprint, {"template/README.md": "# Read me\n"})
+
+    output = outputs_of(run, "--head", head, "--base", base)
+
+    assert output == (
+        'matrix={"include":[{"name":"demo","stack":"generic"}]}\nrun=true\n'
+    )
+    assert "| 1 | none | `downstream (demo)` |" in run.summary
+    assert "- Dennis-Otto/demo: its update changes in `README.md`.\n" in run.summary
+
+
+def test_a_commit_that_changes_nothing_of_a_repository_runs_none_of_its_checks(
+    blueprint: Path, run: Run
+) -> None:
+    base = git(blueprint, "rev-parse", "HEAD")
+    head = commit(blueprint, {"docs/index.md": "# The blueprint\n"})
+
+    assert outputs_of(run, "--head", head, "--base", base) == (
+        'matrix={"include":[]}\nrun=false\n'
+    )
+    assert "| 0 | none | not needed |" in run.summary
+    assert (
+        "- Dennis-Otto/demo: not needed, since the commit changes neither its update "
+        "nor its answers.\n"
+    ) in run.summary
+
+
+@pytest.mark.parametrize("name", sorted(downstream.EVERY_LEG))
+def test_a_file_that_every_job_runs_with_runs_every_one(
+    blueprint: Path, run: Run, name: str
+) -> None:
+    base = git(blueprint, "rev-parse", "HEAD")
+    head = commit(blueprint, {name: "# changed\n"})
+
+    assert "run=true" in outputs_of(run, "--head", head, "--base", base)
+    assert f"- Dennis-Otto/demo: `{name}` changes, the " in run.summary
+
+
+def test_answers_that_change_run_the_checks_of_their_repository(
+    blueprint: Path, run: Run
+) -> None:
+    path = "tests/answers/demo.yml"
+    base = git(blueprint, "rev-parse", "HEAD")
+    text = (blueprint / path).read_text(encoding="utf-8")
+    head = commit(blueprint, {path: text + "# A comment\n"})
+
+    assert "run=true" in outputs_of(run, "--head", head, "--base", base)
+    assert f"- Dennis-Otto/demo: `{path}` changes.\n" in run.summary
+
+
+def test_a_change_that_is_not_committed_yet_counts_for_head(
+    blueprint: Path, run: Run
+) -> None:
+    base = git(blueprint, "rev-parse", "HEAD")
+    write(blueprint, {"downstream.py": "# changed\n"})
+
+    assert "run=true" in outputs_of(run, "--base", base)
+
+
+def test_a_repository_whose_update_fails_gets_no_job(blueprint: Path, run: Run) -> None:
+    output = outputs_of(run, source=(run.tmp_path / "nowhere").as_posix())
+    assert output == 'matrix={"include":[]}\nrun=false\n'
+
+
+def test_the_matrix_takes_the_stack_of_each_repository_from_copier() -> None:
+    stacks = {
+        path.stem: downstream.stack_of(ROOT, downstream.read(path))
+        for path in sorted((ROOT / "tests/answers").glob("*.yml"))
+    }
+    assert stacks == {
+        "dennis-otto.github.io": "generic",
+        "homedarts-for-autodarts": "home-assistant",
+        "issue-assistant": "python",
+        "paperless-sync": "php",
+        "paperless-unified-search": "php",
+        "player-switch-for-autodarts": "node",
+        "repo-pager": "node",
+    }
+
+
+def test_a_template_that_derives_no_stack_is_generic(blueprint: Path) -> None:
+    assert downstream.stack_of(blueprint, ANSWERS) == "generic"
+
+
+def test_the_workflow_sets_up_the_tools_of_every_stack() -> None:
+    workflow = load_yaml(
+        (ROOT / ".github/workflows/downstream.yml").read_text(encoding="utf-8")
+    )
+    plan = workflow["jobs"]["downstream"]
+    assert plan["outputs"]["matrix"] == "${{ steps.update.outputs.matrix }}"
+    job = workflow["jobs"]["checks"]
+    assert job["name"] == "downstream (${{ matrix.name }})"
+    assert job["needs"] == "downstream"
+    assert "needs.downstream.outputs.run == 'true'" in job["if"]
+    matrix = "${{ fromJSON(needs.downstream.outputs.matrix) }}"
+    assert job["strategy"]["matrix"] == matrix
+    assert job["permissions"] == {"contents": "read"}
+    steps = {step.get("name", ""): step for step in job["steps"]}
+    tools = steps["Run the checks of the repository"]["run"]
+    copier = load_yaml((ROOT / "copier.yml").read_text(encoding="utf-8"))
+    for stack in ("python", "home-assistant", "php", "node", "container", "generic"):
+        assert stack in copier["stack"]["default"]
+        assert f"  {stack})" in tools or stack in ("container", "generic"), stack
+    # No job of a repository keeps anything in the cache of the blueprint.
+    for step in job["steps"]:
+        assert "actions/cache" not in step.get("uses", "")
+        assert step.get("with", {}).get("enable-cache") in (None, False)
+        assert step.get("with", {}).get("cache") is None
+
+
+STAND_IN = r"""#!/usr/bin/env bash
+# A stand-in for the checks of a repository: steps of scripts/check.sh, each failing
+# as it failed in the update of a repository, with what it printed then.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+echo "token=${GH_TOKEN:-none} base=${FIX_BASE:-none}"
+echo "of ${GITHUB_REPOSITORY:-none} at ${GITHUB_REF:-none}"
+echo "From the checks of the repository." >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+
+printf '\n== %s\n' "Text files"
+status=0
+for name in $(grep -rlE --exclude-dir=.git '^<{7} ' . || true); do
+  echo "::error file=${name#./},line=1,title=Text files::has conflict markers"
+  status=1
+done
+((status == 0)) || exit 1
+
+printf '\n== %s\n' "Style"
+if [[ -f style.txt ]] && grep -q bad style.txt; then
+  echo "::error file=style.txt,line=1,title=Style::bad style"
+  exit 1
+fi
+
+printf '\n== %s\n' "Tests"
+# As issue-assistant's test of the words of a gate in a workflow of the blueprint.
+if ! grep -qx "# Readme" README.md; then
+  echo "FAILED tests/test_readme.py::test_the_readme_keeps_its_title - AssertionError"
+  exit 1
+fi
+# As dennis-otto.github.io's test that its Ruff leaves the code of the blueprint out.
+shopt -s nullglob
+for name in .github/*.py; do
+  if ! grep -qxF "$name" ruff.toml 2>/dev/null; then
+    echo "::error file=tests/test_tools.py,line=12,title=Test failed%3A test_the_tools::AssertionError%3A $name"
+    exit 1
+  fi
+done
+# A repository that is red on its own.
+if [[ -f red ]]; then
+  echo "::error title=Tests::the main of the repository is red"
+  exit 1
+fi
+if [[ -f quiet ]]; then
+  echo "The checks stopped."
+  exit 1
+fi
+echo "Every check passed."
+"""
+# The stand-in of the fix bot: it fixes the style, as in paperless-sync#582.
+FIXES = 'echo "fix base=${FIX_BASE:-none}"; sed -i s/bad/good/ style.txt 2>/dev/null || true'
+
+
+@dataclass
+class Checked:
+    """A run of --only and one of --checks in the same folder."""
+
+    kept: int
+    checks: int
+    out: str
+    summary: str
+
+
+@pytest.fixture
+def project(remote: Path) -> Path:
+    """The repository, with the stand-in of its checks."""
+    project = remote / "Dennis-Otto" / "demo"
+    commit(project, {"scripts/check.sh": STAND_IN})
+    return project
+
+
+def checked(
+    blueprint: Path,
+    remote: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    head: str,
+    base: str | None = None,
+    prepare: str = "",
+) -> Checked:
+    assert BASH
+    work, summary = tmp_path / "kept", tmp_path / "checks.md"
+    common = ["--work", str(work), "--summary", str(summary)]
+    refs = ["--head", head, *(["--base", base] if base else [])]
+    source = ["--source", f"{remote.as_posix()}/{{repository}}"]
+    kept = downstream.main(
+        ["--only", "demo", *refs, *source, *common],
+        root=blueprint,
+        sleep=lambda seconds: None,
+    )
+    checks = downstream.main(
+        ["--checks", "demo", "--prepare", prepare, *common],
+        root=blueprint,
+        bash=BASH,
+        fix=FIXES,
+    )
+    out = capsys.readouterr().out
+    return Checked(kept, checks, out, summary.read_text(encoding="utf-8"))
+
+
+def commands_of(out: str) -> list[str]:
+    """The annotations that the run gave, outside the inert output of the checks of
+    the repository."""
+    lines, inert = [], ""
+    for line in out.splitlines():
+        if inert:
+            inert = "" if line == f"::{inert}::" else inert
+        elif line.startswith("::stop-commands::"):
+            inert = line.removeprefix("::stop-commands::")
+        elif line.startswith(("::error", "::warning", "::notice")):
+            lines.append(line)
+    return lines
+
+
+def test_a_conflict_in_a_page_fails_the_checks_as_in_the_two_nextcloud_apps(
+    blueprint: Path,
+    remote: Path,
+    project: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # paperless-sync#582 and paperless-unified-search#524: the paragraph of #1157
+    # met those of the apps in CONTRIBUTING.md.
+    base = git(blueprint, "rev-parse", "HEAD")
+    head = commit(
+        blueprint,
+        {"template/CONTRIBUTING.md.jinja": "# {{ project_name }}\n\nOpen one.\n"},
+    )
+
+    result = checked(blueprint, remote, tmp_path, capsys, head, base)
+
+    # The run of every repository fails on the conflict; the kept one leaves it to it.
+    assert result.kept == 0
+    assert result.checks == 1
+    assert commands_of(result.out) == [
+        "::error title=The checks of Dennis-Otto/demo::The update fails the checks of "
+        "Dennis-Otto/demo in the step Text files: CONTRIBUTING.md: has conflict "
+        "markers. Its update pull request will fail the same way, while the update "
+        f"to {base[:7]} passes them."
+    ]
+    assert (
+        "| [Dennis-Otto/demo](https://github.com/Dennis-Otto/demo) | fail in "
+        "`Text files`: CONTRIBUTING.md: has conflict markers |"
+    ) in result.summary
+    assert "| Conflicts | Checks |" not in result.summary
+
+
+def test_a_test_of_the_project_that_reads_a_file_of_the_blueprint_fails(
+    blueprint: Path,
+    remote: Path,
+    project: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # issue-assistant#549: a test of the project grepped after-checks.yml for the
+    # words of a gate, which #1096 moved.
+    base = git(blueprint, "rev-parse", "HEAD")
+    head = commit(blueprint, {"template/README.md": "# Read me\n"})
+
+    result = checked(blueprint, remote, tmp_path, capsys, head, base)
+
+    assert result.checks == 1
+    assert commands_of(result.out) == [
+        "::error title=The checks of Dennis-Otto/demo::The update fails the checks of "
+        "Dennis-Otto/demo in the step Tests: tests/test_readme.py::"
+        "test_the_readme_keeps_its_title - AssertionError. Its update pull request "
+        f"will fail the same way, while the update to {base[:7]} passes them."
+    ]
+
+
+def test_a_new_file_of_the_blueprint_that_a_test_of_the_project_misses_fails(
+    blueprint: Path,
+    remote: Path,
+    project: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # dennis-otto.github.io#291: the new file of #1128 wasn't in the ruff.toml of
+    # the project.
+    base = git(blueprint, "rev-parse", "HEAD")
+    head = commit(blueprint, {"template/.github/github_anchors.py": "ANCHORS = {}\n"})
+
+    result = checked(blueprint, remote, tmp_path, capsys, head, base)
+
+    assert result.checks == 1
+    assert (
+        "in the step Tests: tests/test_tools.py: AssertionError: "
+        ".github/github_anchors.py. Its update"
+    ) in commands_of(result.out)[0]
+
+
+def test_an_update_that_the_checks_take_passes(
+    blueprint: Path,
+    remote: Path,
+    project: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The other three repositories, whose update of v1.26.0 merged by itself.
+    monkeypatch.setenv("GH_TOKEN", "a token of the job")
+    monkeypatch.setenv("GITHUB_REF", "refs/pull/1166/merge")
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "job.md"))
+    base = git(blueprint, "rev-parse", "HEAD")
+    head = commit(blueprint, {"template/SUPPORT.md": "# Support\n"})
+
+    result = checked(blueprint, remote, tmp_path, capsys, head, base)
+
+    assert (result.kept, result.checks) == (0, 0)
+    assert commands_of(result.out) == []
+    assert "| [Dennis-Otto/demo](https://github.com/Dennis-Otto/demo) | pass |" in (
+        result.summary
+    )
+    # The checks of the repository run without a token and write into no summary of
+    # this job, and no fix ran.
+    assert "token=none base=none" in result.out
+    assert "of Dennis-Otto/demo at none" in result.out
+    assert "From the checks of the repository." not in result.summary
+    assert not (tmp_path / "job.md").exists()
+    # The update is one commit on the repository, and its answers name the blueprint
+    # as the repository has them.
+    kept = tmp_path / "kept" / "demo"
+    assert git(kept, "rev-parse", "HEAD^") == git(project, "rev-parse", "HEAD")
+    assert git(kept, "log", "-1", "--format=%s") == "chore: update the blueprint"
+    answers = (kept / ".copier-answers.yml").read_text(encoding="utf-8")
+    theirs = (project / ".copier-answers.yml").read_text(encoding="utf-8")
+    [source] = [line for line in theirs.splitlines() if line.startswith("_src_path:")]
+    assert answers.count("_src_path: ") == 1
+    assert f"\n{source}\n" in answers
+    # Downstream points the clone at the checkout of the blueprint, by JSON.
+    assert json.dumps(blueprint.as_posix()) not in answers
+    assert "_commit: " in answers
+
+
+def test_the_output_of_the_checks_gives_github_no_command(
+    blueprint: Path,
+    remote: Path,
+    project: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    base = git(blueprint, "rev-parse", "HEAD")
+    head = commit(blueprint, {"template/README.md": "# Read me\n"})
+
+    out = checked(blueprint, remote, tmp_path, capsys, head, base).out
+
+    assert "::group::Dennis-Otto/demo: scripts/check.sh\n::stop-commands::" in out
+    assert "\nFAILED tests/test_readme.py::test_the_readme_keeps_its_title" in out
+    assert out.count("::endgroup::") == out.count("::group::") == 3
+
+
+def test_a_failure_that_the_fixes_mend_passes(
+    blueprint: Path,
+    remote: Path,
+    project: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # paperless-sync#582 needed a fix of the style as well, which the fix bot makes.
+    base = git(blueprint, "rev-parse", "HEAD")
+    head = commit(blueprint, {"template/style.txt": "bad\n"})
+
+    result = checked(blueprint, remote, tmp_path, capsys, head, base)
+
+    assert result.checks == 0
+    assert commands_of(result.out) == []
+    assert "| pass, after the fixes of the fix bot |" in result.summary
+    assert "Dennis-Otto/demo: scripts/check.sh after the fixes" in result.out
+    # The fixes run against the commit of the repository, as in its CI.
+    assert f"fix base={git(project, 'rev-parse', 'HEAD')}\n" in result.out
+
+
+def test_a_failure_without_the_update_as_well_only_warns(
+    blueprint: Path,
+    remote: Path,
+    project: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    commit(project, {"red": "\n"})
+    base = git(blueprint, "rev-parse", "HEAD")
+    head = commit(blueprint, {"template/SUPPORT.md": "# Support\n"})
+
+    result = checked(blueprint, remote, tmp_path, capsys, head, base)
+
+    assert result.checks == 0
+    assert commands_of(result.out) == [
+        "::warning title=The checks of Dennis-Otto/demo::The checks of "
+        "Dennis-Otto/demo fail in the step Tests: Tests: the main of the repository "
+        f"is red, and the update to {base[:7]} fails them as well, in the step Tests: "
+        "the failure is the repository's."
+    ]
+    assert "| fail in `Tests` without the update as well |" in result.summary
+
+
+def test_a_step_that_fails_only_with_the_update_fails_on_a_red_main(
+    blueprint: Path,
+    remote: Path,
+    project: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # The tree to compare with fails a later step: it passed the one that the
+    # update fails.
+    commit(project, {"red": "\n"})
+    base = git(blueprint, "rev-parse", "HEAD")
+    head = commit(
+        blueprint,
+        {"template/CONTRIBUTING.md.jinja": "# {{ project_name }}\n\nOpen one.\n"},
+    )
+
+    result = checked(blueprint, remote, tmp_path, capsys, head, base)
+
+    assert result.checks == 1
+    assert commands_of(result.out)[0].endswith(
+        f"while the update to {base[:7]} passes the step Text files."
+    )
+
+
+def test_without_a_base_the_repository_as_it_is_is_the_tree_to_compare_with(
+    blueprint: Path,
+    remote: Path,
+    project: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # As the weekly run and the run after a push, which have no base.
+    head = commit(blueprint, {"template/README.md": "# Read me\n"})
+
+    result = checked(blueprint, remote, tmp_path, capsys, head)
+
+    assert result.checks == 1
+    assert commands_of(result.out)[0].endswith(
+        "while the repository without the update passes them."
+    )
+    assert "compared with the repository without the update" in result.summary
+
+
+def test_without_a_base_a_repository_that_is_red_on_its_own_warns(
+    blueprint: Path,
+    remote: Path,
+    project: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    commit(project, {"quiet": "\n"})
+    head = commit(blueprint, {"template/SUPPORT.md": "# Support\n"})
+
+    result = checked(blueprint, remote, tmp_path, capsys, head)
+
+    assert result.checks == 0
+    # A failure that annotates nothing names the last lines of its output.
+    assert commands_of(result.out) == [
+        "::warning title=The checks of Dennis-Otto/demo::The checks of "
+        "Dennis-Otto/demo fail in the step Tests: token=none base=none; of "
+        "Dennis-Otto/demo at none; The checks stopped., and "
+        "the repository without the update fails them as well, in the step Tests: "
+        "the failure is the repository's."
+    ]
+
+
+def test_tools_that_fail_to_install_only_with_the_update_fail(
+    blueprint: Path,
+    remote: Path,
+    project: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    base = git(blueprint, "rev-parse", "HEAD")
+    head = commit(blueprint, {"template/broken.lock": "\n"})
+    prepare = '[[ ! -f broken.lock ]] || { echo "npm error: a broken lock"; exit 1; }'
+
+    result = checked(blueprint, remote, tmp_path, capsys, head, base, prepare)
+
+    assert result.checks == 1
+    assert (
+        "in the step The tools of the repository: npm error: a broken lock."
+    ) in commands_of(result.out)[0]
+    assert "::group::Dennis-Otto/demo: its tools\n" in result.out
+
+
+def test_tools_that_fail_to_install_on_the_tree_to_compare_with_fail(
+    blueprint: Path,
+    remote: Path,
+    project: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Both trees fail the tests, but the other one never got that far: a failure
+    # that only the update brings must not pass as the repository's.
+    commit(project, {"red": "\n"})
+    base = git(blueprint, "rev-parse", "HEAD")
+    head = commit(blueprint, {"template/SUPPORT.md": "# Support\n"})
+    prepare = '[[ -f SUPPORT.md ]] || { echo "uv error: a download failed"; exit 1; }'
+
+    result = checked(blueprint, remote, tmp_path, capsys, head, base, prepare)
+
+    assert result.checks == 1
+    assert commands_of(result.out) == [
+        "::error title=The checks of Dennis-Otto/demo::The update fails the checks of "
+        "Dennis-Otto/demo in the step Tests: Tests: the main of the repository is red. "
+        f"The tools of the update to {base[:7]} failed to install (uv error: a "
+        "download failed), so nothing shows that the failure is the repository's: "
+        "run the job again."
+    ]
+    assert "; the tree to compare with has no tools |" in result.summary
+
+
+def test_a_second_run_of_only_in_the_same_folder_starts_anew(
+    blueprint: Path,
+    remote: Path,
+    project: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    base = git(blueprint, "rev-parse", "HEAD")
+    head = commit(blueprint, {"template/SUPPORT.md": "# Support\n"})
+    (tmp_path / "kept" / "demo-files").mkdir(parents=True)
+    (tmp_path / "kept" / "demo-files" / "stale").write_text("\n", encoding="utf-8")
+
+    first = checked(blueprint, remote, tmp_path, capsys, head, base)
+    second = checked(blueprint, remote, tmp_path, capsys, head, base)
+
+    assert (first.kept, first.checks, second.kept, second.checks) == (0, 0, 0, 0)
+    assert not (tmp_path / "kept" / "demo-files" / "stale").exists()
+
+
+def test_a_repository_without_checks_gets_a_notice(
+    blueprint: Path, remote: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    base = git(blueprint, "rev-parse", "HEAD")
+    head = commit(blueprint, {"template/README.md": "# Read me\n"})
+
+    result = checked(blueprint, remote, tmp_path, capsys, head, base)
+
+    assert result.checks == 0
+    assert commands_of(result.out) == [
+        "::notice title=The checks of Dennis-Otto/demo::Dennis-Otto/demo has no "
+        "scripts/check.sh."
+    ]
+    assert "| no `scripts/check.sh` |" in result.summary
+
+
+def test_the_checks_need_the_clones_of_only(
+    blueprint: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    arguments = ["--checks", "demo", "--work", str(tmp_path)]
+    assert downstream.main(arguments, root=blueprint) == 2
+    assert "run --only demo with the same --work first" in capsys.readouterr().err
+    with pytest.raises(SystemExit):
+        downstream.main(["--checks", "demo"], root=blueprint)
+
+
+def test_only_a_repository_of_the_answers_can_be_kept(
+    blueprint: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    arguments = ["--only", "elsewhere", "--work", str(tmp_path)]
+    assert downstream.main(arguments, root=blueprint) == 2
+    assert "tests/answers/elsewhere.yml doesn't exist" in capsys.readouterr().err
+
+
+def test_an_update_that_fails_keeps_nothing(
+    blueprint: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    arguments = [
+        "--only",
+        "demo",
+        "--work",
+        str(tmp_path / "kept"),
+        "--source",
+        (tmp_path / "nowhere").as_posix(),
+        "--summary",
+        str(tmp_path / "summary.md"),
+    ]
+
+    assert downstream.main(arguments, root=blueprint, sleep=lambda seconds: None) == 1
+    assert "::error title=The update of Dennis-Otto/demo::" in capsys.readouterr().out
+    assert not (tmp_path / "kept" / "demo.json").exists()
+
+
+@pytest.mark.parametrize(
+    ("output", "found"),
+    [
+        ("::error::a message\n", ["a message"]),
+        ("::error title=A%2C title::50%25%0Aof it\n", ["A, title: 50% of it"]),
+        ("::error file=a.py::once\n::error file=a.py::once\n", ["a.py: once"]),
+        ("FAILED tests/test_a.py::test_b\r\n", ["tests/test_a.py::test_b"]),
+        ("one\n\ntwo\nthree\nfour\n", ["two", "three", "four"]),
+        ("", []),
+    ],
+)
+def test_what_failed_comes_from_the_annotations_the_tests_or_the_last_lines(
+    output: str, found: list[str]
+) -> None:
+    assert downstream.Outcome(False, [], output).found() == found
+    assert downstream.Outcome(False, [], output).step == "scripts/check.sh"
+
+
+def test_a_file_that_git_left_read_only_is_removed(tmp_path: Path) -> None:
+    kept = tmp_path / "object"
+    kept.write_text("\n", encoding="utf-8")
+    kept.chmod(stat.S_IREAD)
+
+    downstream.writable(os.unlink, str(kept), PermissionError(str(kept)))
+
+    assert not kept.exists()
+    with pytest.raises(FileNotFoundError):
+        downstream.writable(os.unlink, str(kept), FileNotFoundError(str(kept)))
