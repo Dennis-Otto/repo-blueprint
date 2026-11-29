@@ -6,7 +6,10 @@ import { type ElectronApi, startApp } from "../src/main/app.ts";
 type Listener = (...args: never[]) => unknown;
 
 /** A fake of the parts of Electron that the app uses, which records what it gets. */
-function fakeElectron(isPackaged: boolean) {
+function fakeElectron(
+  isPackaged: boolean,
+  update: Promise<unknown> = Promise.resolve(null),
+) {
   const appListeners = new Map<string, Listener>();
   const contentsListeners = new Map<string, Listener>();
   const handlers = new Map<string, Listener>();
@@ -70,7 +73,7 @@ function fakeElectron(isPackaged: boolean) {
     autoUpdater: {
       checkForUpdatesAndNotify: () => {
         calls.push("update");
-        return Promise.resolve(null);
+        return update;
       },
     },
   } as unknown as ElectronApi;
@@ -215,5 +218,14 @@ describe("startApp", () => {
     startApp(fake.electron, paths);
     await fake.becomeReady();
     assert.equal(fake.calls.includes("update"), true);
+  });
+
+  it("only warns when it finds no update, as offline", async (t) => {
+    const warned = t.mock.method(console, "warn", () => {});
+    const fake = fakeElectron(true, Promise.reject(new Error("offline")));
+    startApp(fake.electron, paths);
+    await fake.becomeReady();
+    assert.equal(warned.mock.callCount(), 1);
+    assert.match(String(warned.mock.calls[0]?.arguments[1]), /offline/);
   });
 });

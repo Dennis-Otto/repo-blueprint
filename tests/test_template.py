@@ -19654,6 +19654,21 @@ def test_only_an_electron_app_builds_its_installers(
         "repo": "demo-project",
     }
     assert builder["mac"]["target"] == ["dmg", "zip"]
+    # An update of Electron, which every installer ships, leads to a patch release.
+    rules = renovate_rules(
+        (project / ".github/renovate-blueprint.json5").read_text(encoding="utf-8")
+    )["packageRules"]
+    assert {
+        "matchManagers": ["npm"],
+        "matchPackageNames": ["electron"],
+        "semanticCommitType": "fix",
+    } in [
+        {key: value for key, value in rule.items() if key != "description"}
+        for rule in rules
+    ]
+    # An unsigned build for macOS is signed ad hoc, as Apple silicon asks.
+    script = (project / "scripts/build-installers.sh").read_text(encoding="utf-8")
+    assert "--config.mac.identity=- --config.mac.hardenedRuntime=false" in script
     # The defaults of the security checklist of Electron.
     app = (project / "src/main/app.ts").read_text(encoding="utf-8")
     for setting in (

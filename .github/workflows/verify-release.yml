@@ -498,7 +498,8 @@ jobs:
                 while IFS= read -r file; do
                   [[ -n "$file" && ! -f "$file" ]] && missing+=" $file"
                 done <<<"$named"
-                if ! grep -qE "^version: *['\"]?${version}['\"]?$" "$feed"; then
+                fed="$(sed -nE "s/^version: *['\"]?([^'\"]*)['\"]? *$/\\1/p" "$feed" | head -n 1)"
+                if [[ "$fed" != "$version" ]]; then
                   fail "$feed names another version than $version."
                 elif [[ -z "$named" || -n "$missing" ]]; then
                   fail "$feed names an installer that the release lacks:${missing:- none at all}."

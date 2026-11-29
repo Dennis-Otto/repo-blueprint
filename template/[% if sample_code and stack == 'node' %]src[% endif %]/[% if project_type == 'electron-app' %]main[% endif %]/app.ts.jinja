@@ -95,7 +95,11 @@ export function startApp(
     // An installed app looks for a newer release on GitHub, by the latest*.yml that
     // every release attaches; macOS installs it only into a signed app.
     if (app.isPackaged) {
-      void electron.autoUpdater.checkForUpdatesAndNotify();
+      electron.autoUpdater
+        .checkForUpdatesAndNotify()
+        .catch((error: unknown) =>
+          console.warn("No update was found this time:", error),
+        );
     }
   });
 }

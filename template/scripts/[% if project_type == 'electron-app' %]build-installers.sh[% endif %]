@@ -17,9 +17,21 @@ if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
   exit 1
 fi
 
+signed=()
 case "$(uname -s)" in
   MINGW* | MSYS* | CYGWIN* | Windows_NT) targets=(--win nsis --x64) ;;
-  Darwin) targets=(--mac dmg zip --x64 --arm64) ;;
+  Darwin)
+    targets=(--mac dmg zip --x64 --arm64)
+    # Apple silicon runs no code without a valid signature, and electron-builder
+    # signs nothing without a certificate: the app is signed ad hoc then, without the
+    # hardened runtime, whose library validation an ad-hoc signature can't pass. In a
+    # pull request electron-builder signs nothing unless told to, which holds no
+    # secret here, as an ad-hoc signature needs none.
+    if [[ -z "${CSC_LINK:-}" ]]; then
+      signed=(--config.mac.identity=- --config.mac.hardenedRuntime=false)
+      export CSC_FOR_PULL_REQUEST=true
+    fi
+    ;;
   Linux) targets=(--linux AppImage --x64) ;;
   *)
     echo "electron-builder builds no installer on $(uname -s)." >&2
@@ -30,11 +42,12 @@ esac
 npm run --silent build
 rm -rf release
 # Without the secrets of a signature, electron-builder looks for no certificate in the
-# keychain of the system, so a build on a Mac of a developer stays unsigned as well.
+# keychain of the system, so a build on a Mac of a developer is signed ad hoc as well.
 if [[ -z "${CSC_LINK:-}" ]]; then
   export CSC_IDENTITY_AUTO_DISCOVERY=false
 fi
-npx --no -- electron-builder "${targets[@]}" --publish never \
+# ${signed[@]+...}: the Bash 3.2 of macOS takes an empty array under set -u only so.
+npx --no -- electron-builder "${targets[@]}" ${signed[@]+"${signed[@]}"} --publish never \
   --config.extraMetadata.version="$version"
 
 mkdir -p "$out"
