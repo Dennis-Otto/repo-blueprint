@@ -7,6 +7,18 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.27.0](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.26.1...v1.27.0) (2026-11-29)
+
+
+### Features
+
+* **mutation:** every pull request generates the mutants of the Python that it changes ([#1172](https://github.com/Dennis-Otto/repo-blueprint/issues/1172)) ([1b681f9](https://github.com/Dennis-Otto/repo-blueprint/commit/1b681f98b2cdcba0448a86d7d95c3b08e65640a4))
+
+
+### Bug fixes
+
+* the guide says only what is true in every app, with a part of the project in its checks ([#1170](https://github.com/Dennis-Otto/repo-blueprint/issues/1170)) ([79f335e](https://github.com/Dennis-Otto/repo-blueprint/commit/79f335e6766b986cd8d3aed7554393fafb6b0723))
+
 ## [1.26.1](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.26.0...v1.26.1) (2026-11-25)
 
 ### Bug fixes
