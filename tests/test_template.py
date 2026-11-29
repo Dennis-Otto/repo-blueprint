@@ -30498,7 +30498,7 @@ def test_the_downstream_workflow_updates_each_repository_read_only() -> None:
     assert [setup["with"]["enable-cache"] for setup in uv] == [False]
     assert steps_using(checks, "step-security/harden-runner")
     update = script_of(checks, "Update the repository")
-    assert '--only "$NAME" --work "$KEPT"' in update
+    assert '--only "$NAME" --work "$kept"' in update
     assert 'arguments+=(--base "$(git rev-parse HEAD^1)")\n' in update
     # The checks run without the token, which only the download of krankerl takes.
     checked = script_of(checks, "Run the checks of the repository")

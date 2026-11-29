@@ -217,8 +217,6 @@ jobs:
     env:
       NAME: ${{ matrix.name }}
       STACK: ${{ matrix.stack }}
-      # Inside the workspace, where actions such as setup-node look for their files.
-      KEPT: .downstream
     steps:
       - name: Record the network traffic of the job
         uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
@@ -248,15 +246,26 @@ jobs:
       - name: Update the repository
         timeout-minutes: 5
         run: |
-          arguments=(--only "$NAME" --work "$KEPT" --head "$(git rev-parse HEAD)")
+          # Outside the checkout of the blueprint: a tool of the repository that looks
+          # for its configuration in the folders above, as pytest does, would find the
+          # blueprint's.
+          kept="$RUNNER_TEMP/downstream"
+          echo "KEPT=$kept" >> "$GITHUB_ENV"
+          arguments=(--only "$NAME" --work "$kept" --head "$(git rev-parse HEAD)")
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
             arguments+=(--base "$(git rev-parse HEAD^1)")
           fi
           # The Python with Copier, before that of the repository comes first on the PATH.
           echo "BLUEPRINT_PYTHON=$(command -v python3)" >> "$GITHUB_ENV"
-          # The clones are no change of the checkout of the blueprint, which Copier reads.
-          echo "/$KEPT/" >> .git/info/exclude
           python3 downstream.py "${arguments[@]}"
+          # The versions of Python and Node that the update brings, for their setups,
+          # which read a file of the workspace only.
+          version() { [[ ! -f "$kept/$NAME/$1" ]] || tr -d '[:space:]' < "$kept/$NAME/$1"; }
+          echo "PYTHON_OF_REPOSITORY=$(version .python-version)" >> "$GITHUB_ENV"
+          echo "NODE_OF_REPOSITORY=$(version .nvmrc)" >> "$GITHUB_ENV"
+          if [[ -f "$kept/$NAME/package.json" ]]; then
+            echo "FRONTEND=true" >> "$GITHUB_ENV"
+          fi
 
       # The tools of the stack, as the job check (<stack>) of the repository sets them
       # up, on the versions that the update brings.
@@ -264,15 +273,15 @@ jobs:
         if: contains(fromJSON('["python", "home-assistant"]'), matrix.stack)
         timeout-minutes: 5
         with:
-          python-version-file: ${{ env.KEPT }}/${{ matrix.name }}/.python-version
+          python-version: ${{ env.PYTHON_OF_REPOSITORY }}
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         if: matrix.stack == 'node'
         timeout-minutes: 5
         with:
-          node-version-file: ${{ env.KEPT }}/${{ matrix.name }}/.nvmrc
+          node-version: ${{ env.NODE_OF_REPOSITORY }}
       # The frontend of an integration, if it has one.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        if: matrix.stack == 'home-assistant' && hashFiles(format('{0}/{1}/package.json', env.KEPT, matrix.name)) != ''
+        if: matrix.stack == 'home-assistant' && env.FRONTEND == 'true'
         timeout-minutes: 5
         with:
           node-version: 24

@@ -964,8 +964,8 @@ the update, such as its own test or configuration: this check is not required, s
 pull request can merge, and the error names the repository that will need that commit.
 Clone the repository, and run its checks on its update on your machine with its tools:"""
 commands = [
-  "python3 downstream.py --only NAME --work .downstream --base origin/main",
-  "python3 downstream.py --checks NAME --work .downstream",
+  "python3 downstream.py --only NAME --work ../downstream --base origin/main",
+  "python3 downstream.py --checks NAME --work ../downstream",
 ]
 docs = "CONTRIBUTING.md#tests"
 autofix = """The fixes of the fix bot run before a failure counts; what the template or the
