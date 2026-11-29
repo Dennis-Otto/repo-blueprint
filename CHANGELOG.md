@@ -7,6 +7,16 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.27.0](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.26.1...v1.27.0) (2026-11-29)
+
+### Features
+
+- A pull request that changes the Python of a project with mutation tests now shows when mutmut writes invalid Python for it: the new check *mutation mutants* generates the mutants of the files that it changes, of every file after a change of mutmut or its configuration, and names each function whose mutant doesn't parse, with an annotation on its `def` and the generated lines in the summary. Before, such a function stopped the weekly run before any mutant, and only the weekly run or the next update of mutmut found out. A pull request that changes none of it passes in seconds, and the check isn't required yet. The update to this release checks every file once, so a repository whose code mutmut can't mutate gets a red check until the construct is written another way, such as `not (a <= b)` in place of a `not` whose condition a formatter wraps in parentheses of its own.
+
+### Bug fixes
+
+- **`CONTRIBUTING.md` says only what is true in every repository, and has a part of the project in `## Checks`:** the guide of a Nextcloud app no longer says that its `composer.json` requires the PHP extensions of Nextcloud, which held only in a new app, but that `composer install` stops while the PHP lacks an extension that `composer.json` or a package in `composer.lock` requires, and that `composer check-platform-reqs --lock` lists them. The sentences about the oldest PHP, the lock file of an integration, the coverage of every line and branch and the strict mode of mypy name the file of the project that decides them, also in `AGENTS.md`. Two marked lines in `## Checks`, before the paragraph about the dev container, hold the project's own text about its checks, such as how to run its end-to-end tests: every update keeps it, and the check *lint* takes no notice of a change between them, as with the part in `## Releases`. An existing repository has nothing to do; once the update has brought the marked lines, it can move its own paragraphs about its checks between them, in a pull request of its own.
+
 ## [1.26.1](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.26.0...v1.26.1) (2026-11-25)
 
 ### Bug fixes
