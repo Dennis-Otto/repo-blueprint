@@ -5,6 +5,7 @@ release and Copier as the blueprint bot runs it, all offline."""
 from __future__ import annotations
 
 import io
+import json
 import subprocess
 import sys
 import urllib.error
@@ -1254,8 +1255,12 @@ def test_an_update_that_the_checks_take_passes(
     assert git(kept, "rev-parse", "HEAD^") == git(project, "rev-parse", "HEAD")
     assert git(kept, "log", "-1", "--format=%s") == "chore: update the blueprint"
     answers = (kept / ".copier-answers.yml").read_text(encoding="utf-8")
+    theirs = (project / ".copier-answers.yml").read_text(encoding="utf-8")
+    [source] = [line for line in theirs.splitlines() if line.startswith("_src_path:")]
     assert answers.count("_src_path: ") == 1
-    assert blueprint.as_posix() not in answers
+    assert f"\n{source}\n" in answers
+    # Downstream points the clone at the checkout of the blueprint, by JSON.
+    assert json.dumps(blueprint.as_posix()) not in answers
     assert "_commit: " in answers
 
 
