@@ -17563,7 +17563,8 @@ def test_the_bots_after_the_checks_watch_the_checks_of_the_project(
     for path in workflows.glob("*.yml"):
         name = re.search(r"^name: (.+)$", path.read_text(encoding="utf-8"), re.M)
         assert name, path
-        if path.name in ("ci.yml", "action-test.yml"):
+        # The checks of the project, and the installers of an Electron app.
+        if path.name in ("ci.yml", "action-test.yml", "installers.yml"):
             names.add(name[1])
     # The Renovate workflow of the blueprint checks the rules of these projects, which
     # have no Renovate workflow of their own.
@@ -19611,6 +19612,14 @@ def test_only_an_electron_app_builds_its_installers(
     assert package["dependencies"] == stack["dependencies"]
     assert list(stack["dependencies"]) == ["electron-updater"]
     assert package["devDependencies"] == stack["devDependencies"]
+    # The override of the stack raises only the versions of minimatch that an advisory
+    # names under the tools of electron-builder, which ask for none above it yet; the
+    # minimatch 3 of asar stays, as the advisory starts at 7.0.0.
+    assert (
+        package["overrides"]
+        == stack["overrides"]
+        == {"minimatch@>=9.0.0 <11.0.1": "^11.0.1"}
+    )
     assert {
         name: version
         for name, version in stack["devDependencies"].items()

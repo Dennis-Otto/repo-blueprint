@@ -1,6 +1,8 @@
 [#- The tools of the stack: those of a Worker, those of an extension, with the types of
     Chrome, those of an Electron app, with Electron and its builder, or those of every
-    other package of Node. -#]
+    other package of Node, with the overrides of the stack: the versions that raise a
+    package of a tool above an advisory whose fix the tool doesn't ask for yet, which
+    Renovate removes once they are needless. -#]
 [%- set registry -%][% if project_type == 'cloudflare-worker' %][% include "stacks/worker/package.json" %][% elif project_type == 'chrome-extension' %][% include "stacks/extension/package.json" %][% elif project_type == 'electron-app' %][% include "stacks/electron/package.json" %][% else %][% include "stacks/node/package.json" %][% endif %][%- endset -%]
 [%- set stack_manifest = registry | from_json -%]
 {
@@ -73,5 +75,10 @@
 [%- for name, version in stack_manifest.devDependencies.items() %]
     {= name | to_json(ensure_ascii=False) =}: {= version | to_json(ensure_ascii=False) =}[% if not loop.last %],[% endif %]
 [%- endfor %]
-  }
+  }[% if stack_manifest.overrides %],
+  "overrides": {
+[%- for name, version in stack_manifest.overrides.items() %]
+    {= name | to_json(ensure_ascii=False) =}: {= version | to_json(ensure_ascii=False) =}[% if not loop.last %],[% endif %]
+[%- endfor %]
+  }[% endif %]
 }
