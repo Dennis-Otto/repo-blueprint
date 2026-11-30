@@ -74,6 +74,10 @@ __pycache__/
 # The extension that the build compiles from src/, which the store package zips.
 /extension/lib/
 [%- endif %]
+[%- if project_type == 'electron-app' %]
+# The installers that electron-builder writes, and what it unpacks on the way.
+/release/
+[%- endif %]
 [%- if project_type == 'cloudflare-worker' %]
 # What Wrangler writes: the state of `wrangler dev`, and the types of the runtime and
 # of the bindings, which `npm run typecheck` writes anew from wrangler.jsonc. The

@@ -122,7 +122,9 @@ required_checks = [
   # changes nothing that the targets read.
   "fuzz",[% endif %][% if stack == 'home-assistant' %]
   # HACS and hassfest.
-  "home-assistant",[% endif %]
+  "home-assistant",[% endif %][% if project_type == 'electron-app' %]
+  # The installers, built on each system and started there as a user installs them.
+  "installers",[% endif %]
   # Every linter, the workflows, the licenses, the Markdown, the issue assistant
   # and the sign-off of every commit, in one job.
   "lint",

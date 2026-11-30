@@ -1,0 +1,35 @@
+# How electron-builder packages the app into its installers, which
+# scripts/build-installers.sh builds on each system: the release attests them and
+# attaches them, with the latest*.yml from which an installed app learns of an update.
+# https://www.electron.build/configuration
+appId: io.github.{= owner | lower =}.{= project_slug | replace('.', '-') =}
+productName: {= project_name | to_json(ensure_ascii=False) =}
+# A name that GitHub keeps as it is: no spaces, one per system and architecture.
+artifactName: ${name}-${version}-${os}-${arch}.${ext}
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist/**
+  - package.json
+win:
+  target: nsis
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+mac:
+  # The dmg that a user installs from, and the zip from which an update installs.
+  target:
+    - dmg
+    - zip
+  category: public.app-category.productivity
+linux:
+  target: AppImage
+  category: Utility
+# Where an installed app looks for its updates; the release workflow uploads the
+# installers, so electron-builder itself publishes nothing.
+publish:
+  provider: github
+  owner: {= owner =}
+  repo: {= project_slug =}

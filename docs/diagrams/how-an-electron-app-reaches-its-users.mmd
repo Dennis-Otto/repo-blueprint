@@ -1,0 +1,24 @@
+---
+config:
+  flowchart:
+    wrappingWidth: 400
+---
+flowchart TB
+    accTitle: How an Electron app reaches its users
+    accDescr: Every pull request builds the installers on Windows, macOS and Linux and starts the installed app on each. Merging the release pull request publishes the release, whose isolated build builds the installers from the signed tag on each system; the job that attests the release attests and attaches them with the files of the updates. Verify the release checks them, and the installed app updates itself from the latest release.
+
+    pr["`*installers* of every pull request: built on Windows, macOS and Linux, the installed app started on each`"]
+    merge["You merge the release pull request"]
+    build["`The isolated build builds the installers from the signed tag on each system, with a token that may only read`"]
+    attest["`*release assets*: attests the installers and **latest*.yml** and attaches them to the draft`"]
+    verify["Verify the release: an installer of each system, and the files of the updates name them"]
+    users["Users install the release; an installed app updates itself from it"]
+
+    pr --> merge --> build --> attest --> verify --> users
+
+    classDef you fill:#f59e0b2e,stroke:#f59e0b,stroke-width:2px
+    classDef bot fill:#526cfe2e,stroke:#526cfe,stroke-width:2px
+    classDef done fill:#16a34a2e,stroke:#16a34a,stroke-width:2px
+    class merge you
+    class pr,build,attest,verify bot
+    class users done

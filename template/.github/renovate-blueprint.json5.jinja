@@ -502,6 +502,16 @@
       matchUpdateTypes: ["major"],
       enabled: false,
     },
+[%- if project_type == 'electron-app' %]
+    {
+      // Electron and its Chromium ship in every installer, though the package lists
+      // it among the tools: a new version is one that the users run, and leads to a
+      // patch release, as a dependency does.
+      matchManagers: ["npm"],
+      matchPackageNames: ["electron"],
+      semanticCommitType: "fix",
+    },
+[%- endif %]
 [%- if project_type == 'cloudflare-worker' %]
     {
       // Vitest takes only a coverage provider of its own version, so a new major

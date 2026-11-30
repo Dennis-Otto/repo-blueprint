@@ -5,6 +5,8 @@
     "rootDir": "src",
 [%- if project_type == 'chrome-extension' %]
     "outDir": "extension/lib"
+[%- elif project_type == 'electron-app' %]
+    "outDir": "dist"
 [%- else %]
     "outDir": "dist",
     "declaration": true

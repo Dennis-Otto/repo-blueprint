@@ -15,7 +15,7 @@
 
 **GitHub repositories that test, release, secure and update themselves — from one `copier copy`.**
 
-Repo Blueprint is a [Copier](https://copier.readthedocs.io/) template for nine kinds of projects: Home Assistant integrations, Nextcloud apps, GitHub Actions, Python and Node packages, Chrome extensions, Cloudflare Workers, container images and repositories without a build. A new repository starts with more than 30 workflows, and a bot brings it up to every new release of the blueprint.
+Repo Blueprint is a [Copier](https://copier.readthedocs.io/) template for ten kinds of projects: Home Assistant integrations, Nextcloud apps, GitHub Actions, Python and Node packages, Chrome extensions, Electron apps, Cloudflare Workers, container images and repositories without a build. A new repository starts with more than 30 workflows, and a bot brings it up to every new release of the blueprint.
 
 - **Tested on every change.** `scripts/check.sh` runs the same checks on your machine and in the CI, with full coverage of the code. The PR coach explains every check that fails, and the fix bot commits what a command can fix.
 - **Released and signed by a bot.** Merging the release pull request publishes the release with SBOM and signed provenance of SLSA Build Level 3, container images too, then verifies it as users can.
@@ -44,7 +44,7 @@ python3 .github/blueprint.py create
 
 With pipx in place of uv, the first line is `pipx run --spec copier==9.19.1 copier copy gh:Dennis-Otto/repo-blueprint my-project`, and a Copier of your own, Copier 9.8 or later, runs `copier copy gh:Dennis-Otto/repo-blueprint my-project`; on Windows, `py -3` runs Python in place of `python3`. Copying runs no code of the blueprint: the template has no tasks, migrations or Jinja extensions, so Copier needs no `--trust`.
 
-Copier asks for the name, a one-sentence description, the kind of project, the GitHub account or organization that owns it, the license (MIT, MIT-0, BSD-3-Clause, Apache-2.0, GPL-3.0-or-later or AGPL-3.0-or-later), a few details of the kind and the release app of the owner, which may stay empty until `app register` has registered it. The homepage is the website that the Docs workflow publishes on GitHub Pages, unless you name another or none, and the README, the About box, the issue forms, the manifest of an integration and `appinfo/info.xml` of an app link it; each kind starts with topics of its own, such as `home-assistant, hacs` for an integration, which HACS needs to list it. Copier refuses an answer that would break a file, such as a name with `"""`, `*/`, `]]>` or a backslash, a Nextcloud app id that the App Store doesn't take, and topics that GitHub doesn't.
+Copier asks for the name, a one-sentence description, the kind of project, the GitHub account or organization that owns it, the license (MIT, MIT-0, BSD-3-Clause, Apache-2.0, GPL-3.0-or-later or AGPL-3.0-or-later), a few details of the kind and the release app of the owner, which may stay empty until `app register` registers it. The homepage is the website that the Docs workflow publishes on GitHub Pages, unless you name another or none, and the README, the About box, the issue forms and the manifests link it; each kind starts with topics of its own, such as `home-assistant, hacs`, which HACS needs. Copier refuses an answer that would break a file, such as a name with `"""` or a backslash, or that GitHub or the App Store wouldn't take.
 
 `create` makes the repository of the copy, with no checkout of the blueprint: every copy brings `blueprint.py` in `.github/`. It takes the owner and the name from the answers of Copier, and its preflight first checks Python, Git and its signing, GitHub CLI and its sign-in, owner and name; a finding marked with ✘ stops it before anything is made, with the command that fixes it. Then `create` runs `git init --initial-branch=main`, commits the files with a sign-off, the scripts and the hook as executable on Windows too, creates the repository with `gh repo create` and pushes to it, public unless you add `--private` ([green on GitHub Free too](https://dennis-otto.github.io/repo-blueprint/faq.html#can-a-repository-be-private-and-what-does-it-cost)), has GitHub register every workflow ([why](https://dennis-otto.github.io/repo-blueprint/guide.html#what-create-checks-after-its-push)), then applies the settings as code and prints the checklist: what is left for a person, such as the release app and the secrets, and which steps are done.
 
@@ -98,6 +98,7 @@ Seven public repositories follow the blueprint, each with code of its own and th
 | [Python package](https://dennis-otto.github.io/repo-blueprint/kinds/python-package.html) | Python 3.12, Hatchling | Ruff, mypy, tests, build | PyPI, trusted publishing |
 | [Node package](https://dennis-otto.github.io/repo-blueprint/kinds/node-package.html) | Node 24, TypeScript | Biome, tsc, node:test with full coverage, pack; npm without install scripts | npm with provenance |
 | [Chrome extension](https://dennis-otto.github.io/repo-blueprint/kinds/chrome-extension.html) | Manifest V3, TypeScript | Node's, the manifest, Chrome for Testing | Chrome Web Store, without a stored secret |
+| [Electron app](https://dennis-otto.github.io/repo-blueprint/kinds/electron-app.html) | Electron, TypeScript | Node's, the app in Electron, installers on each system | attested, self-updating installers |
 | [Cloudflare Worker](https://dennis-otto.github.io/repo-blueprint/kinds/cloudflare-worker.html) | TypeScript, Wrangler | Biome, tsc, Vitest in workerd | Cloudflare, without a key in GitHub |
 | [Container image](https://dennis-otto.github.io/repo-blueprint/kinds/container.html) | Alpine by digest | Hadolint, build, self-test | GHCR, multi-arch, with SBOM and provenance |
 | [Repository without a build](https://dennis-otto.github.io/repo-blueprint/kinds/generic.html) | | text files, shell scripts | releases only |
@@ -106,7 +107,7 @@ Every kind starts with a working example and its tests, and has a page of its ow
 
 <!-- --8<-- [end:kinds] -->
 
-![Repo Blueprint for GitHub repositories: nine kinds of projects with one standard, and a terminal in which copier copy asks for the kind of project, the checks and bots arrive, blueprint.py settings apply sets the rulesets, environments and labels, and copier update follows every new release](docs/images/social-preview.webp)
+![Repo Blueprint for GitHub repositories: ten kinds of projects with one standard, and a terminal in which copier copy asks for the kind of project, the checks and bots arrive, blueprint.py settings apply sets the rulesets, environments and labels, and copier update follows every new release](docs/images/social-preview.webp)
 
 ## How a repository looks after itself
 

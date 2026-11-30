@@ -62,3 +62,7 @@ allow-dependencies-licenses:
   # regex, which the voice parts of Home Assistant's test base bring in, declares
   # Apache-2.0 AND CNRI-Python.
   - pkg:pypi/regex
+  # The tools of electron-builder, which builds the installers of an Electron app and
+  # ships none of its own code in them: truncate-utf8-bytes (WTFPL), below
+  # sanitize-filename, which names the files that it writes.
+  - pkg:npm/truncate-utf8-bytes

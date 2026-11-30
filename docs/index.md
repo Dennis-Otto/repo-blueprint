@@ -12,7 +12,7 @@ hide:
 [Compare](compare.md){ .md-button }
 [Read the guide](guide.md){ .md-button }
 
-![The social preview of the blueprint: nine kinds of projects with one standard, and a terminal in which copier copy asks for the kind of project, the checks and bots arrive, blueprint.py settings apply sets the rulesets, environments and labels, and copier update follows every new release](images/social-preview.webp)
+![The social preview of the blueprint: ten kinds of projects with one standard, and a terminal in which copier copy asks for the kind of project, the checks and bots arrive, blueprint.py settings apply sets the rulesets, environments and labels, and copier update follows every new release](images/social-preview.webp)
 
 ## How a repository looks after itself
 
@@ -155,6 +155,14 @@ The [guide](guide.md#what-a-new-repository-gets) lists every area, with the PR c
     Manifest V3 in TypeScript, the manifest checked against the store and loaded in Chrome for Testing; every release to the Chrome Web Store, without a stored secret.
 
     [:octicons-arrow-right-24: Chrome extension](kinds/chrome-extension.md)
+
+- :material-application-outline:{ .lg .middle } **Electron app**
+
+    ---
+
+    A desktop app in TypeScript, started in Electron in every check; its installers for Windows, macOS and Linux built in every pull request and attested in every release, from which the installed app updates.
+
+    [:octicons-arrow-right-24: Electron app](kinds/electron-app.md)
 
 - :material-cloud-outline:{ .lg .middle } **Cloudflare Worker**
 

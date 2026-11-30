@@ -12,7 +12,7 @@ hide:
 [Vergleichen](compare.md){ .md-button }
 [Zur Anleitung](guide.md){ .md-button }
 
-![Die Social Preview des Blueprints: neun Arten von Projekten mit einem Standard und ein Terminal, in dem copier copy nach der Art des Projekts fragt, die Prüfungen und Bots ankommen, blueprint.py settings apply die Rulesets, Environments und Labels setzt und copier update jeder neuen Version folgt](images/social-preview.webp)
+![Die Social Preview des Blueprints: zehn Arten von Projekten mit einem Standard und ein Terminal, in dem copier copy nach der Art des Projekts fragt, die Prüfungen und Bots ankommen, blueprint.py settings apply die Rulesets, Environments und Labels setzt und copier update jeder neuen Version folgt](images/social-preview.webp)
 
 ## Wie sich ein Repository selbst pflegt
 
@@ -155,6 +155,14 @@ Die [Anleitung](guide.md#was-ein-neues-repository-bekommt) nennt jeden Bereich, 
     Manifest V3 in TypeScript, das Manifest gegen den Store geprüft und in Chrome for Testing gestartet; jedes Release in den Chrome Web Store, ohne gespeichertes Geheimnis.
 
     [:octicons-arrow-right-24: Chrome-Erweiterung](kinds/chrome-extension.md)
+
+- :material-application-outline:{ .lg .middle } **Electron-App**
+
+    ---
+
+    Eine Desktop-App in TypeScript, in jeder Prüfung in Electron gestartet; ihre Installer für Windows, macOS und Linux in jedem Pull Request gebaut und in jedem Release attestiert, aus dem sich die installierte App aktualisiert.
+
+    [:octicons-arrow-right-24: Electron-App](kinds/electron-app.md)
 
 - :material-cloud-outline:{ .lg .middle } **Cloudflare Worker**
 

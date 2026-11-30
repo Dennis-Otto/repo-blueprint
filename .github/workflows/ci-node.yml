@@ -56,6 +56,15 @@ jobs:
         with:
           # renovate: datasource=pypi depName=uv
           version: "0.13.8"
+      # An Electron app: the step App of the checks starts it in Electron, which needs
+      # a screen, the virtual one of xvfb, and its sandbox, which the AppArmor of Ubuntu
+      # 24.04 keeps from the namespaces of an unprivileged user unless it lets them.
+      - name: Give Electron a screen and its sandbox
+        if: hashFiles('scripts/e2e-app.mjs') != ''
+        timeout-minutes: 5
+        run: |
+          sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
+          command -v xvfb-run >/dev/null || sudo apt-get install --yes --no-install-recommends xvfb
       - name: Run the checks
         run: bash scripts/check.sh
       # A Chrome extension: Chrome for Testing loads extension/ as the checks built it,

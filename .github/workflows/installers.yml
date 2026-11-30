@@ -1,0 +1,148 @@
+name: Installers
+
+# The installers of an Electron app, built in every pull request on each system as
+# the release builds them, with scripts/build-installers.sh, and the installed app
+# started there and greeted through its window: a change that breaks an installer
+# fails here, not in the build of the next release, which would stay a draft. What it
+# builds stays in the run as an artifact for a week, to try by hand; the installers
+# that users get come only from the release, which attests them.
+# https://github.com/Dennis-Otto/repo-blueprint
+
+on:
+  # Only by hand in the blueprint itself, where none of its jobs runs; the template
+  # gives every repository its real triggers (decision 0179).
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer run for the same pull request, or for a newer push to main, cancels the run
+# still going; a run by hand is in a group of its own.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || (github.event_name == 'push' && github.ref) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
+
+# The GitHub CLI of the jobs sends no telemetry to GitHub.
+env:
+  GH_TELEMETRY: "false"
+
+jobs:
+  build:
+    name: installers (${{ matrix.system }})
+    # Not in the blueprint itself; generated repositories don't have this line.
+    if: github.repository != 'Dennis-Otto/repo-blueprint'
+    strategy:
+      # Each system on its own, so that one failure doesn't hide the others.
+      fail-fast: false
+      matrix:
+        include:
+          - system: windows
+            runner: windows-2025
+          - system: macos
+            runner: macos-15
+          - system: linux
+            runner: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Record the network traffic of the job
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        timeout-minutes: 5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Install the locked packages
+        timeout-minutes: 10
+        run: npm ci --ignore-scripts
+      - name: Build the installers
+        id: build-installers
+        timeout-minutes: 20
+        env:
+          # electron-builder fetches its tools from GitHub, and no token of its job.
+          GH_TOKEN: ""
+        run: bash scripts/build-installers.sh "$RUNNER_TEMP/installers"
+      # The installed app, as a user starts it, greets through its window; Linux gives
+      # it the virtual screen of xvfb and the sandbox that AppArmor otherwise keeps.
+      - name: Start the installed app
+        id: start-installed
+        timeout-minutes: 5
+        run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
+            command -v xvfb-run >/dev/null || sudo apt-get install --yes --no-install-recommends xvfb
+            xvfb-run --auto-servernum node scripts/e2e-app.mjs --installed
+          else
+            node scripts/e2e-app.mjs --installed
+          fi
+      - name: Keep the installers to try by hand
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        timeout-minutes: 10
+        with:
+          name: installers-${{ matrix.system }}
+          path: ${{ runner.temp }}/installers
+          if-no-files-found: error
+          retention-days: 7
+      # The PR coach: what failed, why it matters and how to fix it, in the summary
+      # of the check and as its annotation, from .github/checks.toml.
+      - name: Explain a failure
+        if: failure() && (steps.build-installers.outcome == 'failure' || steps.start-installed.outcome == 'failure')
+        env:
+          CHECK: installers (${{ matrix.system }})
+        run: |
+          script=.github/blueprint.py
+          [[ -f "$script" ]] || script=blueprint.py
+          [[ -f "$script" ]] || { echo "No blueprint.py: the checkout failed, so the PR coach has nothing to explain."; exit 0; }
+          python3 "$script" coach explain "$CHECK"
+
+  # The one required check, so that a pull request waits for the installers of every
+  # system; a leg that fails fails it.
+  installers:
+    name: installers
+    if: always()
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Record the network traffic of the job
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: audit
+      # Its error says that the job only sums up the others, so that the flaky-test
+      # bot counts the job that failed, not this one as well.
+      - name: Require the installers of every system
+        env:
+          RESULT: ${{ needs.build.result }}
+        run: |
+          echo "The installers of every system: $RESULT"
+          if [[ "$RESULT" != success ]]; then
+            echo "::error title=Installers::The installers of a system ended with $RESULT; this job only sums up the jobs that it needs, and the errors of the job that failed say why."
+            exit 1
+          fi
+      # The PR coach needs blueprint.py and .github/checks.toml, nothing else.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: failure()
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github
+            blueprint
+      # The PR coach: what failed, why it matters and how to fix it, in the summary
+      # of the check and as its annotation, from .github/checks.toml.
+      - name: Explain the failure
+        if: failure()
+        env:
+          CHECK: installers
+        run: |
+          script=.github/blueprint.py
+          [[ -f "$script" ]] || script=blueprint.py
+          [[ -f "$script" ]] || { echo "No blueprint.py: the checkout failed, so the PR coach has nothing to explain."; exit 0; }
+          python3 "$script" coach explain "$CHECK"

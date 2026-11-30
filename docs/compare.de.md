@@ -14,7 +14,7 @@ Die Werkzeuge: [Template-Repositorys](https://docs.github.com/de/repositories/cr
 - **Beim Kopieren läuft kein Code der Vorlage.** Die Vorlage hat keine Tasks, Migrationen oder Jinja-Erweiterungen, also braucht Copier kein `--trust`, weder beim Kopieren noch bei einem Update.
 - **Einstellungen als Code, mit einem Bot gegen Abweichungen.** Die Rulesets, die Sicherheit, Actions, die Environments, die Variablen, die Labels und GitHub Pages stehen in `.github/repository.toml`, und der Einstellungs-Bot wendet sie nach jeder Änderung und jede Woche an.
 - **Releases nach SLSA Build Level 3, mit SBOMs und VEX.** Ein Release hat signierte Tags, die Provenance eines isolierten Builds, eines eigenen für ein Container-Image, SBOMs als SPDX und CycloneDX, ein OpenVEX-Dokument und ein unveränderliches Release, und sein Workflow prüft es so, wie seine Nutzer es können, auch jede Woche.
-- **Home Assistant, Nextcloud und GitHub Actions in einem Standard,** neben Python- und Node-Paketen, Chrome-Erweiterungen, Cloudflare Workern, Containern und Repositorys ohne Build: dieselben Prüfungen, Bots und Einstellungen für jede Art, mit den Werkzeugen jeder Art.
+- **Home Assistant, Nextcloud und GitHub Actions in einem Standard,** neben Python- und Node-Paketen, Chrome-Erweiterungen, Electron-Apps, Cloudflare Workern, Containern und Repositorys ohne Build: dieselben Prüfungen, Bots und Einstellungen für jede Art, mit den Werkzeugen jeder Art.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/diagrams/how-a-change-of-the-template-meets-the-repositories.de.dark.svg">
@@ -35,7 +35,7 @@ Ein Strich heißt, dass das Werkzeug es nicht tut; *die Vorlage* heißt, dass es
 | Releases | release-please, signierte Tags, SLSA Build Level 3, auch Container-Images, SBOM, VEX, geprüft | die Vorlage | die Vorlage | die Vorlage | nach npm, und mit jsii nach PyPI, Maven, NuGet und Go |
 | Sicherheitsprüfungen | CodeQL, Scorecard, zizmor, OSV-Scanner, Harden-Runner, ein Secret-Scan, Actions auf Commits festgelegt | die Vorlage | die Vorlage | die Vorlage | die Vorlage |
 | Updates der Abhängigkeiten | Renovate, mit Regeln für den Merge und einem Dashboard | die Vorlage | die Vorlage | die Vorlage | ein Workflow, der sie aktualisiert |
-| Arten von Projekten | neun, von Home Assistant bis zu Chrome-Erweiterungen, Cloudflare Workern und Containern | eine je Vorlage | Tausende Vorlagen, je ein Stack | copier-uv: Python; cookie: Python mit vielen Build-Backends | TypeScript, AWS CDK, jsii, Python, Java und mehr |
+| Arten von Projekten | zehn, von Home Assistant bis zu Chrome-Erweiterungen, Electron-Apps, Cloudflare Workern und Containern | eine je Vorlage | Tausende Vorlagen, je ein Stack | copier-uv: Python; cookie: Python mit vielen Build-Backends | TypeScript, AWS CDK, jsii, Python, Java und mehr |
 | Systeme in der CI | Linux, auf jedem Kern | die Vorlage | die Vorlage | copier-uv und cookie: Linux, macOS und Windows | die Vorlage |
 | Prüfung beliebiger Repositorys | — | — | — | cookie: sp-repo-review | — |
 | Sichtung von Issues | der Issue-Assistent | — | — | — | — |
