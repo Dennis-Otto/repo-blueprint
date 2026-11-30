@@ -544,7 +544,8 @@ log of the step names the error."""
 why = """GitHub gives an action no license, so the review takes the license of the default
 branch of its repository, whatever commit the pin names. Without this list, a new license
 of the issue assistant stops every update of the blueprint wherever the project doesn't
-allow it; the review then runs with the project's own entries alone (decision 1201)."""
+allow it; the review waits for this list and runs again with the next push (decision
+1201)."""
 fix = """Make `.github/dependency-review.yml` a file of UTF-8 that `python3
 .github/blueprint.py dependency-review` reads, which prints the packages, and push."""
 docs = "https://github.com/Dennis-Otto/repo-blueprint/blob/main/docs/decisions/1201-the-blueprints-own-action-passes-the-license-check-by-its-name.md"

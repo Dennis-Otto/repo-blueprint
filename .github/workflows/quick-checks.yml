@@ -117,23 +117,26 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
+        # Below its lines, which an update then leaves as they are.
+        id: checkout
       # The blueprint's own action and reusable workflows pass the license check by
       # their names, beside the entries of the project under allow-dependencies-licenses:
       # GitHub gives an action no license, so the review takes the license of the
       # default branch of its repository, whatever commit the pin names (decision
       # 1201). The list comes from blueprint.py, which every update brings.
       - name: Allow the blueprint's own action and reusable workflows
+        # Its failure fails the check, and the review then waits for the next push. The
+        # line of the review below stays as it is, so that an update merges without a
+        # conflict where a repository moved the pin of the review itself.
         id: exceptions
-        if: vars.DEPENDENCY_REVIEW != 'off'
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && vars.DEPENDENCY_REVIEW != 'off' }}
         run: |
           script=.github/blueprint.py
           [[ -f "$script" ]] || script=blueprint.py
           python3 "$script" dependency-review --output "$GITHUB_OUTPUT"
       - name: Check dependency changes for known vulnerabilities
         id: review
-        # After a failure of the step above too, with the file's own entries, so that
-        # it reports both; never after a failure before it, such as of the checkout.
-        if: ${{ !cancelled() && steps.exceptions.outcome != 'skipped' && vars.DEPENDENCY_REVIEW != 'off' }}
+        if: vars.DEPENDENCY_REVIEW != 'off'
         uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
           base-ref: ${{ inputs.base_ref || github.event.pull_request.base.sha }}
@@ -141,7 +144,6 @@ jobs:
           # The rules and the accepted advisories of this repository.
           config-file: ./.github/dependency-review.yml
           # In place of that key of the file: its entries and those of the blueprint.
-          # Without them, after a failure of the step before, the file's own apply.
           allow-dependencies-licenses: ${{ steps.exceptions.outputs.allow-dependencies-licenses }}
       # The check osv-scanner (pull request) compares the lock files that a pull
       # request changes with those of its base, against the advisories of OSV, which
@@ -179,8 +181,8 @@ jobs:
         env:
           CHECK: dependency-review
           FAILED: |
-            ${{ steps.exceptions.outcome == 'failure' && 'exceptions of the review' || '' }}
             ${{ steps.review.outcome == 'failure' && 'dependency-review' || '' }}
+            ${{ steps.exceptions.outcome == 'failure' && 'exceptions of the review' || '' }}
             ${{ steps.age.outcome == 'failure' && 'age of the refresh' || '' }}
         run: |
           script=.github/blueprint.py

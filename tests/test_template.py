@@ -10789,12 +10789,14 @@ def test_the_dependency_review_lets_the_blueprints_own_actions_pass_by_name(
     review = step_in(job, "Check dependency changes for known vulnerabilities")
     assert names.index(exceptions["name"]) + 1 == names.index(review["name"])
     assert exceptions["id"] == "exceptions"
-    # Only where the review runs; without the list, it runs with the file's own.
-    assert condition_of(exceptions) == "vars.DEPENDENCY_REVIEW != 'off'"
-    assert condition_of(review) == (
-        "${{ !cancelled() && steps.exceptions.outcome != 'skipped'"
+    # Only where the review runs, after the checkout. The review's own condition
+    # stays as before, so that its line merges beside a pin that a repository moved.
+    assert condition_of(exceptions) == (
+        "${{ !cancelled() && steps.checkout.outcome == 'success'"
         " && vars.DEPENDENCY_REVIEW != 'off' }}"
     )
+    assert steps_using(job, "actions/checkout")[0]["id"] == "checkout"
+    assert condition_of(review) == "vars.DEPENDENCY_REVIEW != 'off'"
     assert exceptions["run"].endswith(
         'python3 "$script" dependency-review --output "$GITHUB_OUTPUT"\n'
     )
@@ -17931,8 +17933,8 @@ PARTS = {
     "conventional title": ["conventional title", "changelog"],
     "home-assistant": ["hacs", "hassfest", "oldest-home-assistant"],
     "dependency-review": [
-        "exceptions of the review",
         "dependency-review",
+        "exceptions of the review",
         "age of the refresh",
     ],
 }
@@ -26941,10 +26943,7 @@ def test_without_code_scanning_no_workflow_sends_its_findings_there(
                     }
                     gated.add(f"{path.name} {step['name']}")
                 if action.startswith("actions/dependency-review-action@"):
-                    assert condition_of(step) == (
-                        "${{ !cancelled() && steps.exceptions.outcome != 'skipped'"
-                        " && vars.DEPENDENCY_REVIEW != 'off' }}"
-                    )
+                    assert condition_of(step) == "vars.DEPENDENCY_REVIEW != 'off'"
                     gated.add(f"{path.name} {step['name']}")
     expected = {
         "codeql.yml Upload the results",
