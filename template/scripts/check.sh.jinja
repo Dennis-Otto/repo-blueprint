@@ -768,8 +768,8 @@ bash scripts/package-extension.sh
 
 step "App"
 # The build in dist/, then the app itself in Electron: scripts/e2e-app.mjs downloads
-# the Electron of the lock by its checksum, starts the app and greets through its
-# window, and fails when its page reaches anything of Node. Linux without a screen,
+# the Electron of the lock by its checksum, starts the app, fails when its page reaches
+# anything of Node, and runs the end-to-end test of the project, test/e2e.mjs. Linux without a screen,
 # such as the CI, gives it the virtual one of xvfb-run.
 npm run --silent build
 if [[ "$(uname -s)" == Linux && -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]]; then
