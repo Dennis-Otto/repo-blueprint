@@ -13316,6 +13316,39 @@ def test_renovate_keeps_no_dependency_dashboard_and_the_whole_monday(
     assert "schedule" not in own
 
 
+@pytest.mark.parametrize("kind", [*KINDS, "blueprint"])
+def test_renovate_raises_no_constraint_of_its_configuration(
+    projects: dict[str, Path], kind: str
+) -> None:
+    root = ROOT if kind == "blueprint" else projects[kind]
+    shared = renovate_rules(
+        (root / ".github/renovate-blueprint.json5").read_text(encoding="utf-8")
+    )
+    own = renovate_rules((root / ".github/renovate.json5").read_text(encoding="utf-8"))
+    # Renovate's manager renovate-config makes each constraint of a tool in
+    # .github/renovate.json5 a dependency of the type tool-constraint and raises it,
+    # as it raised the PHP of stacks/php/ to 8.5.* (#329) and 8.6.* (#1188). The
+    # constraint names the PHP, Python or Node that the tools run on and that
+    # Renovate filters the updates by, so it moves by hand only (#1202).
+    off = {
+        "matchManagers": ["renovate-config"],
+        "matchDepTypes": ["tool-constraint"],
+        "enabled": False,
+    }
+    rules = shared["packageRules"]
+    assert rules.count(off) == 1
+    # No later rule, and none of the project's own, switches the updates on again: a
+    # rule that may match the manager, the type and a file of Renovate's
+    # configuration.
+    for rule in [*rules[rules.index(off) + 1 :], *own.get("packageRules", [])]:
+        if (
+            "renovate-config" in rule.get("matchManagers", ["renovate-config"])
+            and "tool-constraint" in rule.get("matchDepTypes", ["tool-constraint"])
+            and "renovate" in " ".join(rule.get("matchFileNames", ["renovate"]))
+        ):
+            assert rule.get("enabled") is not True, rule
+
+
 # The rules of config:recommended that decide the type of Renovate's commits, from
 # :semanticPrefixFixDepsChoreOthers of Renovate 44: fix(deps) for the dependencies of
 # npm and the require of Composer only, chore(deps) for everything else.
