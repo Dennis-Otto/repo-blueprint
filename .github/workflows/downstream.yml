@@ -115,7 +115,7 @@ jobs:
         timeout-minutes: 5
         with:
           # renovate: datasource=pypi depName=uv
-          version: "0.13.8"
+          version: "0.13.9"
           enable-cache: true
           prune-cache: true
           cache-dependency-glob: stacks/copier/requirements.txt
@@ -238,7 +238,7 @@ jobs:
         timeout-minutes: 5
         with:
           # renovate: datasource=pypi depName=uv
-          version: "0.13.8"
+          version: "0.13.9"
           enable-cache: false
       - name: Install the hash-pinned Copier
         timeout-minutes: 5
