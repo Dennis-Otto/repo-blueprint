@@ -9,10 +9,9 @@ requests when there is none.
 
 ## [1.28.0](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.27.1...v1.28.0) (2026-11-30)
 
-
 ### Features
 
-* a project kind for an Electron app ([#1180](https://github.com/Dennis-Otto/repo-blueprint/issues/1180)) ([b214078](https://github.com/Dennis-Otto/repo-blueprint/commit/b214078acdd220123f673f02798b971d80ef8da8))
+- A tenth kind of project, **Electron app** (`electron-app`): a desktop app in TypeScript with the defaults of Electron's security checklist, a sandboxed page without Node that reaches the app only through `window.app`, its pages from `app://bundle/`, and no navigation away, no new window and no permission. The step *App* of `scripts/check.sh` starts it in Electron and fails when its page reaches anything of Node. The new required check *installers* builds its installers in every pull request on Windows, macOS and Linux with electron-builder and starts the installed app on each, and every release builds them from the signed tag, attests them with the SBOMs and the provenance of SLSA Build Level 3 and attaches them with the `latest*.yml` from which the installed app updates itself. The installers are unsigned at first; `docs/releases.md` of a new app says how to open them and what a signature needs.
 
 ## [1.27.1](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.27.0...v1.27.1) (2026-11-29)
 
