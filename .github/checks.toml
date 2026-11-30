@@ -535,6 +535,22 @@ docs = "https://docs.github.com/en/code-security/supply-chain-security/understan
 autofix = """Which version or which other dependency fits the project is the decision
 of a person."""
 
+[check."exceptions of the review"]
+title = "The packages whose license the dependency review doesn't check"
+problem = """`blueprint.py dependency-review` couldn't read the entries under
+`allow-dependencies-licenses` of `.github/dependency-review.yml`, or couldn't write them,
+with the blueprint's own action and reusable workflows, as the input of the review; the
+log of the step names the error."""
+why = """GitHub gives an action no license, so the review takes the license of the default
+branch of its repository, whatever commit the pin names. Without this list, a new license
+of the issue assistant stops every update of the blueprint wherever the project doesn't
+allow it; the review then runs with the project's own entries alone (decision 1201)."""
+fix = """Make `.github/dependency-review.yml` a file of UTF-8 that `python3
+.github/blueprint.py dependency-review` reads, which prints the packages, and push."""
+docs = "https://github.com/Dennis-Otto/repo-blueprint/blob/main/docs/decisions/1201-the-blueprints-own-action-passes-the-license-check-by-its-name.md"
+autofix = """The file decides which licenses pass the review, and no bot commits it
+unread (decision 0143)."""
+
 [check."age of the refresh"]
 title = "The age of what the refresh of the lock files brings"
 problem = """Renovate's weekly refresh of the lock files adds a version released less than

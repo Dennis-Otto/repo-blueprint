@@ -41,6 +41,7 @@ from blueprint.checklist import (
     social_preview,
     social_preview_uploaded,
 )
+from blueprint.dependency_review import BLUEPRINT_ACTIONS, project_entries
 from blueprint.github import Api, GitHubError, Response, current_repo, error_details
 from blueprint.outage import CHECK_UNAVAILABLE
 from blueprint.settings import (
@@ -5188,6 +5189,161 @@ def test_without_its_dependency_review_a_repository_lacks_every_tool(
         "Add pkg:pypi/jinja2-ansible-filters, pkg:pypi/typing-extensions,"
         " pkg:pypi/wcwidth under"
     )
+
+
+def review_exceptions(root: Path, text: str | None) -> tuple[int, list[str]]:
+    """The exit code of `dependency-review --output` for a project whose file has the
+    text, or none without one, and the packages of the output that it wrote."""
+    if text is not None:
+        (root / ".github").mkdir(parents=True, exist_ok=True)
+        (root / ".github/dependency-review.yml").write_text(text, encoding="utf-8")
+    output = root / "output"
+    output.write_text("before=1\n", encoding="utf-8")
+    code = cli.main(["dependency-review", "--output", str(output)], root=root)
+    before, line = output.read_text(encoding="utf-8").splitlines()
+    assert before == "before=1"
+    key, packages = line.split("=", 1)
+    assert key == "allow-dependencies-licenses"
+    return code, packages.split(",")
+
+
+def test_the_review_lets_the_blueprints_own_actions_pass_beside_a_block_list(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The key first in the file, its items quoted or not, with comments, and other
+    # keys after it whose licenses and advisories never reach the input.
+    code, packages = review_exceptions(
+        tmp_path,
+        "allow-dependencies-licenses: # dependencies that no release ships\n"
+        "  # The tools of the blueprint bot.\n"
+        "  - pkg:pypi/jinja2-ansible-filters # GPL-3.0-only\n"
+        "\n"
+        '  - "pkg:npm/%40cspell/dict-django"\n'
+        "  - 'pkg:composer/nextcloud/ocp'\n"
+        "  -\n"
+        "  - pkg:pypi/regex\n"
+        "allow-licenses:\n"
+        "  - MIT\n"
+        "  - Apache-2.0\n"
+        "allow-ghsas: [GHSA-aaaa-bbbb-cccc]\n",
+    )
+
+    assert code == 0
+    assert packages == [
+        "pkg:pypi/jinja2-ansible-filters",
+        "pkg:npm/%40cspell/dict-django",
+        "pkg:composer/nextcloud/ocp",
+        "pkg:pypi/regex",
+        *BLUEPRINT_ACTIONS,
+    ]
+    out = capsys.readouterr().out
+    assert out.startswith(
+        "The dependency review doesn't check the licenses of the packages of"
+        " allow-dependencies-licenses in .github/dependency-review.yml and of the"
+        " blueprint's own action and reusable workflows:\n"
+        "  pkg:pypi/jinja2-ansible-filters\n"
+    )
+
+
+def test_the_review_reads_a_flow_list_last_in_the_file_over_several_lines(
+    tmp_path: Path,
+) -> None:
+    code, packages = review_exceptions(
+        tmp_path,
+        "fail-on-severity: moderate\n"
+        "allow-licenses: [MIT, ISC]\n"
+        "allow-dependencies-licenses: [ 'pkg:pypi/hass-nabucasa', # the cloud\n"
+        '  "pkg:pypi/snitun" ,\n'
+        "  pkg:pypi/pyric, ]\n",
+    )
+
+    assert code == 0
+    assert packages == [
+        "pkg:pypi/hass-nabucasa",
+        "pkg:pypi/snitun",
+        "pkg:pypi/pyric",
+        *BLUEPRINT_ACTIONS,
+    ]
+
+
+@pytest.mark.parametrize(
+    ("text", "entries"),
+    [
+        # A string of items separated by commas, as the review splits one.
+        (
+            "allow-dependencies-licenses: pkg:pypi/regex, 'pkg:pypi/snitun'\n",
+            ["pkg:pypi/regex", "pkg:pypi/snitun"],
+        ),
+        ("allow-dependencies-licenses: []\n", []),
+        # A block list at the indentation of its key.
+        (
+            "allow-dependencies-licenses:\n- pkg:pypi/regex\nallow-licenses: [MIT]\n",
+            ["pkg:pypi/regex"],
+        ),
+        # A list that the file never closes ends with the file.
+        ("allow-dependencies-licenses: [pkg:pypi/regex,\n", ["pkg:pypi/regex"]),
+        # The key only at the beginning of a line, outside a comment.
+        (
+            "# allow-dependencies-licenses: [pkg:pypi/regex]\n"
+            "other:\n  allow-dependencies-licenses: [pkg:pypi/snitun]\n",
+            [],
+        ),
+        ("allow-licenses:\n  - MIT\n", []),
+    ],
+)
+def test_the_review_reads_only_the_items_of_its_key(
+    text: str, entries: list[str]
+) -> None:
+    assert project_entries(text) == entries
+
+
+def test_an_entry_of_the_project_and_of_the_blueprint_comes_once(
+    tmp_path: Path,
+) -> None:
+    # The review compares package URLs without regard to case; the project's spelling
+    # and order stay.
+    own = BLUEPRINT_ACTIONS[2].upper().replace("PKG:", "pkg:")
+    code, packages = review_exceptions(
+        tmp_path,
+        f"allow-dependencies-licenses:\n  - {own}\n  - pkg:pypi/regex\n"
+        "  - pkg:pypi/regex\n",
+    )
+
+    assert code == 0
+    assert packages == [
+        own,
+        "pkg:pypi/regex",
+        *BLUEPRINT_ACTIONS[:2],
+        *BLUEPRINT_ACTIONS[3:],
+    ]
+
+
+@pytest.mark.parametrize("text", [None, "fail-on-severity: moderate\n"])
+def test_without_entries_of_its_own_a_project_gets_the_blueprints(
+    tmp_path: Path, text: str | None
+) -> None:
+    assert review_exceptions(tmp_path, text) == (0, list(BLUEPRINT_ACTIONS))
+
+
+def test_the_review_without_an_output_only_names_the_packages(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert cli.main(["dependency-review"], root=tmp_path) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[1:] == [f"  {entry}" for entry in BLUEPRINT_ACTIONS]
+    assert not any(tmp_path.iterdir())
+
+
+def test_a_file_of_the_review_that_isnt_utf8_fails_the_step(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / ".github").mkdir()
+    (tmp_path / ".github/dependency-review.yml").write_bytes(b"\xff\xfe")
+    output = tmp_path / "output"
+
+    assert cli.main(["dependency-review", "--output", str(output)], root=tmp_path) == 2
+    assert capsys.readouterr().err.startswith("blueprint.py: ")
+    assert not output.exists()
 
 
 def test_the_checklist_names_a_line_that_names_a_removed_file(

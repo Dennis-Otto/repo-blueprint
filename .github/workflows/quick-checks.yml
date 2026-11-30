@@ -12,7 +12,8 @@ name: Quick checks
 #
 # dependency-review reviews the dependencies that a pull request adds or changes: one
 # with a known vulnerability of moderate severity or more, or with a license outside
-# the list of .github/dependency-review.yml, fails it. An advisory that the repository
+# the list of .github/dependency-review.yml, fails it; the blueprint's own action and
+# reusable workflows pass the license check by their names (decision 1201). An advisory that the repository
 # accepts goes into allow-ghsas there, with its reason. A private repository without
 # GitHub Code Security has no dependency review: there the settings bot sets the
 # variable DEPENDENCY_REVIEW to off, and the check leaves the vulnerabilities of the
@@ -115,15 +116,30 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
+      # The blueprint's own action and reusable workflows pass the license check by
+      # their names, beside the entries of the project under allow-dependencies-licenses:
+      # GitHub gives an action no license, so the review takes the license of the
+      # default branch of its repository, whatever commit the pin names (decision
+      # 1201). The list comes from blueprint.py, which every update brings.
+      - name: Allow the blueprint's own action and reusable workflows
+        id: exceptions
+        if: vars.DEPENDENCY_REVIEW != 'off'
+        run: |
+          script=.github/blueprint.py
+          [[ -f "$script" ]] || script=blueprint.py
+          python3 "$script" dependency-review --output "$GITHUB_OUTPUT"
       - name: Check dependency changes for known vulnerabilities
         id: review
-        if: vars.DEPENDENCY_REVIEW != 'off'
+        if: ${{ !cancelled() && vars.DEPENDENCY_REVIEW != 'off' }}
         uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
           base-ref: ${{ inputs.base_ref || github.event.pull_request.base.sha }}
           head-ref: ${{ inputs.head_ref || github.event.pull_request.head.sha }}
           # The rules and the accepted advisories of this repository.
           config-file: ./.github/dependency-review.yml
+          # In place of that key of the file: its entries and those of the blueprint.
+          # Without them, after a failure of the step before, the file's own apply.
+          allow-dependencies-licenses: ${{ steps.exceptions.outputs.allow-dependencies-licenses }}
       # The check osv-scanner (pull request) compares the lock files that a pull
       # request changes with those of its base, against the advisories of OSV, which
       # include those of GitHub, and fails on a vulnerability that the pull request adds.
@@ -160,6 +176,7 @@ jobs:
         env:
           CHECK: dependency-review
           FAILED: |
+            ${{ steps.exceptions.outcome == 'failure' && 'exceptions of the review' || '' }}
             ${{ steps.review.outcome == 'failure' && 'dependency-review' || '' }}
             ${{ steps.age.outcome == 'failure' && 'age of the refresh' || '' }}
         run: |
