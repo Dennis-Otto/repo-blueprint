@@ -10792,7 +10792,8 @@ def test_the_dependency_review_lets_the_blueprints_own_actions_pass_by_name(
     # Only where the review runs; without the list, it runs with the file's own.
     assert condition_of(exceptions) == "vars.DEPENDENCY_REVIEW != 'off'"
     assert condition_of(review) == (
-        "${{ !cancelled() && vars.DEPENDENCY_REVIEW != 'off' }}"
+        "${{ !cancelled() && steps.exceptions.outcome != 'skipped'"
+        " && vars.DEPENDENCY_REVIEW != 'off' }}"
     )
     assert exceptions["run"].endswith(
         'python3 "$script" dependency-review --output "$GITHUB_OUTPUT"\n'
@@ -26941,7 +26942,8 @@ def test_without_code_scanning_no_workflow_sends_its_findings_there(
                     gated.add(f"{path.name} {step['name']}")
                 if action.startswith("actions/dependency-review-action@"):
                     assert condition_of(step) == (
-                        "${{ !cancelled() && vars.DEPENDENCY_REVIEW != 'off' }}"
+                        "${{ !cancelled() && steps.exceptions.outcome != 'skipped'"
+                        " && vars.DEPENDENCY_REVIEW != 'off' }}"
                     )
                     gated.add(f"{path.name} {step['name']}")
     expected = {

@@ -59,12 +59,16 @@ def project_entries(text: str) -> list[str]:
     with fewer exceptions only fails where the project's file would let it pass."""
     lines = iter(text.splitlines())
     for line in lines:
-        key = re.match(rf"{KEY}\s*:(.*)", uncommented(line))
+        # The review reads the key with dashes or underscores, quoted or not.
+        key = re.match(
+            r"""(["']?)allow[-_]dependencies[-_]licenses\1\s*:(.*)""",
+            uncommented(line),
+        )
         if key:
             break
     else:
         return []
-    rest = key[1].strip()
+    rest = key[2].strip()
     # The lines after the key, from where the search stopped.
     following = (uncommented(line) for line in lines)
     if rest.startswith("["):

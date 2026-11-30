@@ -5289,6 +5289,11 @@ def test_the_review_reads_a_flow_list_last_in_the_file_over_several_lines(
             [],
         ),
         ("allow-licenses:\n  - MIT\n", []),
+        # The key with underscores, or quoted, as the review reads it as well.
+        ("allow_dependencies_licenses:\n  - pkg:pypi/regex\n", ["pkg:pypi/regex"]),
+        ("'allow-dependencies-licenses': [pkg:pypi/snitun]\n", ["pkg:pypi/snitun"]),
+        # A quote that the key doesn't close makes it no key.
+        ('"allow-dependencies-licenses: [pkg:pypi/snitun]\n', []),
     ],
 )
 def test_the_review_reads_only_the_items_of_its_key(
