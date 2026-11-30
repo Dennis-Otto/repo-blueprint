@@ -7,6 +7,13 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.28.1](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.28.0...v1.28.1) (2026-11-30)
+
+### Bug fixes
+
+- The step *App* and the checks of the installers of an Electron app no longer expect the greeting of the example: `scripts/e2e-app.mjs` checks that the window opens and that its page reaches nothing of Node, and then runs the end-to-end test of the project, `test/e2e.mjs`, which a new app gets with the greeting of the example and changes with its own window. An existing app gets the file with the update, and replaces its test once it replaces the greeting.
+- An update of the blueprint no longer stops at the license check of the dependency review when the license of the issue assistant, whose action and reusable workflows the blueprint's workflows run, isn't one that your project allows: the review lets them pass by their names, next to the entries of your `.github/dependency-review.yml`, and checks every other dependency as before. An existing repository needs no step: the update that brings this release passes its own review.
+
 ## [1.28.0](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.27.1...v1.28.0) (2026-11-30)
 
 ### Features
