@@ -55,7 +55,7 @@ jobs:
         timeout-minutes: 5
         with:
           # renovate: datasource=pypi depName=uv
-          version: "0.13.8"
+          version: "0.13.9"
       # An Electron app: the step App of the checks starts it in Electron, which needs
       # a screen, the virtual one of xvfb, and its sandbox, which the AppArmor of Ubuntu
       # 24.04 keeps from the namespaces of an unprivileged user unless it lets them.
