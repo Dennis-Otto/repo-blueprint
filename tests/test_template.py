@@ -132,6 +132,7 @@ from blueprint.checklist import (
 from blueprint.coach import PREFIX as COACH_PREFIX
 from blueprint.coach import STEP_SUFFIX, Catalog, missing, undeclared
 from blueprint.dependency_release import DAILY
+from blueprint.dependency_review import BLUEPRINT_ACTIONS, project_entries
 from blueprint.fixes import fixers, signed_off, watched
 from blueprint.github import Api, GitHubError
 from blueprint.locks import why_renovate_skips
@@ -10751,6 +10752,87 @@ def test_the_checklist_asks_for_each_tool_that_a_new_repository_allows(
         assert bot_tools_allowed(project).done, project
 
 
+@pytest.mark.parametrize("kind", ["blueprint", *KINDS])
+def test_the_blueprints_own_actions_are_those_that_its_workflows_use(
+    projects: dict[str, Path], kind: str
+) -> None:
+    # The review compares namespace and name exactly: each action and reusable
+    # workflow of the blueprint that a workflow uses needs its own entry, so that a
+    # new one can't come without it.
+    root = ROOT if kind == "blueprint" else projects[kind]
+    used = {
+        f"pkg:githubactions/{found}"
+        for text in workflows(root).values()
+        for found in re.findall(
+            r"^\s*(?:- )?uses: (Dennis-Otto/[^@\s]+)@[0-9a-f]{40}\b", text, re.M
+        )
+    }
+    assert used == set(BLUEPRINT_ACTIONS), kind
+    assert len(set(BLUEPRINT_ACTIONS)) == len(BLUEPRINT_ACTIONS)
+    # The command reads exactly the entries of the project's own file, as YAML does.
+    review = (root / ".github/dependency-review.yml").read_text(encoding="utf-8")
+    entries = load_yaml(review)["allow-dependencies-licenses"]
+    assert project_entries(review) == entries, kind
+
+
+@pytest.mark.parametrize("kind", ["blueprint", *KINDS])
+def test_the_dependency_review_lets_the_blueprints_own_actions_pass_by_name(
+    projects: dict[str, Path], kind: str
+) -> None:
+    root = ROOT if kind == "blueprint" else projects[kind]
+    job = job_in(
+        (root / ".github/workflows/quick-checks.yml").read_text("utf-8"),
+        "dependency-review",
+    )
+    names = names_of(job)
+    exceptions = step_in(job, "Allow the blueprint's own action and reusable workflows")
+    review = step_in(job, "Check dependency changes for known vulnerabilities")
+    assert names.index(exceptions["name"]) + 1 == names.index(review["name"])
+    assert exceptions["id"] == "exceptions"
+    # Only where the review runs, after the checkout. The review's own condition
+    # stays as before, so that its line merges beside a pin that a repository moved.
+    assert condition_of(exceptions) == (
+        "${{ !cancelled() && steps.checkout.outcome == 'success'"
+        " && vars.DEPENDENCY_REVIEW != 'off' }}"
+    )
+    assert steps_using(job, "actions/checkout")[0]["id"] == "checkout"
+    assert condition_of(review) == "vars.DEPENDENCY_REVIEW != 'off'"
+    assert exceptions["run"].endswith(
+        'python3 "$script" dependency-review --output "$GITHUB_OUTPUT"\n'
+    )
+    # The input takes the place of that one key of the file, every other key stays.
+    assert review["with"]["config-file"] == "./.github/dependency-review.yml"
+    assert review["with"]["allow-dependencies-licenses"] == (
+        "${{ steps.exceptions.outputs.allow-dependencies-licenses }}"
+    )
+
+
+@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+@pytest.mark.parametrize("kind", ["blueprint", *KINDS])
+def test_the_step_hands_the_review_the_project_entries_and_the_blueprints(
+    tmp_path: Path, projects: dict[str, Path], kind: str
+) -> None:
+    root = ROOT if kind == "blueprint" else projects[kind]
+    done = workflow_steps.run_step(
+        tmp_path,
+        "quick-checks.yml",
+        "dependency-review",
+        "Allow the blueprint's own action and reusable workflows",
+        root=root,
+        workspace=root,
+        # The python3 of the runner, as the Python of the tests.
+        stubs={"python3": f'exec "{Path(sys.executable).as_posix()}" "$@"\n'},
+    )
+
+    assert done.returncode == 0, done.stderr
+    review = (root / ".github/dependency-review.yml").read_text(encoding="utf-8")
+    own = load_yaml(review)["allow-dependencies-licenses"]
+    assert done.outputs["allow-dependencies-licenses"].split(",") == [
+        *own,
+        *BLUEPRINT_ACTIONS,
+    ]
+
+
 def test_the_update_of_every_kind_finishes_as_the_fix_bot_does() -> None:
     # The update keeps the files of the project, and the step of scripts/check.sh then
     # asks for what a release moves in them, which the fix bot brings to a real update.
@@ -17850,7 +17932,11 @@ PARTS = {
     ],
     "conventional title": ["conventional title", "changelog"],
     "home-assistant": ["hacs", "hassfest", "oldest-home-assistant"],
-    "dependency-review": ["dependency-review", "age of the refresh"],
+    "dependency-review": [
+        "dependency-review",
+        "exceptions of the review",
+        "age of the refresh",
+    ],
 }
 
 
