@@ -77,6 +77,8 @@ Die erste solche Änderung bringt die Labels `good first issue` und `help wanted
 
 Einen Schritt, den der Bot nicht ungelesen committen darf, etwa eine Lizenz, die `.github/dependency-review.yml` für ein Werkzeug des Blueprint-Bots erlaubt, nennt stattdessen die Checkliste: `python3 .github/blueprint.py checklist` zeigt, was der Datei fehlt und wie man es ergänzt, in einem Pull Request, den eine Person liest ([Entscheidung 0143](../decisions/0143-a-step-that-the-changelog-asks-of-an-existing-repository-is-a-migration-a-line-of-the-checklist-or-a-note.md)).
 
+Die eigene Action und die wiederverwendbaren Workflows des Blueprints, die des Issue-Assistenten, brauchen dort keine Zeile: GitHub gibt einer Action keine Lizenz, also nimmt die Prüfung die Lizenz des Standard-Branches ihres Repositorys, auf welchen Commit der Pin auch zeigt, und eine neue Lizenz dort hielte jedes Update an. Vor der Prüfung fügt `blueprint.py dependency-review` sie den Einträgen unter `allow-dependencies-licenses` der Datei des Projekts hinzu und gibt beides der Prüfung, die jede andere Regel wie bisher aus der Datei liest. Die Liste `BLUEPRINT_ACTIONS` in `blueprint/dependency_review.py` kommt mit jedem Update, ein Test hält sie gleich dem, was die Workflows verwenden, und die Datei des Projekts bleibt, wie sie ist ([Entscheidung 1201](../decisions/1201-the-blueprints-own-action-passes-the-license-check-by-its-name.md), englisch).
+
 ### Wenn ein Release eine Datei des Blueprints entfernt
 
 <picture>

@@ -77,6 +77,8 @@ The first such move takes the labels `good first issue` and `help wanted` to the
 
 A step that the bot may not commit unread, such as a license that `.github/dependency-review.yml` allows for a tool of the blueprint bot, is a line of the checklist instead: `python3 .github/blueprint.py checklist` names what the file lacks and how to add it, in a pull request that a person reads ([decision 0143](../decisions/0143-a-step-that-the-changelog-asks-of-an-existing-repository-is-a-migration-a-line-of-the-checklist-or-a-note.md)).
 
+The blueprint's own action and reusable workflows, those of the issue assistant, need no line there: GitHub gives an action no license, so the review takes the license of the default branch of its repository, whatever commit the pin names, and a new license there would stop every update. Before the review, `blueprint.py dependency-review` adds them to the entries under `allow-dependencies-licenses` of the project's file and hands both to the review, which reads every other rule from the file as before. The list `BLUEPRINT_ACTIONS` of `blueprint/dependency_review.py` comes with each update, a test keeps it equal to what the workflows use, and the project's file stays as it is ([decision 1201](../decisions/1201-the-blueprints-own-action-passes-the-license-check-by-its-name.md)).
+
 ### When a release removes a file of the blueprint
 
 <picture>
