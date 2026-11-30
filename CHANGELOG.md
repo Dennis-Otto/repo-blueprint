@@ -7,6 +7,13 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.28.0](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.27.1...v1.28.0) (2026-11-30)
+
+
+### Features
+
+* a project kind for an Electron app ([#1180](https://github.com/Dennis-Otto/repo-blueprint/issues/1180)) ([b214078](https://github.com/Dennis-Otto/repo-blueprint/commit/b214078acdd220123f673f02798b971d80ef8da8))
+
 ## [1.27.1](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.27.0...v1.27.1) (2026-11-29)
 
 ### Bug fixes
