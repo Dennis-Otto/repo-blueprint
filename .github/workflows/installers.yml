@@ -2,7 +2,7 @@ name: Installers
 
 # The installers of an Electron app, built in every pull request on each system as
 # the release builds them, with scripts/build-installers.sh, and the installed app
-# started there and greeted through its window: a change that breaks an installer
+# started there, with the end-to-end test of the project: a change that breaks an installer
 # fails here, not in the build of the next release, which would stay a draft. What it
 # builds stays in the run as an artifact for a week, to try by hand; the installers
 # that users get come only from the release, which attests them.
@@ -70,7 +70,8 @@ jobs:
           # electron-builder fetches its tools from GitHub, and no token of its job.
           GH_TOKEN: ""
         run: bash scripts/build-installers.sh "$RUNNER_TEMP/installers"
-      # The installed app, as a user starts it, greets through its window; Linux gives
+      # The installed app, as a user starts it, opens its window and passes the
+      # end-to-end test of the project, test/e2e.mjs; Linux gives
       # it the virtual screen of xvfb and the sandbox that AppArmor otherwise keeps.
       - name: Start the installed app
         id: start-installed
