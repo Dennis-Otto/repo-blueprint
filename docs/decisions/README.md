@@ -213,3 +213,4 @@ Copy [the template](0000-template.md) to a file named after the number of your p
 | [1166](1166-downstream-runs-the-checks-of-each-repository-on-its-update.md) | Downstream runs the checks of each repository on its update | accepted |
 | [1167](1167-every-pull-request-generates-the-mutants-of-the-python-that-it-changes.md) | Every pull request generates the mutants of the Python that it changes, with mutmut's own generator | accepted, amends [0090](0090-mutmut-collects-its-stats-once-for-every-part.md) |
 | [1169](1169-every-conflict-that-a-pull-request-brings-fails-downstream.md) | Every conflict that a pull request brings fails Downstream, in a page as well | accepted |
+| [1180](1180-an-electron-app-ships-its-installers-in-its-release.md) | An Electron app ships its installers in its release | accepted |
