@@ -1,6 +1,8 @@
-// Starts the app as a user would and greets through its window: the main process,
-// the preload script and the page together, which the unit tests cover one by one.
-// It fails when the page reaches more than window.app, such as require or process.
+// Starts the app as a user would: the main process, the preload script and the page
+// together, which the unit tests cover one by one. It fails when the window doesn't
+// open or its page reaches anything of Node, such as require or process, and then runs
+// the end-to-end test of the project, test/e2e.mjs, if it has one: its default export
+// gets the page of the first window and the app of Playwright.
 //
 //   node scripts/e2e-app.mjs              the build in dist/, in the Electron of the packages
 //   node scripts/e2e-app.mjs --installed  the app that scripts/build-installers.sh
@@ -9,6 +11,7 @@
 // The blueprint keeps this file current: https://github.com/Dennis-Otto/repo-blueprint
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { _electron as electron } from "playwright-core";
 import { fetchElectron } from "./fetch-electron.mjs";
 
@@ -61,31 +64,23 @@ const app = await electron.launch(
 );
 try {
   const page = await app.firstWindow();
-  await page.fill("#name", "Ada");
-  await page.click("button[type=submit]");
-  await page.waitForFunction(
-    () => document.querySelector("#greeting")?.textContent === "Hello, Ada!",
-    null,
-    {
-      timeout: 15_000,
-    },
-  );
+  await page.waitForLoadState("domcontentloaded");
   const exposed = await page.evaluate(() => ({
     require: typeof globalThis.require,
     process: typeof globalThis.process,
-    app: Object.keys(globalThis.app ?? {}),
   }));
-  if (
-    exposed.require !== "undefined" ||
-    exposed.process !== "undefined" ||
-    exposed.app.join() !== "greet"
-  ) {
+  if (exposed.require !== "undefined" || exposed.process !== "undefined") {
     throw new Error(
-      `The page reaches more than window.app.greet: ${JSON.stringify(exposed)}`,
+      `The page reaches Node, which the sandbox keeps from it: ${JSON.stringify(exposed)}`,
     );
   }
+  const own = path.resolve("test", "e2e.mjs");
+  if (existsSync(own)) {
+    const { default: test } = await import(pathToFileURL(own).href);
+    await test(page, app);
+  }
   console.log(
-    `The ${installed ? "installed " : ""}app greets through its window, and its page reaches nothing of Node.`,
+    `The ${installed ? "installed " : ""}app opens its window, its page reaches nothing of Node${existsSync(own) ? ", and test/e2e.mjs passes" : ""}.`,
   );
 } finally {
   await app.close();
