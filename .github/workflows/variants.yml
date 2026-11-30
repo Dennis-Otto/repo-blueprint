@@ -87,7 +87,7 @@ jobs:
       run: ${{ steps.legs.outputs.run }}
     steps:
       - name: Record the network traffic of the job
-        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: audit
       # The merge commit of a pull request and the main it merges into.
@@ -101,23 +101,23 @@ jobs:
           python-version-file: .python-version
       # No leg runs without the plan, so a download of uv that hangs gives way to a
       # second attempt here too, as in the legs below.
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         id: uv
         continue-on-error: true
         timeout-minutes: 2
         with:
           # renovate: datasource=pypi depName=uv
-          version: "0.13.8"
+          version: "0.13.9"
           enable-cache: true
           prune-cache: true
           cache-dependency-glob: requirements-dev.txt
           cache-suffix: plan
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         if: steps.uv.outcome == 'failure'
         timeout-minutes: 5
         with:
           # renovate: datasource=pypi depName=uv
-          version: "0.13.8"
+          version: "0.13.9"
           enable-cache: true
           prune-cache: true
           cache-dependency-glob: requirements-dev.txt
@@ -176,7 +176,7 @@ jobs:
       PROJECT: variant
     steps:
       - name: Record the network traffic of the job
-        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: audit
       # With every tag, for the latest release.
@@ -197,25 +197,25 @@ jobs:
       # step ran out of its five minutes, in two legs at once (#179). So an attempt
       # that doesn't end within two minutes gives way to a second one, which takes
       # uv from its releases on GitHub instead; the job passes with either.
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         id: uv
         continue-on-error: true
         timeout-minutes: 2
         with:
           # renovate: datasource=pypi depName=uv
-          version: "0.13.8"
+          version: "0.13.9"
           enable-cache: true
           prune-cache: true
           cache-dependency-glob: |
             requirements-dev.txt
             stacks/**/requirements*.txt
           cache-suffix: ${{ matrix.kind }}
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         if: steps.uv.outcome == 'failure'
         timeout-minutes: 5
         with:
           # renovate: datasource=pypi depName=uv
-          version: "0.13.8"
+          version: "0.13.9"
           enable-cache: true
           prune-cache: true
           cache-dependency-glob: |
@@ -743,7 +743,7 @@ jobs:
       # the pins are the blueprint's own, whose advisories its own zizmor looks up.
       - name: Audit the security of the workflows of the project
         timeout-minutes: 5
-        uses: zizmorcore/zizmor-action@45d7276c9ca790aabd705e31ca99c6185c3e76dd # v0.8.1
+        uses: zizmorcore/zizmor-action@a818f16177a5395fc11d3c73577caabaa7119391 # v0.9.1
         with:
           inputs: ${{ env.PROJECT }}
           online-audits: false
@@ -765,7 +765,7 @@ jobs:
         timeout-minutes: 5
         run: |
           docker run --rm --volume "$PWD/$PROJECT:/workdir" \
-            davidanson/markdownlint-cli2:v0.24.1@sha256:caf0698eaea0268bcf35b5e2d7ba946b5899d323e765bc2862054405658cd948 \
+            davidanson/markdownlint-cli2:v0.24.2@sha256:c768e94d8bb161c449bde28f60656929ca1f02c3010a405f65c9cac71563a889 \
             "**/*.md"
       # The Renovate of the Renovate workflow, which reads the rules of every project.
       # In a new repository only: an update gives every file of the blueprint as a new
@@ -825,7 +825,7 @@ jobs:
       PROJECT: variant
     steps:
       - name: Record the network traffic of the job
-        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: audit
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -855,12 +855,12 @@ jobs:
         timeout-minutes: 5
         with:
           python-version-file: .python-version
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         if: steps.due.outputs.due == 'true'
         timeout-minutes: 5
         with:
           # renovate: datasource=pypi depName=uv
-          version: "0.13.8"
+          version: "0.13.9"
           enable-cache: true
           prune-cache: true
           cache-dependency-glob: |
@@ -935,7 +935,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Record the network traffic of the job
-        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: audit
       # The plan too: a plan that fails skips the legs, which would look like none had
