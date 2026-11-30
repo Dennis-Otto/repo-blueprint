@@ -9,23 +9,10 @@ requests when there is none.
 
 ## [1.28.1](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.28.0...v1.28.1) (2026-11-30)
 
-
 ### Bug fixes
 
-* **deps:** lock file maintenance ([#1197](https://github.com/Dennis-Otto/repo-blueprint/issues/1197)) ([8376199](https://github.com/Dennis-Otto/repo-blueprint/commit/83761995c666b4ff9150dd50b7cf62d8a0a197c1))
-* **deps:** refresh pip-compile outputs ([#1199](https://github.com/Dennis-Otto/repo-blueprint/issues/1199)) ([9430121](https://github.com/Dennis-Otto/repo-blueprint/commit/9430121ce56e0955f0115dbafe20376cda22265d))
-* **deps:** update davidanson/markdownlint-cli2 docker tag to v0.24.2 ([#1183](https://github.com/Dennis-Otto/repo-blueprint/issues/1183)) ([50d2a7a](https://github.com/Dennis-Otto/repo-blueprint/commit/50d2a7a1c746f673a2015740456eb9afc492361f))
-* **deps:** update dependency cspell to v10.5.2 ([#1184](https://github.com/Dennis-Otto/repo-blueprint/issues/1184)) ([71a4df7](https://github.com/Dennis-Otto/repo-blueprint/commit/71a4df7aea54e6f57a6d9c0e31d09d939216cc83))
-* **deps:** update dependency fast-check to v4.11.0 ([#1187](https://github.com/Dennis-Otto/repo-blueprint/issues/1187)) ([c6f77ee](https://github.com/Dennis-Otto/repo-blueprint/commit/c6f77eebf2d6c101853ffde176c5c4c8efe1696d))
-* **deps:** update dependency infection/infection to v0.35.12 ([#1185](https://github.com/Dennis-Otto/repo-blueprint/issues/1185)) ([2517247](https://github.com/Dennis-Otto/repo-blueprint/commit/2517247c722ee1b5190e2e9fe0b4418ffb4b44ba))
-* **deps:** update dependency uv to v0.13.9 ([#1186](https://github.com/Dennis-Otto/repo-blueprint/issues/1186)) ([126fafb](https://github.com/Dennis-Otto/repo-blueprint/commit/126fafb0f5f6cfb401c2d514be0c63fbe9276c7d))
-* **deps:** update docker.io/library/nextcloud:35.0.3-apache docker digest to f441806 ([#1182](https://github.com/Dennis-Otto/repo-blueprint/issues/1182)) ([8d25b45](https://github.com/Dennis-Otto/repo-blueprint/commit/8d25b45ab12e3cc3aeb7dee67cbf4e83949c3a98))
-* **deps:** update ghcr.io/renovatebot/renovate docker tag to v45 ([#1195](https://github.com/Dennis-Otto/repo-blueprint/issues/1195)) ([6d9f966](https://github.com/Dennis-Otto/repo-blueprint/commit/6d9f96645c7f6aa92faf29768b95c879737b408d))
-* **deps:** update the actions ([#1189](https://github.com/Dennis-Otto/repo-blueprint/issues/1189)) ([a4f714a](https://github.com/Dennis-Otto/repo-blueprint/commit/a4f714a530e9649619a17479c7f70d31bd70a1a8))
-* **deps:** update the images ([#1190](https://github.com/Dennis-Otto/repo-blueprint/issues/1190)) ([07af4db](https://github.com/Dennis-Otto/repo-blueprint/commit/07af4dbc6a0394c019ac88ca7f72b9ae4ad6aeec))
-* **deps:** update the tools of the cloudflare workers ([#1191](https://github.com/Dennis-Otto/repo-blueprint/issues/1191)) ([8fe8da8](https://github.com/Dennis-Otto/repo-blueprint/commit/8fe8da810e19033a51cc00cc07a046c5d7039fd7))
-* the blueprint's own action passes the license check by its name ([#1203](https://github.com/Dennis-Otto/repo-blueprint/issues/1203)) ([8f8c32e](https://github.com/Dennis-Otto/repo-blueprint/commit/8f8c32e837677fa17b731db5f07815d92775f6af))
-* the end-to-end test of an Electron app is the project's own ([#1204](https://github.com/Dennis-Otto/repo-blueprint/issues/1204)) ([e8d25dd](https://github.com/Dennis-Otto/repo-blueprint/commit/e8d25ddf0d3a6eab852f5fe6465c461d7aaf9ce5))
+- The step *App* and the checks of the installers of an Electron app no longer expect the greeting of the example: `scripts/e2e-app.mjs` checks that the window opens and that its page reaches nothing of Node, and then runs the end-to-end test of the project, `test/e2e.mjs`, which a new app gets with the greeting of the example and changes with its own window. An existing app gets the file with the update, and replaces its test once it replaces the greeting.
+- An update of the blueprint no longer stops at the license check of the dependency review when the license of the issue assistant, whose action and reusable workflows the blueprint's workflows run, isn't one that your project allows: the review lets them pass by their names, next to the entries of your `.github/dependency-review.yml`, and checks every other dependency as before. An existing repository needs no step: the update that brings this release passes its own review.
 
 ## [1.28.0](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.27.1...v1.28.0) (2026-11-30)
 
