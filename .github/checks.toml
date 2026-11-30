@@ -1141,8 +1141,8 @@ a tag that doesn't change, so no command of a pull request repairs this release.
 [check."installers (*)"]
 title = "The installers of one system"
 problem = """`scripts/build-installers.sh` couldn't build the installers of the app on this
-system, Windows, macOS or Linux, or the installed app didn't start and greet through its
-window in `scripts/e2e-app.mjs --installed`. The log of the job names the step."""
+system, Windows, macOS or Linux, or the installed app didn't start, or failed the
+end-to-end test of the project, `test/e2e.mjs`, in `scripts/e2e-app.mjs --installed`. The log of the job names the step."""
 why = """The release builds its installers the same way on each system: an installer
 that fails here would leave the next release a draft that nobody gets."""
 fix = """Read the log of electron-builder: a file of `electron-builder.yml` that is
@@ -1871,18 +1871,19 @@ autofix = """A permission and its reason need a person, who knows why the extens
 [step.App]
 rerun = true
 problem = """The app doesn't build, or `scripts/e2e-app.mjs` failed: Electron didn't start
-it, its window didn't greet through `window.app.greet`, or its page reaches more than
-`window.app`, such as `require` or `process`, which the sandbox and the context isolation
-of `src/main/app.ts` keep from it. On Linux without a screen it needs `xvfb-run`, and on
-Ubuntu 24.04 Electron's sandbox needs the namespaces that AppArmor keeps from a user: an
-error that the SUID sandbox helper is not configured correctly means that one."""
+it, its window didn't open, its page reaches anything of Node, such as `require` or
+`process`, which the sandbox and the context isolation of `src/main/app.ts` keep from it,
+or the end-to-end test of the project, `test/e2e.mjs`, failed. On Linux without a screen
+it needs `xvfb-run`, and on Ubuntu 24.04 Electron's sandbox needs the namespaces that
+AppArmor keeps from a user: an error that the SUID sandbox helper is not configured
+correctly means that one."""
 why = """The unit tests run the main process, the preload script and the page one by one,
 with fakes of Electron; only this step shows that they work together in Electron, as the
 installers ship them, and that a page with a flaw can't reach the files of its user."""
 fix = """Read the error of the log: a page that reaches Node lost `sandbox: true` or
-`contextIsolation: true` of the window, or got more from the preload script than
-`window.app`; a window that never greets lost its preload script or its page. Start it
-yourself, with a window to watch, and check again; on Ubuntu 24.04, let the sandbox
+`contextIsolation: true` of the window; a window that never opens lost its preload
+script or its page; an error of `test/e2e.mjs` is one of the test of the project. Start
+it yourself, with a window to watch, and check again; on Ubuntu 24.04, let the sandbox
 have its namespaces first, as the CI does:"""
 commands = [
   "sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0",

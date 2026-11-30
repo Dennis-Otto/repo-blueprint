@@ -19625,6 +19625,7 @@ ELECTRON_FILES = [
     "src/renderer/index.ts",
     "src/renderer/view.ts",
     "src/shared/greet.ts",
+    "test/e2e.mjs",
     ".github/workflows/installers.yml",
 ]
 
@@ -19752,6 +19753,12 @@ def test_only_an_electron_app_builds_its_installers(
         {key: value for key, value in rule.items() if key != "description"}
         for rule in rules
     ]
+    # The end-to-end script of the blueprint knows no app: it checks the window and
+    # the sandbox, and leaves the rest to test/e2e.mjs of the project.
+    e2e = (project / "scripts/e2e-app.mjs").read_text(encoding="utf-8")
+    assert "Hello, Ada" not in e2e
+    assert 'path.resolve("test", "e2e.mjs")' in e2e
+    assert "Hello, Ada!" in (project / "test/e2e.mjs").read_text(encoding="utf-8")
     # An unsigned build for macOS is signed ad hoc, as Apple silicon asks.
     script = (project / "scripts/build-installers.sh").read_text(encoding="utf-8")
     assert "--config.mac.identity=- --config.mac.hardenedRuntime=false" in script
