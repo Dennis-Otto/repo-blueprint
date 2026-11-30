@@ -778,7 +778,7 @@ jobs:
         timeout-minutes: 5
         run: |
           docker run --rm --volume "$PWD/$PROJECT:/usr/src/app" --workdir /usr/src/app \
-            ghcr.io/renovatebot/renovate:45.6.0@sha256:7ade80da764bf37c73da80bed54df334f90b071356e66a374dcf482a1d8dbfdc \
+            ghcr.io/renovatebot/renovate:45.6.1@sha256:af4fc959e6e8643c7b19b210d09f0d3d682b0f2a1f60e1a34c86a6d826024268 \
             renovate-config-validator --strict .github/renovate.json5 .github/renovate-blueprint.json5
       - name: Validate the integration with hassfest
         if: matrix.start != 'adopted' && matrix.kind == 'home-assistant'
