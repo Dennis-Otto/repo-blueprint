@@ -7,6 +7,12 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.28.2](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.28.1...v1.28.2) (2026-12-01)
+
+### Bug fixes
+
+- Renovate no longer opens a pull request that raises a `constraints` value of the Renovate configuration, such as the PHP that the tools of a PHP project run on. Such a pull request could never pass, or let through updates that the tools cannot install; the value moves by hand, together with `config.platform.php`.
+
 ## [1.28.1](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.28.0...v1.28.1) (2026-11-30)
 
 ### Bug fixes
