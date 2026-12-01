@@ -7,6 +7,21 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.28.2](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.28.1...v1.28.2) (2026-12-01)
+
+
+### Bug fixes
+
+* **deps:** Bump ghcr.io/devcontainers/features/node from 2.1.1 to 2.1.2 in /stacks/devcontainer in the dev-container-features group across 1 directory ([#1217](https://github.com/Dennis-Otto/repo-blueprint/issues/1217)) ([520c5f0](https://github.com/Dennis-Otto/repo-blueprint/commit/520c5f0d1e6d84832b622ddfd2f7d0f4a74a9756))
+* **deps:** update docker.io/library/nextcloud:35.0.3-apache docker digest to 8b59ac6 ([#1211](https://github.com/Dennis-Otto/repo-blueprint/issues/1211)) ([eb9d7a4](https://github.com/Dennis-Otto/repo-blueprint/commit/eb9d7a4db0b324078145f0ab97b2c0a6eb9c489f))
+* **deps:** update ghcr.io/renovatebot/renovate docker tag to v45.5.0 ([#1205](https://github.com/Dennis-Otto/repo-blueprint/issues/1205)) ([59affe7](https://github.com/Dennis-Otto/repo-blueprint/commit/59affe7f6113b84b3034635f71581d3f012e3018))
+* **deps:** update ghcr.io/renovatebot/renovate docker tag to v45.6.0 ([#1212](https://github.com/Dennis-Otto/repo-blueprint/issues/1212)) ([aca4a43](https://github.com/Dennis-Otto/repo-blueprint/commit/aca4a43b5137acf64a328c3b3e4080c3c4e64491))
+* **deps:** update ghcr.io/renovatebot/renovate docker tag to v45.6.1 ([#1213](https://github.com/Dennis-Otto/repo-blueprint/issues/1213)) ([20f53af](https://github.com/Dennis-Otto/repo-blueprint/commit/20f53afd7536ca3b0a8e61e187c2d87eee8b4697))
+* **deps:** update ghcr.io/renovatebot/renovate docker tag to v45.6.2 ([#1214](https://github.com/Dennis-Otto/repo-blueprint/issues/1214)) ([5db149f](https://github.com/Dennis-Otto/repo-blueprint/commit/5db149fbdc57a2f8d3cab6dc6c51f4cdcff2b2c3))
+* **deps:** update ghcr.io/renovatebot/renovate docker tag to v45.6.3 ([#1216](https://github.com/Dennis-Otto/repo-blueprint/issues/1216)) ([f543eae](https://github.com/Dennis-Otto/repo-blueprint/commit/f543eaec6428a55a62166f1991034c79e94e506a))
+* **deps:** update the issue assistant to v1.19.1 ([#1208](https://github.com/Dennis-Otto/repo-blueprint/issues/1208)) ([c39e010](https://github.com/Dennis-Otto/repo-blueprint/commit/c39e010a178fc6c8cdb075b821d2082d320fa339))
+* **renovate:** no update of a tool constraint of the Renovate configuration ([#1206](https://github.com/Dennis-Otto/repo-blueprint/issues/1206)) ([1d635f4](https://github.com/Dennis-Otto/repo-blueprint/commit/1d635f4fa3962dc7b027aa1502c2431608d316e1))
+
 ## [1.28.1](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.28.0...v1.28.1) (2026-11-30)
 
 ### Bug fixes
