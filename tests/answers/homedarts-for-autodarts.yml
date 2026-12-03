@@ -16,7 +16,7 @@ issue_assistant_ai: true
 languages:
 - python
 - javascript-typescript
-license: MIT
+license: AGPL-3.0-or-later
 owner: Dennis-Otto
 project_name: HomeDarts for Autodarts
 project_slug: homedarts-for-autodarts

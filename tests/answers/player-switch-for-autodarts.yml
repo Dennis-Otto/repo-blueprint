@@ -14,7 +14,7 @@ homepage: https://dennis-otto.github.io/player-switch-for-autodarts/
 issue_assistant_ai: true
 languages:
 - javascript-typescript
-license: MIT
+license: AGPL-3.0-or-later
 owner: Dennis-Otto
 project_name: Player Switch for Autodarts
 project_slug: player-switch-for-autodarts
