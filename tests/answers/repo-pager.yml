@@ -12,7 +12,7 @@ homepage: https://dennis-otto.github.io/repo-pager/
 issue_assistant_ai: true
 languages:
 - javascript-typescript
-license: MIT
+license: AGPL-3.0-or-later
 owner: Dennis-Otto
 project_name: Repo Pager
 project_slug: repo-pager
