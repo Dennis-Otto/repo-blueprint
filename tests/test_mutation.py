@@ -10,7 +10,7 @@ import json
 import re
 import subprocess
 import sys
-from collections.abc import Collection, Sequence
+from collections.abc import Callable, Collection, Sequence
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -19,6 +19,7 @@ from types import ModuleType, SimpleNamespace
 from typing import Any
 
 import pytest
+import workflow_steps
 
 from blueprint import cli, mutation
 from blueprint.github import Api
@@ -463,12 +464,50 @@ def runs_a_script_of_the_tool(
     return False
 
 
+# A step of a workflow starts the tool of a project as well: the step "Allow the
+# blueprint's own action and reusable workflows" of quick-checks.yml runs
+# .github/blueprint.py dependency-review. A test that ran it in every project of the
+# fixture projects came without the marker (#1230) and broke the Mutation workflow once
+# more, so a test that takes the fixture projects and runs such a step in a workspace of
+# its own asks for the marker too. The workspace may be a project itself or a folder that
+# the tool was copied into from one. A step that a test names by a variable or a
+# parameter stays out, since its script is unknown here.
+StepScript = Callable[[str, str, str], str]
+
+
+def runs_a_step_of_the_tool(function: ast.FunctionDef, script: StepScript) -> bool:
+    """Whether the function takes the fixture projects and runs a step of a workflow whose
+    script names the tool in a workspace, as run_step(tmp_path, "quick-checks.yml",
+    "dependency-review", "Allow …", workspace=projects[kind]).
+
+    script gives the script of a step by the names of its workflow, its job and itself. A
+    step without a workspace runs in an empty folder of the test, where no tool is."""
+    names = {node.id for node in ast.walk(function) if isinstance(node, ast.Name)}
+    if "projects" not in names | {argument.arg for argument in function.args.args}:
+        return False
+    for node in ast.walk(function):
+        if not (
+            isinstance(node, ast.Call)
+            and ast.unparse(node.func).rpartition(".")[2] == "run_step"
+            and any(keyword.arg == "workspace" for keyword in node.keywords)
+        ):
+            continue
+        named = [
+            name.value
+            for name in node.args[1:4]
+            if isinstance(name, ast.Constant) and isinstance(name.value, str)
+        ]
+        if len(named) == 3 and TOOL in script(*named):
+            return True
+    return False
+
+
 def unmarked_copies(
-    source: str, code: Sequence[str], scripts: Collection[str]
+    source: str, code: Sequence[str], scripts: Collection[str], script: StepScript
 ) -> list[str]:
-    """The tests of a module that copy the code, run the tool of a project or run one of
-    its scripts that start the tool, themselves or through a helper or a fixture of the
-    module, without the marker mutation_unsafe."""
+    """The tests of a module that copy the code, run the tool of a project, run one of its
+    scripts or a step of a workflow that start the tool, themselves or through a helper or
+    a fixture of the module, without the marker mutation_unsafe."""
     tree = ast.parse(source)
     functions = {
         node.name: node for node in tree.body if isinstance(node, ast.FunctionDef)
@@ -495,6 +534,7 @@ def unmarked_copies(
         if copies_code(function, code)
         or runs_the_tool(function)
         or runs_a_script_of_the_tool(function, scripts)
+        or runs_a_step_of_the_tool(function, script)
     }
     while grown := {
         name for name in functions if name not in copying and uses[name] & copying
@@ -520,10 +560,21 @@ def test_a_test_that_runs_a_copy_of_the_code_stays_out_of_the_mutation_tests() -
     assert {"scripts/check.sh", "scripts/diagrams.sh"} <= scripts
     assert "scripts/markdownlint.sh" not in scripts
 
+    def script(name: str, job_id: str, step_name: str) -> str:
+        return str(workflow_steps.step(name, job_id, step_name, root).get("run", ""))
+
+    assert TOOL in script(
+        "quick-checks.yml",
+        "dependency-review",
+        "Allow the blueprint's own action and reusable workflows",
+    )
+
     unmarked = {
         f"{path.relative_to(root).as_posix()}::{name}": "needs @" + UNSAFE
         for path in sorted((root / "tests").glob("test_*.py"))
-        for name in unmarked_copies(path.read_text(encoding="utf-8"), code, scripts)
+        for name in unmarked_copies(
+            path.read_text(encoding="utf-8"), code, scripts, script
+        )
     }
 
     assert not unmarked, unmarked
@@ -691,12 +742,68 @@ def test_that_reads_a_script_of_a_project(projects):
 
 def test_that_runs_a_script_without_a_project(tmp_path):
     subprocess.run(in_bash("scripts/draw.sh"), cwd=tmp_path)
+
+
+def test_that_runs_a_step_of_the_tool(tmp_path, projects, kind):
+    workflow_steps.run_step(
+        tmp_path, "checks.yml", "review", "With the tool", workspace=projects[kind]
+    )
+
+
+def review(tmp_path, projects):
+    shutil.copytree(projects["generic"] / ".github", tmp_path / ".github")
+    return run_step(tmp_path, "checks.yml", "review", "With the tool", workspace=tmp_path)
+
+
+def test_through_a_helper_of_the_step(tmp_path, projects):
+    review(tmp_path, projects)
+
+
+@runs_the_tool
+def test_marked_that_runs_a_step_of_the_tool(tmp_path, projects):
+    workflow_steps.run_step(
+        tmp_path, "checks.yml", "review", "With the tool", workspace=projects["generic"]
+    )
+
+
+def test_that_runs_another_step_in_a_project(tmp_path, projects):
+    workflow_steps.run_step(
+        tmp_path, "checks.yml", "review", "Without it", workspace=projects["generic"]
+    )
+
+
+def test_that_runs_a_step_of_the_tool_without_a_workspace(tmp_path, projects):
+    workflow_steps.run_step(
+        tmp_path, "checks.yml", "review", "With the tool", root=projects["generic"]
+    )
+
+
+def test_that_runs_a_step_of_the_tool_without_a_project(tmp_path):
+    workflow_steps.run_step(
+        tmp_path, "checks.yml", "review", "With the tool", workspace=tmp_path
+    )
+
+
+def test_that_names_its_step_by_a_parameter(tmp_path, projects, step_name):
+    workspace = projects["generic"]
+    workflow_steps.run_step(tmp_path, "checks.yml", "review", step_name, workspace=workspace)
+    workflow_steps.run_step(tmp_path, "checks.yml", "review", workspace=workspace)
+    workflow_steps.run_step(tmp_path, "checks.yml", "review", 1, workspace=workspace)
+    workflow_steps.step(tmp_path, "checks.yml", "review", "With the tool", workspace=workspace)
 """
     code = ["tool.py", "package"]
     scripts = {"scripts/draw.sh"}
+    looked_up = []
 
-    assert unmarked_copies(source, code, scripts) == [
+    def script(name: str, job_id: str, step_name: str) -> str:
+        looked_up.append((name, job_id, step_name))
+        if step_name == "With the tool":
+            return 'python3 .github/blueprint.py review "$PATHS"\n'
+        return "echo review\n"
+
+    assert unmarked_copies(source, code, scripts, script) == [
         "test_that_runs_a_script_of_a_project",
+        "test_that_runs_a_step_of_the_tool",
         "test_that_runs_it_by_its_path",
         "test_that_runs_the_step_of_the_tool",
         "test_that_runs_the_steps_of_the_tool",
@@ -705,14 +812,20 @@ def test_that_runs_a_script_without_a_project(tmp_path):
         "test_through_a_fixture",
         "test_through_a_helper",
         "test_through_a_helper_of_the_projects",
+        "test_through_a_helper_of_the_step",
         "test_through_the_steps_with_the_tool",
         "test_with_a_package",
         "test_with_its_bytes",
         "test_with_the_text_of_its_path",
     ]
+    # Only a step named by constants, in a test that takes projects, is looked up.
+    assert sorted(set(looked_up)) == [
+        ("checks.yml", "review", "With the tool"),
+        ("checks.yml", "review", "Without it"),
+    ]
     # The marker of every test of the module.
     everywhere = "pytestmark = [pytest.mark.mutation_unsafe]\n"
-    assert unmarked_copies(everywhere + source, code, scripts) == []
+    assert unmarked_copies(everywhere + source, code, scripts, script) == []
 
 
 def test_the_scripts_of_a_project_that_start_its_tool(tmp_path: Path) -> None:
