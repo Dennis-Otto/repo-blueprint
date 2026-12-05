@@ -502,9 +502,9 @@ jobs:
           if [[ "$1" != run ]]; then
             exec "$real" "$@"
           fi
-          # What Docker says when the image or the command is wrong, which no second
-          # try changes.
-          lasting='manifest unknown|invalid reference format|unknown flag'
+          # What Docker says when the image, its repository or the command is wrong,
+          # which no second try changes.
+          lasting='manifest unknown|repository does not exist|invalid reference format|unknown flag'
           errors="$(mktemp)"
           trap 'rm -f "$errors"' EXIT
           for attempt in 1 2 3; do

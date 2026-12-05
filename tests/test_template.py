@@ -30576,10 +30576,18 @@ def test_a_registry_that_never_gives_the_image_fails_as_an_outage(
         "docker: Error response from daemon: manifest for"
         " ghcr.io/renovatebot/renovate:44.258.2 not found: manifest unknown: manifest"
         " unknown\n",
+        "docker: Error response from daemon: pull access denied for renovate/renovat,"
+        " repository does not exist or may require 'docker login': denied: requested"
+        " access to the resource is denied\n",
         "docker: invalid reference format.\nSee 'docker run --help'.\n",
         "unknown flag: --rmm\nSee 'docker run --help'.\n",
     ],
-    ids=["an image that the registry doesn't know", "a wrong name", "a wrong flag"],
+    ids=[
+        "an image that the registry doesn't know",
+        "a repository that doesn't exist",
+        "a wrong name",
+        "a wrong flag",
+    ],
 )
 def test_docker_passes_on_an_error_that_no_second_try_changes_at_once(
     tmp_path: Path,
