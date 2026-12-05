@@ -50,7 +50,7 @@ hide:
 
     ---
 
-    Renovate, das der Blueprint mehrmals am Tag ausführt: Actions und Abhängigkeiten eine Woche nach ihrem Release und ein Image, für das seine Registry kein Datum seines Releases nennt, und die Pakete von Playwright, die die Browser eines solchen Images starten, bei seinem nächsten Lauf, montags, sofort ein Update, das eine Schwachstelle behebt, oder den neuen Commit eines Branches, dem eine Action folgt. Jedes Update, auch ein Major-Update, und die wöchentliche Auffrischung der Lock-Dateien aus Versionen, die eine Woche alt sind, mergen sich selbst, sobald alle Prüfungen grün sind. Renovate hält kein Issue offen.
+    Renovate, das der Blueprint mehrmals am Tag ausführt: Actions und Abhängigkeiten eine Woche nach ihrem Release und ein Image, für das seine Registry kein Datum seines Releases nennt, und die Pakete von Playwright, die die Browser eines solchen Images starten, bei seinem nächsten Lauf, montags, sofort ein Update, das eine Schwachstelle eines Pakets behebt, das ein Manifest wie `package.json` nennt, oder den neuen Commit eines Branches, dem eine Action folgt; ein indirektes Paket kommt mit der wöchentlichen Auffrischung der Lock-Dateien, oder mit einem Override, solange die Pakete, die es verlangen, keine Behebung zulassen. Jedes Update, auch ein Major-Update, und die wöchentliche Auffrischung der Lock-Dateien aus Versionen, die eine Woche alt sind, mergen sich selbst, sobald alle Prüfungen grün sind. Renovate hält kein Issue offen.
 
 - :material-robot-outline:{ .lg .middle } **Issues**
 
