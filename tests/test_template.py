@@ -12894,17 +12894,18 @@ def test_renovate_tries_no_fix_of_what_osv_scanner_accepts(
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-# The advisory of picomatch that no version fixes (repo-blueprint#1018), in the lock
-# files of the tools that bring picomatch.
-PICOMATCH = "GHSA-fc5q-39xc-vjpf"
+# The advisory of picomatch that these files accepted (repo-blueprint#1018) until
+# GitHub withdrew it as no security issue (repo-blueprint#1231): an entry for it
+# accepts nothing and only keeps the warning of its end alive.
+WITHDRAWN = "GHSA-fc5q-39xc-vjpf"
 
 
 @pytest.mark.parametrize("kind", KINDS)
-def test_the_tools_of_the_prose_accept_only_the_advisory_of_picomatch(
+def test_the_tools_of_the_prose_take_the_acceptances_of_the_blueprint(
     projects: dict[str, Path], kind: str
 ) -> None:
-    # The acceptance beside the lock file of the spelling hint is the blueprint's own,
-    # in every kind of project, where OSV-Scanner reads it.
+    # The acceptances beside the lock file of the spelling hint are the blueprint's
+    # own, in every kind of project, where OSV-Scanner reads them.
     project = projects[kind]
     accepted = ".github/prose/osv-scanner.toml"
     blueprint = (ROOT / accepted).read_text(encoding="utf-8")
@@ -12914,26 +12915,35 @@ def test_the_tools_of_the_prose_accept_only_the_advisory_of_picomatch(
 
 
 @pytest.mark.parametrize(
-    "config", [".github/prose/osv-scanner.toml", "stacks/worker/osv-scanner.toml"]
+    "config",
+    [
+        ".github/prose/osv-scanner.toml",
+        "stacks/worker/osv-scanner.toml",
+        "stacks/electron/osv-scanner.toml",
+    ],
 )
 def test_an_advisory_without_a_fix_is_accepted_alone_and_ends(config: str) -> None:
-    # One advisory, by its id, with its reason and an end, after which OSV-Scanner
-    # reports it again; no version with every advisory, which would write a rule of
-    # Renovate that holds back the update that fixes it.
-    data = tomllib.loads((ROOT / config).read_text(encoding="utf-8"))
-    assert set(data) == {"IgnoredVulns"}
-    [entry] = data["IgnoredVulns"]
-    assert entry["id"] == PICOMATCH
-    assert set(entry) == {"id", "ignoreUntil", "reason"}
-    assert entry["ignoreUntil"] - datetime.date(2026, 11, 17) <= datetime.timedelta(
-        days=31
-    )
-    assert "picomatch" in entry["reason"]
-    # The lock file beside it has the package that the advisory names.
-    lock = json.loads((ROOT / config).with_name("package-lock.json").read_text("utf-8"))
-    assert "node_modules/picomatch" in lock["packages"]
+    # Each entry accepts one advisory, by its id, with its reason and an end at most a
+    # month ahead, after which OSV-Scanner reports it again; no version with every
+    # advisory, which would write a rule of Renovate that holds back the update that
+    # fixes it. A file with only its comments accepts nothing.
+    text = (ROOT / config).read_text(encoding="utf-8")
+    data = tomllib.loads(text)
+    assert set(data) <= {"IgnoredVulns"}
     preset = (ROOT / ".github/renovate-accepted.json5").read_text(encoding="utf-8")
-    assert "picomatch" not in preset
+    latest = datetime.date.today() + datetime.timedelta(days=31)
+    for entry in data.get("IgnoredVulns", []):
+        [end] = {"ignoreUntil", "effectiveUntil"} & set(entry)
+        assert set(entry) == {"id", end, "reason"}, entry["id"]
+        # TOML gives a date, or a datetime when the end has a time of day.
+        until = entry[end]
+        if isinstance(until, datetime.datetime):
+            until = until.date()
+        assert until <= latest, entry["id"]
+        assert entry["reason"].strip(), entry["id"]
+        assert entry["id"] not in preset
+    # An acceptance of an advisory that GitHub withdrew is deleted, not moved.
+    assert WITHDRAWN not in text
 
 
 # The packages of the build of an Electron app whose advisories no version that its

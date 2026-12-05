@@ -5,9 +5,9 @@
 # An entry of [[IgnoredVulns]] accepts one advisory, by its id, until ignoreUntil, after
 # which OSV-Scanner reports it again and a person looks again; every other advisory
 # still fails the scan. It writes no rule of Renovate, so the update that fixes it
-# comes as any other: delete the entry with it. The job of the Release workflow closes
-# the Dependabot alert with the reason, and the weekly run of OSV-Scanner on main warns
-# two weeks before the date.
+# comes as any other: delete the entry with it. The job dependabot alerts of the
+# Release workflow, which runs on every push to main and every day, closes the
+# Dependabot alert with the reason and warns two weeks before the date.
 # https://github.com/Dennis-Otto/repo-blueprint
 
 [[IgnoredVulns]]
