@@ -161,6 +161,7 @@ from blueprint.site_check import annotation as site_annotation
 from blueprint.site_check import check as check_site
 from blueprint.site_check import map_rule
 from blueprint.stale_runs import cancel_stale_runs
+from blueprint.unreleased import close_unreleased
 from blueprint.update import SOURCE, Outdated, update_pull_request
 from blueprint.vex import openvex
 from blueprint.workflows import COMMAND as REGISTER_COMMAND
@@ -2367,6 +2368,16 @@ def add_changelog_parsers(
         "into its description, for release-please, which might not parse its squash "
         "commit (the release bot)",
     )
+    unreleased_parser = commands.add_parser(
+        "unreleased-fixes",
+        help="close each issue labeled fixed-in-next-release whose every fix makes no "
+        "release, such as a docs or chore change, after the issue lifecycle",
+    )
+    unreleased_parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="only say which issues the bot would close",
+    )
     release_parser = commands.add_parser(
         "release", help="the release pull request, for the release bot"
     )
@@ -3829,6 +3840,12 @@ def main(
             return 0
         if arguments.command == "release":
             return release_command(api, repo, arguments, root)
+        if arguments.command == "unreleased-fixes":
+            closing = close_unreleased(api, repo, root, dry_run=arguments.dry_run)
+            for warning in closing.warnings:
+                print(warning, file=sys.stderr)
+            print("\n".join(closing.summary))
+            return 1 if closing.warnings else 0
         if arguments.command == "workflows":
             print(register_workflows(api, repo))
             return 0

@@ -71,6 +71,7 @@ import yaml
 from jinja2.sandbox import SandboxedEnvironment
 
 import reference
+from blueprint.coach import PREFIX as COACH_PREFIX
 from blueprint.migrate import moved_lines
 from blueprint.update import BRANCH, MARKERS
 
@@ -122,6 +123,8 @@ TOOLS = "The tools of the repository"
 UPDATE_MESSAGE = "chore: update the blueprint"
 # Up to this many of the findings of a step name what failed.
 SHOWN = 10
+# The line with which scripts/check.sh starts each of its steps.
+STEP = re.compile(r"^== (.+?)\s*$", re.MULTILINE)
 
 Fetch = Callable[[str], str]
 Sleep = Callable[[float], None]
@@ -707,12 +710,14 @@ class Outcome:
         return self.steps[-1] if self.steps else CHECKS
 
     def found(self) -> list[str]:
-        """What failed: the errors that the checks annotate, as the files of a pull
-        request show them, else the tests that pytest names, else the last lines."""
+        """What failed in the step that failed: the errors that the checks annotate,
+        as the files of a pull request show them, else the tests that pytest names,
+        else the checks that say FAIL, else its last lines before the PR coach's."""
+        output = self.failing()
         errors = []
         for match in re.finditer(
             r"^::error(?: (?P<properties>[^:]*))?::(?P<message>.*?)\r?$",
-            self.output,
+            output,
             re.MULTILINE,
         ):
             properties = dict(
@@ -724,14 +729,31 @@ class Outcome:
             message = unescape(match["message"])
             errors.append(f"{where}: {message}" if where else message)
         if not errors:
-            errors = re.findall(r"^FAILED (.+?)\r?$", self.output, re.MULTILINE)
+            errors = re.findall(r"^FAILED (.+?)\r?$", output, re.MULTILINE)
         if not errors:
+            # A check of the scripts such as `FAIL: demo.yml: …`, or Jest's `FAIL  path`.
+            errors = re.findall(r"^FAIL:?\s+(.+?)\r?$", output, re.MULTILINE)
+        if not errors:
+            # scripts/check.sh ends a failure with the block of the PR coach, which
+            # explains the step but doesn't say what failed in it.
+            lines = output.splitlines()
+            coach = next(
+                (n for n, line in enumerate(lines) if line.startswith(COACH_PREFIX)),
+                len(lines),
+            )
             errors = [
                 line.strip()
-                for line in self.output.splitlines()
-                if line.strip() and not line.startswith("== ")
+                for line in lines[:coach]
+                if line.strip() and not line.startswith(("== ", "::"))
             ][-3:]
         return list(dict.fromkeys(errors))[:SHOWN]
+
+    def failing(self) -> str:
+        """The output of the last step that scripts/check.sh started, from its line
+        `== NAME` on, which is the one that failed: a line of a step that passed is
+        never what failed."""
+        starts = [match.start() for match in STEP.finditer(self.output)]
+        return self.output[starts[-1] :] if starts else self.output
 
 
 def unescape(text: str) -> str:
@@ -814,7 +836,7 @@ def check(
 
 def steps_of(output: str) -> list[str]:
     """The steps that scripts/check.sh started, by the line `== NAME` of each."""
-    return re.findall(r"^== (.+?)\s*$", output, re.MULTILINE)
+    return [match[1] for match in STEP.finditer(output)]
 
 
 @dataclass(frozen=True)

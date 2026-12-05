@@ -92,6 +92,7 @@ from blueprint.best_practices import (
     Difference,
     anchors,
     edit_url,
+    repository_license,
 )
 from blueprint.binaries import UNREVIEWABLE, Binary, binaries
 from blueprint.bot_health import (
@@ -4082,6 +4083,19 @@ def test_several_copyright_holders(tmp_path: Path) -> None:
         "2026 Dennis Otto",
         "Contributors to Demo",
     ]
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_the_license_of_every_file_is_the_one_that_bestpractices_dev_should_give(
+    projects: Mapping[str, Path], kind: str
+) -> None:
+    # The bot of the entry on bestpractices.dev compares its license with the
+    # annotation `path = "**"` of REUSE.toml, which gives the answer license.
+    project = projects[kind]
+    reuse = tomllib.loads((project / "REUSE.toml").read_text(encoding="utf-8"))
+
+    assert reuse["annotations"][0]["path"] == "**"
+    assert repository_license(project) == answers_of(project)["license"]
 
 
 @pytest.mark.parametrize("kind", KINDS)
@@ -16362,6 +16376,13 @@ ISSUE_ASSISTANT_TOP = (
     "# This file belongs to the blueprint, whose updates change it: the hosts and the "
     "files\n# of this project go into config.project.toml, which adds to them.\n"
 )
+# The sentences of [releases] on the issues whose every fix makes no release, which
+# came after 1.18.3 as well (decision 1234).
+ISSUE_ASSISTANT_UNRELEASED = (
+    " An issue whose\n# every fix makes no release, such as a docs or chore change,"
+    " closes at once by the\n# workflow Unreleased fixes, except in a template"
+    " (decision 1234 of the blueprint)."
+)
 # The keys at the end of config.toml with which install writes Issue lifecycle without
 # its start after every run of Release, as the release starts the sweep itself
 # (decision 0182), Findings for the scans of main alone, as After the checks
@@ -16410,13 +16431,14 @@ def test_the_move_gives_a_real_repository_the_config_of_the_template_again(
     shutil.copy(projects[kind] / ".copier-answers.yml", tmp_path)
     assert migrate(tmp_path, True)
     # What the template renders, but for the lines at the top and the key at the end
-    # that came after 1.18.3: the update brings them without a conflict, and the next
-    # one changes the lists.
+    # that came after 1.18.3, and the sentences of [releases] that came later: the update
+    # brings them without a conflict, and the next one changes the lists.
     rendered = (projects[kind] / ISSUE_ASSISTANT).read_text(encoding="utf-8")
     assert rendered.endswith(ISSUE_ASSISTANT_SWEEP)
+    assert ISSUE_ASSISTANT_UNRELEASED in rendered
     assert (tmp_path / ISSUE_ASSISTANT).read_text(encoding="utf-8") == rendered.replace(
         ISSUE_ASSISTANT_TOP, ""
-    ).removesuffix(ISSUE_ASSISTANT_SWEEP)
+    ).replace(ISSUE_ASSISTANT_UNRELEASED, "").removesuffix(ISSUE_ASSISTANT_SWEEP)
 
 
 # The badge that the README of the issue assistant offers to a repository that uses
@@ -29434,6 +29456,50 @@ def test_every_kind_starts_the_followers_of_a_release_alike(
         (project / ".github/issue-assistant/config.toml").read_text("utf-8")
     )
     assert config["releases"]["sweep_after_release_workflow"] is False
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_every_kind_closes_an_issue_whose_fix_makes_no_release(
+    projects: Mapping[str, Path], kind: str
+) -> None:
+    # Right after each run of Issue lifecycle, which labels the fixed issues, a
+    # workflow of its own closes those whose every fix makes no release: Issue
+    # lifecycle stays the issue assistant's template, which its check keeps as it is
+    # (decision 1234).
+    project = projects[kind]
+    rendered = workflows(project)
+    unreleased = rendered["unreleased-fixes.yml"]
+    assert unreleased == workflows(ROOT)["unreleased-fixes.yml"]
+    events = parse(unreleased)["on"]
+    lifecycle = parse(rendered["issue-lifecycle.yml"])
+    assert events["workflow_run"] == {
+        "workflows": [lifecycle["name"]],
+        "types": ["completed"],
+    }
+    assert set(lifecycle["jobs"]) == {"lifecycle"}
+    assert events["workflow_dispatch"]["inputs"]["dry_run"]["default"] is True
+    close = job_in(unreleased, "close")
+    assert close["permissions"] == {
+        "contents": "read",
+        "issues": "write",
+        "pull-requests": "read",
+    }
+    # Not after a failed run, nor after one by hand, which may be a dry run.
+    assert "github.event.workflow_run.conclusion == 'success'" in close["if"]
+    assert "github.event.workflow_run.event != 'workflow_dispatch'" in close["if"]
+    step = step_named(close, "Close the issues whose every fix makes no release")
+    assert step["env"]["DRY_RUN"] == "${{ inputs.dry_run || false }}"
+    assert "unreleased-fixes" in step["run"]
+    assert "--dry-run" in step["run"]
+    assert (project / ".github/blueprint/unreleased.py").is_file()
+    # The documents say when a fixed issue closes.
+    for name in ("SUPPORT.md", "AGENTS.md", "CONTRIBUTING.md"):
+        assert "closes it at once" in (project / name).read_text("utf-8"), name
+    assert "or at once when the type of the title makes no release" in (
+        project / ".github/pull_request_template.md"
+    ).read_text("utf-8")
+    config = (project / ".github/issue-assistant/config.toml").read_text("utf-8")
+    assert "workflow Unreleased fixes, except in a template" in config
 
 
 # The jobs of After the checks that dismiss the accepted alerts of a pull request after
