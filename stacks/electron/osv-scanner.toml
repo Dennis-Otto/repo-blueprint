@@ -1,0 +1,304 @@
+# The advisories that OSV-Scanner accepts in package-lock.json beside this file, the
+# tools of an Electron app: OSV-Scanner reads the osv-scanner.toml in the folder of each
+# lock file, and a new Electron app gets this file in its root, beside its lock file.
+#
+# An entry of [[IgnoredVulns]] accepts one advisory, by its id, until ignoreUntil, after
+# which OSV-Scanner reports it again and a person looks again; every other advisory
+# still fails the scan. It writes no rule of Renovate, so the update that fixes it
+# comes as any other: delete the entry with it. The job of the Release workflow closes
+# the Dependabot alert with the reason, and the weekly run of OSV-Scanner on main warns
+# two weeks before the date.
+# https://github.com/Dennis-Otto/repo-blueprint
+
+[[IgnoredVulns]]
+# CVE-2026-144291: glob, an absolute ignore is skipped when the root has braces.
+id = "GHSA-c6wh-w8c3-cv3g"
+ignoreUntil = 2027-01-05
+reason = """No version of glob 7 fixes the advisory, only glob 14.0.6, which only
+@electron/asar 4 asks for: app-builder-lib (electron-builder) pins @electron/asar 3.4.1
+on 2026-12-05. glob comes here with @electron/asar, which packs the app into its
+archive, and with rimraf 2 under electron-winstaller, which builds the installer for
+Windows: tools of the build, on the machine of a developer and in the jobs of the
+installers. The app ships only electron-updater, and the lock file marks glob as a
+tool of development, so nothing of it reaches a user. The update of electron-builder
+that takes @electron/asar 4 brings a fixed version."""
+
+[[IgnoredVulns]]
+# CVE-2026-140252: tar, a synchronous unpack never ends after a failing entry.
+id = "GHSA-25mm-r35j-6hgm"
+ignoreUntil = 2027-01-05
+reason = """No version of tar 7 fixes the advisory, only tar 8, whose new API has no
+callbacks and no streams: every version of app-builder-lib (electron-builder) and of
+node-gyp asks for tar 7 on 2026-12-05. tar comes here only with app-builder-lib, which
+unpacks the archives of Electron and its tools that it downloads, and with node-gyp
+under @electron/rebuild, which unpacks the headers of Node: tools of the build, on the
+machine of a developer and in the jobs of the installers. The app ships only
+electron-updater, and the lock file marks tar as a tool of development, so nothing of
+it reaches a user. The update of electron-builder that asks for tar 8 brings a fixed
+version."""
+
+[[IgnoredVulns]]
+# CVE-2026-140250: tar, chained symbolic links lead out of the folder of the unpack.
+id = "GHSA-3wwj-8j6r-q339"
+ignoreUntil = 2027-01-05
+reason = """No version of tar 7 fixes the advisory, only tar 8, whose new API has no
+callbacks and no streams: every version of app-builder-lib (electron-builder) and of
+node-gyp asks for tar 7 on 2026-12-05. tar comes here only with app-builder-lib, which
+unpacks the archives of Electron and its tools that it downloads, and with node-gyp
+under @electron/rebuild, which unpacks the headers of Node: tools of the build, on the
+machine of a developer and in the jobs of the installers. The app ships only
+electron-updater, and the lock file marks tar as a tool of development, so nothing of
+it reaches a user. The update of electron-builder that asks for tar 8 brings a fixed
+version."""
+
+[[IgnoredVulns]]
+# CVE-2026-140249: tar, a chain of symbolic links leads out of the folder.
+id = "GHSA-4pf9-5fpx-xmr6"
+ignoreUntil = 2027-01-05
+reason = """No version of tar 7 fixes the advisory, only tar 8, whose new API has no
+callbacks and no streams: every version of app-builder-lib (electron-builder) and of
+node-gyp asks for tar 7 on 2026-12-05. tar comes here only with app-builder-lib, which
+unpacks the archives of Electron and its tools that it downloads, and with node-gyp
+under @electron/rebuild, which unpacks the headers of Node: tools of the build, on the
+machine of a developer and in the jobs of the installers. The app ships only
+electron-updater, and the lock file marks tar as a tool of development, so nothing of
+it reaches a user. The update of electron-builder that asks for tar 8 brings a fixed
+version."""
+
+[[IgnoredVulns]]
+# CVE-2026-140248: tar, the target of a nested symbolic link leads out of the folder.
+id = "GHSA-6wwr-g865-f46r"
+ignoreUntil = 2027-01-05
+reason = """No version of tar 7 fixes the advisory, only tar 8, whose new API has no
+callbacks and no streams: every version of app-builder-lib (electron-builder) and of
+node-gyp asks for tar 7 on 2026-12-05. tar comes here only with app-builder-lib, which
+unpacks the archives of Electron and its tools that it downloads, and with node-gyp
+under @electron/rebuild, which unpacks the headers of Node: tools of the build, on the
+machine of a developer and in the jobs of the installers. The app ships only
+electron-updater, and the lock file marks tar as a tool of development, so nothing of
+it reaches a user. The update of electron-builder that asks for tar 8 brings a fixed
+version."""
+
+[[IgnoredVulns]]
+# CVE-2026-140241: tar, a zstd header ends the process where Node has no zstd.
+id = "GHSA-72fp-85cc-g945"
+ignoreUntil = 2027-01-05
+reason = """No version of tar 7 fixes the advisory, only tar 8, whose new API has no
+callbacks and no streams: every version of app-builder-lib (electron-builder) and of
+node-gyp asks for tar 7 on 2026-12-05. tar comes here only with app-builder-lib, which
+unpacks the archives of Electron and its tools that it downloads, and with node-gyp
+under @electron/rebuild, which unpacks the headers of Node: tools of the build, on the
+machine of a developer and in the jobs of the installers. The app ships only
+electron-updater, and the lock file marks tar as a tool of development, so nothing of
+it reaches a user. The update of electron-builder that asks for tar 8 brings a fixed
+version."""
+
+[[IgnoredVulns]]
+# CVE-2026-140240: tar, a small archive exhausts memory or CPU through reserved paths.
+id = "GHSA-7c32-79xj-j3jp"
+ignoreUntil = 2027-01-05
+reason = """No version of tar 7 fixes the advisory, only tar 8, whose new API has no
+callbacks and no streams: every version of app-builder-lib (electron-builder) and of
+node-gyp asks for tar 7 on 2026-12-05. tar comes here only with app-builder-lib, which
+unpacks the archives of Electron and its tools that it downloads, and with node-gyp
+under @electron/rebuild, which unpacks the headers of Node: tools of the build, on the
+machine of a developer and in the jobs of the installers. The app ships only
+electron-updater, and the lock file marks tar as a tool of development, so nothing of
+it reaches a user. The update of electron-builder that asks for tar 8 brings a fixed
+version."""
+
+[[IgnoredVulns]]
+# CVE-2026-140229: tar, memory without bound past the limit of the decompression ratio.
+id = "GHSA-9239-v992-p74f"
+ignoreUntil = 2027-01-05
+reason = """No version of tar 7 fixes the advisory, only tar 8, whose new API has no
+callbacks and no streams: every version of app-builder-lib (electron-builder) and of
+node-gyp asks for tar 7 on 2026-12-05. tar comes here only with app-builder-lib, which
+unpacks the archives of Electron and its tools that it downloads, and with node-gyp
+under @electron/rebuild, which unpacks the headers of Node: tools of the build, on the
+machine of a developer and in the jobs of the installers. The app ships only
+electron-updater, and the lock file marks tar as a tool of development, so nothing of
+it reaches a user. The update of electron-builder that asks for tar 8 brings a fixed
+version."""
+
+[[IgnoredVulns]]
+# CVE-2026-140251: tar, an unpack waits forever on a link to its own parent.
+id = "GHSA-98v3-7xjr-fg83"
+ignoreUntil = 2027-01-05
+reason = """No version of tar 7 fixes the advisory, only tar 8, whose new API has no
+callbacks and no streams: every version of app-builder-lib (electron-builder) and of
+node-gyp asks for tar 7 on 2026-12-05. tar comes here only with app-builder-lib, which
+unpacks the archives of Electron and its tools that it downloads, and with node-gyp
+under @electron/rebuild, which unpacks the headers of Node: tools of the build, on the
+machine of a developer and in the jobs of the installers. The app ships only
+electron-updater, and the lock file marks tar as a tool of development, so nothing of
+it reaches a user. The update of electron-builder that asks for tar 8 brings a fixed
+version."""
+
+[[IgnoredVulns]]
+# CVE-2026-140231: tar, data and empty entries are held in memory without bound.
+id = "GHSA-9hmx-4f52-v64x"
+ignoreUntil = 2027-01-05
+reason = """No version of tar 7 fixes the advisory, only tar 8, whose new API has no
+callbacks and no streams: every version of app-builder-lib (electron-builder) and of
+node-gyp asks for tar 7 on 2026-12-05. tar comes here only with app-builder-lib, which
+unpacks the archives of Electron and its tools that it downloads, and with node-gyp
+under @electron/rebuild, which unpacks the headers of Node: tools of the build, on the
+machine of a developer and in the jobs of the installers. The app ships only
+electron-updater, and the lock file marks tar as a tool of development, so nothing of
+it reaches a user. The update of electron-builder that asks for tar 8 brings a fixed
+version."""
+
+[[IgnoredVulns]]
+# CVE-2026-140239: tar, a global PAX header sets a link past the strict mode.
+id = "GHSA-ffhw-4r4q-5cwv"
+ignoreUntil = 2027-01-05
+reason = """No version of tar 7 fixes the advisory, only tar 8, whose new API has no
+callbacks and no streams: every version of app-builder-lib (electron-builder) and of
+node-gyp asks for tar 7 on 2026-12-05. tar comes here only with app-builder-lib, which
+unpacks the archives of Electron and its tools that it downloads, and with node-gyp
+under @electron/rebuild, which unpacks the headers of Node: tools of the build, on the
+machine of a developer and in the jobs of the installers. The app ships only
+electron-updater, and the lock file marks tar as a tool of development, so nothing of
+it reaches a user. The update of electron-builder that asks for tar 8 brings a fixed
+version."""
+
+[[IgnoredVulns]]
+# CVE-2026-140247: tar, '..' after a symbolic link leads out of the folder.
+id = "GHSA-gvrf-jx37-rjv5"
+ignoreUntil = 2027-01-05
+reason = """No version of tar 7 fixes the advisory, only tar 8, whose new API has no
+callbacks and no streams: every version of app-builder-lib (electron-builder) and of
+node-gyp asks for tar 7 on 2026-12-05. tar comes here only with app-builder-lib, which
+unpacks the archives of Electron and its tools that it downloads, and with node-gyp
+under @electron/rebuild, which unpacks the headers of Node: tools of the build, on the
+machine of a developer and in the jobs of the installers. The app ships only
+electron-updater, and the lock file marks tar as a tool of development, so nothing of
+it reaches a user. The update of electron-builder that asks for tar 8 brings a fixed
+version."""
+
+[[IgnoredVulns]]
+# CVE-2026-140246: tar, a backslash in a symbolic link leads out of the folder.
+id = "GHSA-hqgx-p3r3-2cfg"
+ignoreUntil = 2027-01-05
+reason = """No version of tar 7 fixes the advisory, only tar 8, whose new API has no
+callbacks and no streams: every version of app-builder-lib (electron-builder) and of
+node-gyp asks for tar 7 on 2026-12-05. tar comes here only with app-builder-lib, which
+unpacks the archives of Electron and its tools that it downloads, and with node-gyp
+under @electron/rebuild, which unpacks the headers of Node: tools of the build, on the
+machine of a developer and in the jobs of the installers. The app ships only
+electron-updater, and the lock file marks tar as a tool of development, so nothing of
+it reaches a user. The update of electron-builder that asks for tar 8 brings a fixed
+version."""
+
+[[IgnoredVulns]]
+# CVE-2026-140245: tar, a path ending in '/.' leads a link out of the folder.
+id = "GHSA-jmj2-9c5q-vw73"
+ignoreUntil = 2027-01-05
+reason = """No version of tar 7 fixes the advisory, only tar 8, whose new API has no
+callbacks and no streams: every version of app-builder-lib (electron-builder) and of
+node-gyp asks for tar 7 on 2026-12-05. tar comes here only with app-builder-lib, which
+unpacks the archives of Electron and its tools that it downloads, and with node-gyp
+under @electron/rebuild, which unpacks the headers of Node: tools of the build, on the
+machine of a developer and in the jobs of the installers. The app ships only
+electron-updater, and the lock file marks tar as a tool of development, so nothing of
+it reaches a user. The update of electron-builder that asks for tar 8 brings a fixed
+version."""
+
+[[IgnoredVulns]]
+# CVE-2026-140244: tar, a nested symbolic link and '..' lead out of the folder.
+id = "GHSA-mhqm-9wj8-w7r4"
+ignoreUntil = 2027-01-05
+reason = """No version of tar 7 fixes the advisory, only tar 8, whose new API has no
+callbacks and no streams: every version of app-builder-lib (electron-builder) and of
+node-gyp asks for tar 7 on 2026-12-05. tar comes here only with app-builder-lib, which
+unpacks the archives of Electron and its tools that it downloads, and with node-gyp
+under @electron/rebuild, which unpacks the headers of Node: tools of the build, on the
+machine of a developer and in the jobs of the installers. The app ships only
+electron-updater, and the lock file marks tar as a tool of development, so nothing of
+it reaches a user. The update of electron-builder that asks for tar 8 brings a fixed
+version."""
+
+[[IgnoredVulns]]
+# CVE-2026-140238: tar, a line break in a PAX header forges the attributes of an entry.
+id = "GHSA-mpg7-vg3p-wc3m"
+ignoreUntil = 2027-01-05
+reason = """No version of tar 7 fixes the advisory, only tar 8, whose new API has no
+callbacks and no streams: every version of app-builder-lib (electron-builder) and of
+node-gyp asks for tar 7 on 2026-12-05. tar comes here only with app-builder-lib, which
+unpacks the archives of Electron and its tools that it downloads, and with node-gyp
+under @electron/rebuild, which unpacks the headers of Node: tools of the build, on the
+machine of a developer and in the jobs of the installers. The app ships only
+electron-updater, and the lock file marks tar as a tool of development, so nothing of
+it reaches a user. The update of electron-builder that asks for tar 8 brings a fixed
+version."""
+
+[[IgnoredVulns]]
+# CVE-2026-140237: tar, a PAX size applied again smuggles a file into an entry.
+id = "GHSA-p96f-8xj2-g85p"
+ignoreUntil = 2027-01-05
+reason = """No version of tar 7 fixes the advisory, only tar 8, whose new API has no
+callbacks and no streams: every version of app-builder-lib (electron-builder) and of
+node-gyp asks for tar 7 on 2026-12-05. tar comes here only with app-builder-lib, which
+unpacks the archives of Electron and its tools that it downloads, and with node-gyp
+under @electron/rebuild, which unpacks the headers of Node: tools of the build, on the
+machine of a developer and in the jobs of the installers. The app ships only
+electron-updater, and the lock file marks tar as a tool of development, so nothing of
+it reaches a user. The update of electron-builder that asks for tar 8 brings a fixed
+version."""
+
+[[IgnoredVulns]]
+# CVE-2026-140236: tar, the size of a PAX header frames the meta entries of GNU and PAX.
+id = "GHSA-qv2w-fc3h-pm27"
+ignoreUntil = 2027-01-05
+reason = """No version of tar 7 fixes the advisory, only tar 8, whose new API has no
+callbacks and no streams: every version of app-builder-lib (electron-builder) and of
+node-gyp asks for tar 7 on 2026-12-05. tar comes here only with app-builder-lib, which
+unpacks the archives of Electron and its tools that it downloads, and with node-gyp
+under @electron/rebuild, which unpacks the headers of Node: tools of the build, on the
+machine of a developer and in the jobs of the installers. The app ships only
+electron-updater, and the lock file marks tar as a tool of development, so nothing of
+it reaches a user. The update of electron-builder that asks for tar 8 brings a fixed
+version."""
+
+[[IgnoredVulns]]
+# CVE-2026-140235: tar, PAX headers split at line breaks drop records and forge fields.
+id = "GHSA-rgjp-p5j7-w36x"
+ignoreUntil = 2027-01-05
+reason = """No version of tar 7 fixes the advisory, only tar 8, whose new API has no
+callbacks and no streams: every version of app-builder-lib (electron-builder) and of
+node-gyp asks for tar 7 on 2026-12-05. tar comes here only with app-builder-lib, which
+unpacks the archives of Electron and its tools that it downloads, and with node-gyp
+under @electron/rebuild, which unpacks the headers of Node: tools of the build, on the
+machine of a developer and in the jobs of the installers. The app ships only
+electron-updater, and the lock file marks tar as a tool of development, so nothing of
+it reaches a user. The update of electron-builder that asks for tar 8 brings a fixed
+version."""
+
+[[IgnoredVulns]]
+# CVE-2026-140234: tar, names cut at a NUL byte differ and crash an unpack.
+id = "GHSA-wpwg-r92p-fjjh"
+ignoreUntil = 2027-01-05
+reason = """No version of tar 7 fixes the advisory, only tar 8, whose new API has no
+callbacks and no streams: every version of app-builder-lib (electron-builder) and of
+node-gyp asks for tar 7 on 2026-12-05. tar comes here only with app-builder-lib, which
+unpacks the archives of Electron and its tools that it downloads, and with node-gyp
+under @electron/rebuild, which unpacks the headers of Node: tools of the build, on the
+machine of a developer and in the jobs of the installers. The app ships only
+electron-updater, and the lock file marks tar as a tool of development, so nothing of
+it reaches a user. The update of electron-builder that asks for tar 8 brings a fixed
+version."""
+
+[[IgnoredVulns]]
+# CVE-2026-140230: tar, deep targets of links take memory until the process dies.
+id = "GHSA-xm6h-2993-3ch9"
+ignoreUntil = 2027-01-05
+reason = """No version of tar 7 fixes the advisory, only tar 8, whose new API has no
+callbacks and no streams: every version of app-builder-lib (electron-builder) and of
+node-gyp asks for tar 7 on 2026-12-05. tar comes here only with app-builder-lib, which
+unpacks the archives of Electron and its tools that it downloads, and with node-gyp
+under @electron/rebuild, which unpacks the headers of Node: tools of the build, on the
+machine of a developer and in the jobs of the installers. The app ships only
+electron-updater, and the lock file marks tar as a tool of development, so nothing of
+it reaches a user. The update of electron-builder that asks for tar 8 brings a fixed
+version."""

@@ -12849,11 +12849,13 @@ def test_renovate_tries_no_fix_of_what_osv_scanner_accepts(
     # Home Assistant pins packages such as Pillow for the tests of every integration,
     # so a new one accepts what the blueprint accepts in stacks/home-assistant/, in the
     # root, where its requirements-test.txt is; a new Cloudflare Worker accepts what
-    # the blueprint accepts in stacks/worker/, beside its package-lock.json.
+    # the blueprint accepts in stacks/worker/, and a new Electron app what it accepts
+    # in stacks/electron/, beside its package-lock.json.
     accepted = project / "osv-scanner.toml"
     stacks = {
         "home-assistant": ("home-assistant", "requirements-test.txt"),
         "cloudflare-worker": ("worker", "package-lock.json"),
+        "electron-app": ("electron", "package-lock.json"),
     }
     assert accepted.is_file() == (kind in stacks)
     blueprint = ""
@@ -12932,6 +12934,47 @@ def test_an_advisory_without_a_fix_is_accepted_alone_and_ends(config: str) -> No
     assert "node_modules/picomatch" in lock["packages"]
     preset = (ROOT / ".github/renovate-accepted.json5").read_text(encoding="utf-8")
     assert "picomatch" not in preset
+
+
+# The packages of the build of an Electron app whose advisories no version that its
+# tools ask for fixes yet (repo-blueprint#1232): tar 7 under electron-builder and
+# node-gyp, glob 7 under @electron/asar 3 and rimraf 2.
+ELECTRON_ACCEPTED = ("tar", "glob")
+
+
+def test_the_build_of_an_electron_app_accepts_advisories_alone_and_for_a_month() -> (
+    None
+):
+    # One advisory per entry, by its id, with its reason and an end at most a month
+    # after the day on which its reason found no fix, after which OSV-Scanner reports
+    # it again. The ids come from a scan of that day, so the test holds no list of
+    # them; no version with every advisory, which would write a rule of Renovate that
+    # holds back its fix.
+    config = ROOT / "stacks/electron/osv-scanner.toml"
+    data = tomllib.loads(config.read_text(encoding="utf-8"))
+    assert set(data) == {"IgnoredVulns"}
+    entries = data["IgnoredVulns"]
+    assert entries
+    ids = [entry["id"] for entry in entries]
+    assert len(ids) == len(set(ids))
+    for entry in entries:
+        assert set(entry) == {"id", "ignoreUntil", "reason"}, entry["id"]
+        assert re.fullmatch(r"GHSA(-[23456789cfghjmpqrvwx]{4}){3}", entry["id"])
+        [day] = re.findall(r"\bon (\d{4}-\d\d-\d\d)\b", entry["reason"])
+        written = datetime.date.fromisoformat(day)
+        assert written >= datetime.date(2026, 12, 5)
+        assert entry["ignoreUntil"] - written <= datetime.timedelta(days=31)
+        reason = " ".join(entry["reason"].split())
+        named = [name for name in ELECTRON_ACCEPTED if f" {name} " in reason]
+        assert len(named) == 1, entry["id"]
+        assert "nothing of it reaches a user" in reason
+    # The lock file beside it has the packages, as tools of development only, and
+    # Renovate holds back none of them.
+    lock = json.loads(config.with_name("package-lock.json").read_text("utf-8"))
+    preset = (ROOT / ".github/renovate-accepted.json5").read_text(encoding="utf-8")
+    for name in ELECTRON_ACCEPTED:
+        assert lock["packages"][f"node_modules/{name}"]["dev"] is True
+        assert f'"{name}"' not in preset
 
 
 def renovate_rules(text: str) -> dict[str, Any]:
@@ -19887,6 +19930,9 @@ def test_only_cloudflare_builds_and_deploys_a_worker(
     assert "exports" not in package
     assert "files" not in package
     assert package["devDependencies"] == stack["devDependencies"]
+    # The overrides of the stack, such as the one that lifts ws above the version that
+    # an advisory names until miniflare asks for it itself (repo-blueprint#1232).
+    assert package.get("overrides") == stack.get("overrides")
     assert package["scripts"] == {
         "build": "wrangler deploy --dry-run --outdir dist",
         "deploy": "bash scripts/deploy-worker.sh",
@@ -19899,6 +19945,20 @@ def test_only_cloudflare_builds_and_deploys_a_worker(
     assert lock["packages"][""]["devDependencies"] == stack["devDependencies"]
     wrangler_lock = lock["packages"]["node_modules/wrangler"]
     assert wrangler_lock["integrity"].startswith("sha512-")
+    # Every ws of the tools has the fix of GHSA-37g9-w4hg-h9qr, whether the override
+    # or miniflare itself asks for it, in the stack and in the new Worker alike.
+    stack_lock = json.loads(
+        (ROOT / "stacks/worker/package-lock.json").read_text(encoding="utf-8")
+    )
+    for packages in (stack_lock["packages"], lock["packages"]):
+        versions = [
+            entry["version"]
+            for path, entry in packages.items()
+            if path.endswith("node_modules/ws")
+        ]
+        assert versions
+        for version in versions:
+            assert tuple(map(int, version.split("."))) >= (8, 23, 0), version
     # The types of the runtime and of the bindings, written anew before each check.
     tsconfig = json.loads((project / "tsconfig.json").read_text(encoding="utf-8"))
     assert tsconfig["compilerOptions"]["types"] == [
