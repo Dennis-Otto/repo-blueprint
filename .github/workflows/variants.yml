@@ -485,7 +485,12 @@ jobs:
       # lint of the workflows (#179). The docker in front of the runner's on the PATH
       # starts such a container again, after 10 and then 20 seconds, in every step
       # below and in scripts/check.sh; any other exit code, such as that of a check
-      # in the container that failed, it passes on at once.
+      # in the container that failed, it passes on at once, and so does an error that
+      # no second try changes, such as an image that the registry doesn't know. After
+      # the third try its error carries the words of CHECK_UNAVAILABLE of
+      # blueprint/outage.py, so that the flaky-test bot leaves the job out as a
+      # failure outside the code (#1153), as with .github/download.sh. Docker's
+      # errors, and with --rm the container's own, still reach the log as they come.
       - name: Let a container whose image failed to download start again
         run: |
           real="$(command -v docker)"
@@ -494,11 +499,22 @@ jobs:
             echo '#!/usr/bin/env bash'
             printf 'real=%q\n' "$real"
             cat <<'SHIM'
+          if [[ "$1" != run ]]; then
+            exec "$real" "$@"
+          fi
+          # What Docker says when the image or the command is wrong, which no second
+          # try changes.
+          lasting='manifest unknown|invalid reference format|unknown flag'
+          errors="$(mktemp)"
+          trap 'rm -f "$errors"' EXIT
           for attempt in 1 2 3; do
-            status=0
-            "$real" "$@" || status=$?
-            if [[ "$1" != run ]] || ((status != 125 || attempt == 3)); then
+            { "$real" "$@" 2>&1 >&3 3>&- | tee "$errors" >&2; status="${PIPESTATUS[0]}"; } 3>&1
+            if ((status != 125)) || grep -qE "$lasting" "$errors"; then
               exit "$status"
+            fi
+            if ((attempt == 3)); then
+              echo "::error title=Registry unavailable::Docker could not start the container three times (exit code 125) because the registry did not give its image, as in an outage of GitHub or of the network of the runner, and not a problem of this change. Run the job again."
+              exit 125
             fi
             echo "::warning::Docker could not start the container (exit code 125), such as when the registry failed to give its image; it tries again in $((attempt * 10)) seconds."
             sleep $((attempt * 10))

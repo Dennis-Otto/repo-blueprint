@@ -10807,6 +10807,9 @@ def test_the_dependency_review_lets_the_blueprints_own_actions_pass_by_name(
     )
 
 
+# In the copy of the mutation tests, the step starts the tool of the project, which is
+# the code with the mutants and fails in that process.
+@pytest.mark.mutation_unsafe
 @pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
 @pytest.mark.parametrize("kind", ["blueprint", *KINDS])
 def test_the_step_hands_the_review_the_project_entries_and_the_blueprints(
@@ -24529,6 +24532,68 @@ def test_the_flaky_test_bot_leaves_out_a_release_that_could_not_be_checked(
     assert not written_by(done)
 
 
+@WITH_JQ
+def test_the_flaky_test_bot_leaves_out_a_variant_whose_registry_did_not_answer(
+    tmp_path: Path,
+) -> None:
+    # #1153: attempt 1 of run 45295831403, whose step couldn't pull the image of
+    # Renovate from ghcr.io three times, now with the error of the docker of the
+    # Variants after the third try.
+    variants = (ROOT / ".github/workflows/variants.yml").read_text(encoding="utf-8")
+    title = "Registry unavailable"
+    errors = [
+        line.split(f"::error title={title}::", 1)[1].rstrip('"')
+        for line in variants.splitlines()
+        if f"::error title={title}::" in line
+    ]
+    assert len(errors) == 1
+    message = errors[0]
+    exited = "Process completed with exit code 125."
+    validate = (
+        'docker run --rm --volume "$PWD/$PROJECT:/usr/src/app" --workdir'
+        " /usr/src/app ghcr.io/renovatebot/renovate:44.258.2"
+        " renovate-config-validator --strict .github/renovate.json5"
+    )
+    timeout, _, more = REGISTRY_TIMEOUT.splitlines()
+    tries = [timeout, "", more]
+
+    done = report_of_one_job(
+        tmp_path,
+        job_of_a_run(
+            11,
+            "variant (github-action)",
+            "failure",
+            ("Validate the rules of Renovate of the project", "failure"),
+        ),
+        [
+            {
+                "annotation_level": "failure",
+                "title": f"{COACH_PREFIX}A kind of project",
+                "message": "A repository of this kind fails its checks.",
+            },
+            {"annotation_level": "failure", "title": title, "message": message},
+            *failed(exited),
+        ],
+        logged(
+            *command(
+                validate,
+                printed=(
+                    *tries,
+                    "##[warning]Docker could not start the container (exit code 125)",
+                    *tries,
+                    "##[warning]Docker could not start the container (exit code 125)",
+                    *tries,
+                    f"##[error]{message}",
+                ),
+            ),
+            "##[error]" + exited,
+            CLEANUP,
+        ),
+    )
+
+    assert not written_by(done)
+
+
 def test_issue_assistant_sync_says_when_it_could_not_check_a_release() -> None:
     # So that a run that passed when it ran again gets no row of flaky tests.
     sync = (ROOT / ".github/workflows/sync-issue-assistant.yml").read_text(
@@ -30366,12 +30431,15 @@ def test_the_pr_coach_passes_without_blueprint_py(tmp_path: Path) -> None:
 def retrying_docker(tmp_path: Path) -> Callable[..., subprocess.CompletedProcess[str]]:
     """Runs the step of the Variants that puts a docker in front of the runner's,
     then gives a function that runs that docker with the exit codes that the
-    runner's docker, a stub, gives in turn, and the arguments for it. The stub and
+    runner's docker, a stub, gives in turn, and the arguments for it; each call of
+    the stub prints printed and says said, as a container and Docker do. The stub and
     sleep write their calls into the file calls."""
     docker = workflow_steps.recording(
         "docker",
         'read -ra codes < "$STUBS/codes"\n'
         'echo "${codes[*]:1}" > "$STUBS/codes"\n'
+        'cat "$STUBS/printed"\n'
+        'cat "$STUBS/said" >&2\n'
         'exit "${codes[0]}"',
     )
     done = workflow_steps.run_step(
@@ -30387,8 +30455,12 @@ def retrying_docker(tmp_path: Path) -> Callable[..., subprocess.CompletedProcess
     assert path == f"{folder.as_posix()}\n"
     stubs, calls = tmp_path / "stubs", tmp_path / "calls"
 
-    def run(codes: str, *arguments: str) -> subprocess.CompletedProcess[str]:
+    def run(
+        codes: str, *arguments: str, printed: str = "", said: str = ""
+    ) -> subprocess.CompletedProcess[str]:
         (stubs / "codes").write_text(f"{codes}\n", encoding="utf-8", newline="\n")
+        (stubs / "printed").write_text(printed, encoding="utf-8", newline="\n")
+        (stubs / "said").write_text(said, encoding="utf-8", newline="\n")
         calls.write_text("", encoding="utf-8")
         return subprocess.run(
             in_bash((folder / "docker").as_posix(), *arguments),
@@ -30454,6 +30526,93 @@ def test_docker_passes_on_every_other_failure_at_once(
     assert (tmp_path / "calls").read_text(encoding="utf-8").splitlines() == [
         f"docker {' '.join(arguments)}"
     ]
+
+
+# What Docker said in each try of a Variants run whose registry, ghcr.io, didn't
+# answer (#1153).
+REGISTRY_TIMEOUT = (
+    'docker: Error response from daemon: Get "https://ghcr.io/v2/": context deadline'
+    " exceeded\n\nRun 'docker run --help' for more information\n"
+)
+RENOVATE_CONFIG_VALIDATOR = (
+    "run",
+    "--rm",
+    "ghcr.io/renovatebot/renovate:44.258.2",
+    "renovate-config-validator",
+    "--strict",
+    ".github/renovate.json5",
+)
+
+
+@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+def test_a_registry_that_never_gives_the_image_fails_as_an_outage(
+    tmp_path: Path, retrying_docker: Callable[..., subprocess.CompletedProcess[str]]
+) -> None:
+    # The flaky-test bot leaves out a job whose error carries these words, as it
+    # does with an outage that .github/download.sh reports: no test needs a fix.
+    done = retrying_docker(
+        "125 125 125 0", *RENOVATE_CONFIG_VALIDATOR, said=REGISTRY_TIMEOUT
+    )
+
+    assert done.returncode == 125
+    calls = (tmp_path / "calls").read_text(encoding="utf-8").splitlines()
+    assert [call.split()[1] for call in calls] == ["run", "10", "run", "20", "run"]
+    *warnings, error = done.stdout.splitlines()
+    assert len(warnings) == 2
+    assert error.startswith(
+        "::error title=Registry unavailable::Docker could not start the container"
+        " three times (exit code 125) because the registry did not give its image, "
+    )
+    assert CHECK_UNAVAILABLE in error
+    assert error.endswith(" Run the job again.")
+    # Docker's own words of each try stay in the log, as they came.
+    assert done.stderr == REGISTRY_TIMEOUT * 3
+
+
+@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+@pytest.mark.parametrize(
+    "said",
+    [
+        "docker: Error response from daemon: manifest for"
+        " ghcr.io/renovatebot/renovate:44.258.2 not found: manifest unknown: manifest"
+        " unknown\n",
+        "docker: invalid reference format.\nSee 'docker run --help'.\n",
+        "unknown flag: --rmm\nSee 'docker run --help'.\n",
+    ],
+    ids=["an image that the registry doesn't know", "a wrong name", "a wrong flag"],
+)
+def test_docker_passes_on_an_error_that_no_second_try_changes_at_once(
+    tmp_path: Path,
+    retrying_docker: Callable[..., subprocess.CompletedProcess[str]],
+    said: str,
+) -> None:
+    # A wrong pin never passes as an outage, and waits for nothing.
+    done = retrying_docker("125 0", *RENOVATE_CONFIG_VALIDATOR, said=said)
+
+    assert done.returncode == 125
+    assert done.stdout == ""
+    assert done.stderr == said
+    assert (tmp_path / "calls").read_text(encoding="utf-8").splitlines() == [
+        f"docker {' '.join(RENOVATE_CONFIG_VALIDATOR)}"
+    ]
+
+
+@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+def test_the_docker_of_the_variants_passes_on_what_the_container_says(
+    tmp_path: Path, retrying_docker: Callable[..., subprocess.CompletedProcess[str]]
+) -> None:
+    # With --rm, Docker's stderr is the container's too, which the log of a check
+    # that failed must keep, unchanged; its stdout stays its stdout.
+    printed = "Validating .github/renovate.json5\n"
+    said = "ERROR: Found errors in configuration\n  .github/renovate.json5\n"
+
+    done = retrying_docker(
+        "1 0", *RENOVATE_CONFIG_VALIDATOR, printed=printed, said=said
+    )
+
+    assert done.returncode == 1
+    assert done.stdout == printed
+    assert done.stderr == said
 
 
 def test_every_container_of_the_variants_may_start_again() -> None:
