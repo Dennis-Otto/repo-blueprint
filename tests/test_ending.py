@@ -137,6 +137,38 @@ def test_the_issue_names_the_file_the_package_the_version_and_the_date() -> None
     assert "move `effectiveUntil` (or `ignoreUntil`)" in text
     # The text changes with the acceptances alone, not with the day of the run.
     assert TODAY.isoformat() not in text
+    # It names the job that keeps it, which runs on every push and every day, not the
+    # weekly scan of OSV-Scanner (repo-blueprint#1231).
+    assert (
+        "The job *dependabot alerts* of the workflow *Release*, which runs on every "
+        "push to `main` and every day, keeps this issue current"
+    ) in text
+    assert "*OSV-Scanner*" not in text
+    assert "weekly" not in text
+
+
+@needs_git
+def test_a_file_with_only_comments_accepts_nothing_and_closes_the_issue(
+    tmp_path: Path,
+) -> None:
+    # Such as .github/prose/osv-scanner.toml once its last acceptance is gone: it
+    # names nothing that ends, and the issue of an earlier acceptance closes.
+    root = repository(
+        tmp_path, {".github/prose/osv-scanner.toml": "# Accepts none now.\n"}
+    )
+    client = FakeClient([issue(7, MARKER)])
+
+    assert ending.dated(root) == []
+    outcome = keep_issue(client, REPO, root)
+
+    assert client.changes == [
+        (
+            "PATCH",
+            f"repos/{REPO}/issues/7",
+            {"state": "closed", "state_reason": "completed"},
+        )
+    ]
+    assert outcome.warnings == []
 
 
 class FakeClient:

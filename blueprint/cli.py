@@ -1370,7 +1370,8 @@ def advisories_command(arguments: argparse.Namespace, root: Path) -> int:
             "No osv-scanner.toml accepts a version with every advisory, and "
             f"{advisories.PRESET} has no rule."
         )
-    # Only a note: the weekly run of OSV-Scanner warns and opens the issue.
+    # Only a note: the job dependabot alerts of the Release workflow warns and opens
+    # the issue.
     day = dependabot.today()
     for soon in ending.ending(ending.dated(root), day):
         print(f"Ends soon: {ending.line(soon, day)}")
