@@ -5,7 +5,8 @@
 #
 # This file belongs to the blueprint, and every update renders it anew. A workflow of a
 # project accepts a finding of its own at its line instead, with
-# `# zizmor: ignore[<audit>]` and the reason, on the line of `on:` or of its trigger.
+# `# zizmor: ignore[<audit>]` and the reason, on the line that the finding points at
+# (for dangerous-triggers, the line of `on:` or of the trigger).
 rules:
   dangerous-triggers:
     ignore:
