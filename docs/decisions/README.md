@@ -215,3 +215,4 @@ Copy [the template](0000-template.md) to a file named after the number of your p
 | [1169](1169-every-conflict-that-a-pull-request-brings-fails-downstream.md) | Every conflict that a pull request brings fails Downstream, in a page as well | accepted |
 | [1180](1180-an-electron-app-ships-its-installers-in-its-release.md) | An Electron app ships its installers in its release | accepted |
 | [1201](1201-the-blueprints-own-action-passes-the-license-check-by-its-name.md) | The blueprint's own action passes the license check by its name | accepted, amends [0143](0143-a-step-that-the-changelog-asks-of-an-existing-repository-is-a-migration-a-line-of-the-checklist-or-a-note.md) |
+| [1234](1234-an-issue-whose-every-fix-makes-no-release-closes-at-once.md) | An issue whose every fix makes no release closes at once | accepted |
