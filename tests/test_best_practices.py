@@ -1214,3 +1214,155 @@ def test_a_project_file_that_is_no_text_fails_the_check(
 
     assert main(["best-practices", "--verify"], root=tmp_path) == 2
     assert capsys.readouterr().err.startswith("blueprint.py: ")
+
+
+REUSE_TOML = """version = 1
+
+[[annotations]]
+path = "**"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
+
+[[annotations]]
+path = ["template/**"]
+SPDX-License-Identifier = "MIT OR MIT-0"
+"""
+
+
+def licensed(root: Path, reuse: str = REUSE_TOML) -> Path:
+    """A checkout of repository() with a REUSE.toml."""
+    repository(root)
+    (root / "REUSE.toml").write_text(reuse, encoding="utf-8")
+    return root
+
+
+def test_a_license_that_differs_gets_its_own_line_and_is_forced(
+    tmp_path: Path,
+) -> None:
+    client = FakeClient([])
+    entry = {**current_entry(), "license": "MIT"}
+
+    outcome = keep_issue(client, BLUEPRINT, licensed(tmp_path), opener=Site(entry))
+
+    assert outcome.found == [
+        Difference("license", "passing", "AGPL-3.0-or-later", "MIT")
+    ]
+    ((_, _, sent),) = client.changes
+    text = sent["body"]
+    assert sent["title"] == TITLE
+    assert "differs from `.bestpractices.json` and `REUSE.toml` in 1 answer(s)" in text
+    assert (
+        "- `license` (passing, from `REUSE.toml`) is `MIT` on the site, and "
+        "`REUSE.toml` gives `AGPL-3.0-or-later`"
+    ) in text
+    assert '`path = "**"`' in text
+    assert "every answer of `.bestpractices.json` and `REUSE.toml`" in text
+    assert "the answers that neither file gives" in text
+    assert proposals(text, "passing") == {
+        "license": "AGPL-3.0-or-later",
+        "overrides": "license",
+    }
+    assert outcome.summary[0] == (
+        "- `license` (passing, from `REUSE.toml`) is `MIT` on the site, and "
+        "`REUSE.toml` gives `AGPL-3.0-or-later`"
+    )
+    assert outcome.warnings == [
+        "::warning title=The entry on bestpractices.dev is stale::1 answer(s) of "
+        ".bestpractices.json and REUSE.toml differ from the entry of project 15284."
+    ]
+
+
+@pytest.mark.parametrize("given", ["agpl-3.0-or-later", " AGPL-3.0-or-later\n"])
+def test_the_license_compares_whatever_its_case_and_spaces(
+    tmp_path: Path, given: str
+) -> None:
+    client = FakeClient([{"number": 9, "body": MARKER}])
+    entry = {**current_entry(), "license": given}
+
+    outcome = keep_issue(client, BLUEPRINT, licensed(tmp_path), opener=Site(entry))
+
+    assert outcome.summary == [
+        "The entry of project 15284 gives every answer of .bestpractices.json and "
+        "REUSE.toml.",
+        "Closed #9.",
+    ]
+
+
+@pytest.mark.parametrize("given", [None, "", 7])
+def test_a_license_missing_on_the_site_is_proposed_without_forcing(
+    tmp_path: Path, given: object
+) -> None:
+    client = FakeClient([])
+    entry = {**current_entry(), "license": given}
+
+    keep_issue(client, BLUEPRINT, licensed(tmp_path), opener=Site(entry))
+
+    ((_, _, sent),) = client.changes
+    assert (
+        "- `license` (passing, from `REUSE.toml`) is empty on the site"
+        in (sent["body"])
+    )
+    assert proposals(sent["body"], "passing") == {"license": "AGPL-3.0-or-later"}
+
+
+def test_the_license_has_its_line_beside_the_project_s_own_answers(
+    tmp_path: Path,
+) -> None:
+    root = licensed(tmp_path)
+    (root / PROJECT_ANSWERS).parent.mkdir(parents=True)
+    (root / PROJECT_ANSWERS).write_text(
+        '[test]\njustification = "The own tests."\n', encoding="utf-8"
+    )
+    client = FakeClient([])
+    entry = {**current_entry(), "license": "MIT"}
+
+    keep_issue(client, BLUEPRINT, root, opener=Site(entry))
+
+    ((_, _, sent),) = client.changes
+    assert (
+        f"`.bestpractices.json`, `{PROJECT_ANSWERS}` and `REUSE.toml` in 2 answer(s)"
+    ) in sent["body"]
+    assert "the answers that none of these files gives" in sent["body"]
+
+
+@pytest.mark.parametrize(
+    "reuse",
+    [
+        None,
+        "version = [",
+        "version = 1\n",
+        'version = 1\nannotations = "**"\n',
+        '[[annotations]]\npath = "src/**"\nSPDX-License-Identifier = "MIT"\n',
+        '[[annotations]]\npath = "**"\nSPDX-License-Identifier = " "\n',
+        '[[annotations]]\npath = "**"\nSPDX-License-Identifier = ["MIT"]\n',
+        'annotations = ["**"]\n',
+    ],
+)
+def test_without_the_annotation_of_every_file_the_license_isnt_compared(
+    tmp_path: Path, reuse: str | None
+) -> None:
+    root = repository(tmp_path) if reuse is None else licensed(tmp_path, reuse)
+    client = FakeClient([])
+    entry = {**current_entry(), "license": "MIT"}
+
+    outcome = keep_issue(client, BLUEPRINT, root, opener=Site(entry))
+
+    assert best_practices.repository_license(root) is None
+    assert outcome.found == []
+    assert outcome.summary == [
+        "The entry of project 15284 gives every answer of .bestpractices.json."
+    ]
+
+
+def test_the_annotation_of_every_file_may_name_its_path_in_a_list(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "REUSE.toml").write_text(
+        '[[annotations]]\npath = ["**"]\nSPDX-License-Identifier = "MIT-0 "\n',
+        encoding="utf-8",
+    )
+    assert best_practices.repository_license(tmp_path) == "MIT-0"
+
+
+def test_the_blueprint_compares_the_license_of_its_own_reuse_toml() -> None:
+    # The second annotation, with its OR expression, names a few files only.
+    assert best_practices.repository_license(ROOT) == "MIT-0"

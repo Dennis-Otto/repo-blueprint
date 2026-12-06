@@ -1434,11 +1434,11 @@ def test_without_a_base_a_repository_that_is_red_on_its_own_warns(
     result = checked(blueprint, remote, tmp_path, capsys, head)
 
     assert result.checks == 0
-    # A failure that annotates nothing names the last lines of its output.
+    # A failure that annotates nothing names the last lines of the step that failed,
+    # not those that the checks printed before it.
     assert commands_of(result.out) == [
         "::warning title=The checks of Dennis-Otto/demo::The checks of "
-        "Dennis-Otto/demo fail in the step Tests: token=none base=none; of "
-        "Dennis-Otto/demo at none; The checks stopped., and "
+        "Dennis-Otto/demo fail in the step Tests: The checks stopped., and "
         "the repository without the update fails them as well, in the step Tests: "
         "the failure is the repository's."
     ]
@@ -1572,6 +1572,31 @@ def test_an_update_that_fails_keeps_nothing(
         ("FAILED tests/test_a.py::test_b\r\n", ["tests/test_a.py::test_b"]),
         ("one\n\ntwo\nthree\nfour\n", ["two", "three", "four"]),
         ("", []),
+        # The checks that say FAIL, in their order, after the tests of pytest.
+        ("FAIL: b.yml: no\nok\nFAIL: a.yml: no\r\n", ["b.yml: no", "a.yml: no"]),
+        ("FAIL  src/a.test.ts\nTests: 1 failed\n", ["src/a.test.ts"]),
+        ("FAILED tests/test_a.py::test_b\nFAIL: a.yml\n", ["tests/test_a.py::test_b"]),
+        # Only the step that failed, the last that scripts/check.sh started.
+        ("== Tests\nFAIL: passed.yml\n== Scripts\nlast\n", ["last"]),
+        ("::error::earlier\n== Scripts\nFAILED t.py::t\n", ["t.py::t"]),
+        # The block of the PR coach explains the step but isn't what failed.
+        (
+            "== Scripts\ncp a b\nwhat broke\nPR coach: Scripts (scripts/check.sh)\n"
+            "  How to fix it: run it\n  More: CONTRIBUTING.md#checks\n"
+            "::notice title=PR coach%3A Scripts::explained\n",
+            ["cp a b", "what broke"],
+        ),
+        ("== Scripts\n::group::the log\nlast\n::endgroup::\n", ["last"]),
+        # Run 46331732535: the first failing check of the step comes first.
+        (
+            "== Tests\nFAIL: an earlier step\n== Scripts of the end-to-end tests\n"
+            "FAIL: demo.yml: the versions of Harden-Runner differ\n"
+            "cp img/app.svg docs/images/app.svg\n"
+            "PR coach: Scripts of the end-to-end tests (scripts/check.sh)\n"
+            "  More: CONTRIBUTING.md#checks\n"
+            "::notice title=PR coach%3A …::…\n",
+            ["demo.yml: the versions of Harden-Runner differ"],
+        ),
     ],
 )
 def test_what_failed_comes_from_the_annotations_the_tests_or_the_last_lines(
