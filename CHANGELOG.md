@@ -7,6 +7,14 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.28.4](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.28.3...v1.28.4) (2026-12-06)
+
+
+### Bug fixes
+
+* drop the acceptance of picomatch that GitHub withdrew, and name the job that keeps the warning issue ([#1238](https://github.com/Dennis-Otto/repo-blueprint/issues/1238)) ([017dc0c](https://github.com/Dennis-Otto/repo-blueprint/commit/017dc0cad64457ef1a9674a183bc17f9d789293a))
+* **stacks:** lift ws in the Worker stack and accept tar and glob of the Electron stack ([#1235](https://github.com/Dennis-Otto/repo-blueprint/issues/1235)) ([772402f](https://github.com/Dennis-Otto/repo-blueprint/commit/772402f4644e7e99f4c7cc532dedf5b077eaf672))
+
 ## [1.28.3](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.28.2...v1.28.3) (2026-12-03)
 
 ### Bug fixes
