@@ -312,8 +312,17 @@ def compile_once(
     return COMPILED[key]
 
 
-def render(destination: Path, *, overwrite: bool = False, **data: str | bool) -> Path:
+def render(
+    destination: Path,
+    *,
+    overwrite: bool = False,
+    only: Sequence[str] = (),
+    **data: str | bool,
+) -> Path:
+    """The project of the answers in data at destination: every file, or only the
+    files at its root that only names, which takes a fraction of the time."""
     data = {"owner": OWNER, **data}
+    exclude = ["*", *(f"!/{name}" for name in only)] if only else []
     with warnings.catch_warnings(), contextlib.ExitStack() as stack:
         # Uncommitted changes of a repository render too, with a warning.
         warnings.simplefilter("ignore")
@@ -335,6 +344,7 @@ def render(destination: Path, *, overwrite: bool = False, **data: str | bool) ->
             data=data,
             defaults=True,
             overwrite=overwrite,
+            exclude=exclude,
             vcs_ref="HEAD",
             quiet=True,
         )
@@ -10081,18 +10091,25 @@ def test_the_step_of_a_project_annotates_what_the_pull_request_changes(
 @pytest.mark.mutation_unsafe
 @pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
 @pytest.mark.parametrize(
-    ("project_part", "code", "annotations"),
+    ("name", "end", "heading"),
     [
-        (True, 0, []),
-        (False, 1, [("error", "CONTRIBUTING.md")]),
+        ("CONTRIBUTING.md", ownership.RELEASES_END, "## Releases"),
+        ("SUPPORT.md", ownership.SUPPORT_END, "## What happens with your issue"),
+        ("SUPPORT.md", ownership.ISSUES_END, "## What happens with your issue"),
     ],
+)
+@pytest.mark.parametrize(
+    ("project_part", "code", "level"), [(True, 0, ""), (False, 1, "error")]
 )
 def test_the_step_of_a_project_leaves_its_part_of_the_guide_alone(
     tmp_path: Path,
     projects: dict[str, Path],
+    name: str,
+    end: str,
+    heading: str,
     project_part: bool,
     code: int,
-    annotations: list[tuple[str, str]],
+    level: str,
 ) -> None:
     # The step as it is, with the command of a project and the guide of a project: a
     # pull request that writes between the two marked lines changes nothing that an
@@ -10102,8 +10119,9 @@ def test_the_step_of_a_project_leaves_its_part_of_the_guide_alone(
     repository.mkdir()
     shutil.copytree(made / ".github/blueprint", repository / ".github/blueprint")
     shutil.copy(made / ".github/blueprint.py", repository / ".github/blueprint.py")
-    guide = (made / "CONTRIBUTING.md").read_text(encoding="utf-8")
-    (repository / "CONTRIBUTING.md").write_text(guide, encoding="utf-8", newline="\n")
+    for each in ownership.PARTS:
+        shutil.copy(made / each, repository / each)
+    guide = (made / name).read_text(encoding="utf-8")
 
     def git(*arguments: str) -> None:
         identity = ["-c", "user.name=Dev", "-c", "user.email=dev@example.com"]
@@ -10119,12 +10137,12 @@ def test_the_step_of_a_project_leaves_its_part_of_the_guide_alone(
     git("commit", "--quiet", "-m", "main")
     git("update-ref", "refs/remotes/origin/main", "HEAD")
     changed = (
-        guide.replace(ownership.RELEASES_END, f"Ours.\n{ownership.RELEASES_END}")
+        guide.replace(end, f"Ours.\n{end}")
         if project_part
-        else guide.replace("## Releases\n", "## Releases\n\nOurs.\n")
+        else guide.replace(f"{heading}\n", f"{heading}\n\nOurs.\n")
     )
     assert changed != guide
-    (repository / "CONTRIBUTING.md").write_text(changed, encoding="utf-8", newline="\n")
+    (repository / name).write_text(changed, encoding="utf-8", newline="\n")
     git("add", "--all")
     git("commit", "--quiet", "-m", "pull request")
     result = workflow_steps.run_step(
@@ -10144,10 +10162,8 @@ def test_the_step_of_a_project_leaves_its_part_of_the_guide_alone(
         workspace=repository,
     )
     assert result.returncode == code, result.stderr
-    assert (
-        re.findall(r"^::(\w+) file=([^,]+),", result.stdout, re.MULTILINE)
-        == annotations
-    )
+    annotations = re.findall(r"^::(\w+) file=([^,]+),", result.stdout, re.MULTILINE)
+    assert annotations == ([(level, name)] if level else [])
 
 
 @pytest.mark.parametrize("kind", KINDS)
@@ -32156,11 +32172,190 @@ def test_the_guide_leaves_a_project_a_part_of_its_section_about_checks(
     assert marks in checks_section_of(guide)
     template = (ROOT / "template/CONTRIBUTING.md.jinja").read_text(encoding="utf-8")
     assert marks in template
-    # Both parts, in the order of PARTS, each pair of marks once.
-    places = ownership.places_of_the_parts(guide)
-    assert len(places) == len(ownership.PARTS)
+    # Every part, in the order of PARTS, each pair of marks once.
+    places = ownership.places_of_the_parts(ownership.CONTRIBUTING, guide)
+    assert len(places) == len(ownership.PARTS[ownership.CONTRIBUTING])
     assert all(start + 1 == end for start, end in places)
     assert places == sorted(places)
+
+
+# Each part of the project, by the section that holds it and the line of the blueprint
+# right before its blank line and right after the one below it, in every kind.
+PARTS_IN_THEIR_SECTIONS = {
+    ownership.REQUIREMENTS_START: (
+        "Requirements for changes",
+        "- Name the issue that a pull request fixes with `Fixes #123` in its"
+        " description.",
+        "## ",
+    ),
+    ownership.CHECKS_START: ("Checks", "", "The dev container in `.devcontainer/`"),
+    ownership.WEBSITE_START: (
+        "Website",
+        "One page the website writes by itself: *Automation*,",
+        "## Pages in one column",
+    ),
+    ownership.RELEASES_START: ("Releases", "", ""),
+    ownership.SUPPORT_START: (
+        "",
+        "Never post tokens, keys, passwords or other personal data.",
+        "## What happens with your issue",
+    ),
+    ownership.ISSUES_START: (
+        "What happens with your issue",
+        "Within a few minutes, the issue assistant labels a new issue",
+        "- **Questions** mark the issue as waiting for you.",
+    ),
+}
+
+
+@pytest.mark.parametrize("kind", KINDS)
+@pytest.mark.parametrize("name", list(ownership.PARTS))
+def test_each_part_of_the_project_is_empty_in_its_section_between_blank_lines(
+    projects: dict[str, Path], kind: str, name: str
+) -> None:
+    # The lines of a project stay in a part through every update, which merges line by
+    # line: a blank line on each side keeps a change of the line of the blueprint next
+    # to it apart from the part.
+    text = (projects[kind] / name).read_text(encoding="utf-8")
+    lines = text.split("\n")
+    for start, end in ownership.PARTS[name]:
+        assert text.count(f"\n\n{start}\n{end}\n\n") == 1, start
+        section, before, after = PARTS_IN_THEIR_SECTIONS[start]
+        if section:
+            assert f"\n{start}\n" in section_of(text, f"## {section}"), start
+        else:
+            assert text.index(start) < text.index("\n## ")
+        place = lines.index(start)
+        assert lines[place - 2].startswith(before), start
+        assert lines[place + 3].startswith(after), start
+    places = ownership.places_of_the_parts(name, text)
+    assert len(places) == len(ownership.PARTS[name])
+    assert places == sorted(places)
+
+
+def test_every_part_of_the_template_has_its_notice() -> None:
+    # A new part that the notice of a pull request doesn't know gets the notice for a
+    # change of the project's own lines.
+    found: dict[str, list[tuple[str, str]]] = {}
+    for path in sorted((ROOT / "template").rglob("*")):
+        if not path.is_file():
+            continue
+        lines = path.read_text(encoding="utf-8", errors="replace").split("\n")
+        starts = [line for line in lines if "and every update of the blueprint" in line]
+        for start in starts:
+            end = start.split(" starts below ")[0] + " ends above this line. -->"
+            assert end in lines, start
+            name = path.relative_to(ROOT / "template").as_posix().removesuffix(".jinja")
+            found.setdefault(name, []).append((start, end))
+    assert {name: tuple(parts) for name, parts in found.items()} == ownership.PARTS
+
+
+SUPPORT_BUGS = {
+    "nextcloud-app": "the app version, the Nextcloud version, relevant sanitized logs,"
+    " the expected behavior and the steps to reproduce",
+    "github-action": "the release, the workflow run and the steps to reproduce",
+    "home-assistant": "the integration version, the Home Assistant version and the"
+    " steps to reproduce",
+}
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_the_support_page_asks_for_what_a_bug_of_the_kind_needs(
+    projects: dict[str, Path], kind: str
+) -> None:
+    support = (projects[kind] / "SUPPORT.md").read_text(encoding="utf-8")
+    bugs = SUPPORT_BUGS.get(kind, "the release, the set-up and the steps to reproduce")
+    assert f" For bugs, include {bugs}.\n" in support
+    # The release of a Nextcloud app uploads it to the App Store.
+    store = "until a release ships the fix to the Nextcloud App Store, and then closes"
+    assert (store in support) is (kind == "nextcloud-app")
+    assert "until a release ships the fix" in support
+    assert "closes it at once" in support
+
+
+# What a repository writes into each part: a list and a paragraph.
+OWN_PART = ["- One of ours.", "- Two of ours.", "", "A paragraph of ours."]
+
+
+def with_the_parts_written(name: str, text: str) -> str:
+    """The file name of a project whose every part holds OWN_PART."""
+    for start, end in ownership.PARTS[name]:
+        text = text.replace(f"{start}\n{end}\n", "\n".join([start, *OWN_PART, end, ""]))
+    return text
+
+
+def changed_around_the_parts(name: str, text: str) -> str:
+    """The file name after a release that changes the line of the blueprint right above
+    each part and right below it, and adds a line next to each, as #1240 did."""
+    lines = text.split("\n")
+    above, below = set(), set()
+    for start, end in ownership.PARTS[name]:
+        place = lines.index(start)
+        above.add(max(n for n in range(place) if lines[n]))
+        place = lines.index(end)
+        below.add(min(n for n in range(place + 1, len(lines)) if lines[n]))
+    changed = []
+    for number, line in enumerate(lines):
+        if number in below:
+            changed += ["A new line of the blueprint.", f"{line} Changed."]
+        elif number in above:
+            new = "- A new bullet." if line.startswith("- ") else "A new sentence."
+            changed += [f"{line} Changed.", new]
+        else:
+            changed.append(line)
+    return "\n".join(changed)
+
+
+def merged(folder: Path, project: str, old: str, new: str) -> tuple[int, str]:
+    """The project's file after an update from the rendering old to new, as Copier
+    merges it for --conflict inline, and the number of conflicts."""
+    paths = []
+    for label, text in (("project", project), ("old", old), ("new", new)):
+        path = folder / f"{label}.md"
+        path.write_text(text, encoding="utf-8", newline="\n")
+        paths.append(str(path))
+    result = subprocess.run(
+        ["git", "merge-file", "-p", *paths],
+        capture_output=True,
+        encoding="utf-8",
+        check=False,
+    )
+    return result.returncode, result.stdout
+
+
+@pytest.mark.parametrize(
+    "answers",
+    sorted((ROOT / "tests/answers").glob("*.yml")),
+    ids=lambda path: path.stem,
+)
+def test_a_real_update_merges_around_every_part_of_each_repository(
+    tmp_path: Path, answers: Path
+) -> None:
+    # The update of #1240 stopped at a conflict in five repositories, at lines of their
+    # own right next to a line of the blueprint that it changed. Lines in a part don't.
+    data = load_yaml(answers.read_text(encoding="utf-8"))
+    project = render(tmp_path / "project", only=list(ownership.PARTS), **data)
+    for name in ownership.PARTS:
+        old = (project / name).read_text(encoding="utf-8")
+        own = with_the_parts_written(name, old)
+        new = changed_around_the_parts(name, old)
+        assert new.count(" Changed.") == 2 * len(ownership.PARTS[name])
+        conflicts, text = merged(tmp_path, own, old, new)
+        assert conflicts == 0, name
+        assert "<<<<<<<" not in text
+        assert text == with_the_parts_written(name, new)
+        for start, end in ownership.PARTS[name]:
+            assert "\n".join([start, *OWN_PART, end]) in text
+    # The same lines right after the last bullet of the requirements, outside the part,
+    # as issue-assistant had them, conflict: the test can fail.
+    old = (project / ownership.CONTRIBUTING).read_text(encoding="utf-8")
+    last = PARTS_IN_THEIR_SECTIONS[ownership.REQUIREMENTS_START][1]
+    [line] = [line for line in old.split("\n") if line.startswith(last)]
+    outside = old.replace(f"{line}\n", "\n".join([line, *OWN_PART[:2], ""]))
+    new = changed_around_the_parts(ownership.CONTRIBUTING, old)
+    conflicts, text = merged(tmp_path, outside, old, new)
+    assert conflicts == 1
+    assert "<<<<<<<" in text
 
 
 # What the guide said of composer.json until the update, which never writes the
@@ -32281,11 +32476,13 @@ def test_the_rules_for_agents_name_the_part_of_the_guide(
 ) -> None:
     agents = (projects[kind] / "AGENTS.md").read_text(encoding="utf-8")
     assert (
-        "Text about the checks of this project goes between the two marked lines of `## Checks` in `CONTRIBUTING.md`, and text about its releases between"
-        " the two marked lines of `## Releases`: these two parts are the only lines of"
-        " that file that belong to the project." in agents
+        "Text of this project about its requirements for changes, its checks, its"
+        " website and its releases goes between the two marked lines of its part in"
+        " `CONTRIBUTING.md`" in agents
     )
-    assert "the only lines of that file that belong to the project:" not in agents
+    assert "These six parts are the only lines of the two files that belong" in agents
+    assert "`# zizmor: ignore[<audit>]` and the reason" in agents
+    assert "the only lines of that file that belong to the project" not in agents
 
 
 class GuideReleases:

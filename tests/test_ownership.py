@@ -24,19 +24,29 @@ from blueprint.ownership import (
     ANNOTATION_TITLE,
     CHECKS_END,
     CHECKS_START,
+    CONTRIBUTING,
     FAIL,
+    ISSUES_END,
+    ISSUES_START,
     LABEL,
     LABEL_COLOR,
     LABEL_DESCRIPTION,
     LIST,
     MOST_NAMED,
-    PART_FILE,
     PARTS,
     RELEASES_END,
     RELEASES_START,
+    REQUIREMENTS_END,
+    REQUIREMENTS_START,
+    SUPPORT,
+    SUPPORT_END,
+    SUPPORT_START,
+    WEBSITE_END,
+    WEBSITE_START,
     changed_lines,
     changed_names,
     check,
+    diffs_by_file,
     exempt,
     keep_label,
     load,
@@ -460,6 +470,11 @@ def as_github_gives_it(diff: str) -> str:
     return diff[diff.index("@@") :]
 
 
+def of_the_guide(diff: str) -> str:
+    """A diff of the guide as git diff writes it in a checkout, with its path."""
+    return f"diff --git a/{CONTRIBUTING} b/{CONTRIBUTING}\n{as_github_gives_it(diff)}"
+
+
 LONG_PART = [f"Line {number}." for number in range(20)]
 
 
@@ -538,13 +553,13 @@ def test_a_change_stays_in_the_part_only_between_the_marks(
     tmp_path: Path, old: str, new: str, stays: bool
 ) -> None:
     diff = git_diff(tmp_path, old, new)
-    assert stays_in_the_part(new, diff) is stays
-    assert stays_in_the_part(new, as_github_gives_it(diff)) is stays
+    assert stays_in_the_part(CONTRIBUTING, new, diff) is stays
+    assert stays_in_the_part(CONTRIBUTING, new, as_github_gives_it(diff)) is stays
 
 
 def test_the_marks_hold_in_a_file_with_the_line_ends_of_windows(tmp_path: Path) -> None:
     old, new = guide().replace("\n", "\r\n"), guide("Ours.").replace("\n", "\r\n")
-    assert stays_in_the_part(new, git_diff(tmp_path, old, new))
+    assert stays_in_the_part(CONTRIBUTING, new, git_diff(tmp_path, old, new))
 
 
 @pytest.mark.parametrize(
@@ -556,7 +571,7 @@ def test_the_marks_hold_in_a_file_with_the_line_ends_of_windows(tmp_path: Path) 
     ],
 )
 def test_what_nobody_can_tell_is_no_change_of_the_part(text: str, diff: str) -> None:
-    assert not stays_in_the_part(text, diff)
+    assert not stays_in_the_part(CONTRIBUTING, text, diff)
 
 
 def both_parts(
@@ -654,13 +669,13 @@ def test_a_change_stays_in_a_part_only_between_its_marks(
     tmp_path: Path, old: str, new: str, stays: bool
 ) -> None:
     diff = git_diff(tmp_path, old, new)
-    assert stays_in_the_part(new, diff) is stays
-    assert stays_in_the_part(new, as_github_gives_it(diff)) is stays
+    assert stays_in_the_part(CONTRIBUTING, new, diff) is stays
+    assert stays_in_the_part(CONTRIBUTING, new, as_github_gives_it(diff)) is stays
 
 
 def test_each_part_has_marks_of_its_own() -> None:
-    marks = [mark for part in PARTS for mark in part]
-    assert len(set(marks)) == len(marks) == 4
+    marks = [mark for parts in PARTS.values() for part in parts for mark in part]
+    assert len(set(marks)) == len(marks) == 12
     assert all(mark.startswith("<!-- ") and mark.endswith(" -->") for mark in marks)
 
 
@@ -684,26 +699,29 @@ def test_the_places_of_the_changed_lines() -> None:
 def test_a_change_in_the_part_passes_even_in_the_mode_that_fails(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    root = a_repository(tmp_path / "repository", PART_FILE)
+    root = a_repository(tmp_path / "repository", CONTRIBUTING)
     new = guide("Ours.")
-    (root / PART_FILE).write_text(new, encoding="utf-8")
-    listing = f"{PART_FILE}\0".encode()
+    (root / CONTRIBUTING).write_text(new, encoding="utf-8")
+    listing = f"{CONTRIBUTING}\0".encode()
     diff = git_diff(tmp_path, guide(), new)
-    assert checked(root, listing, mode=FAIL, part_diff=diff) == 0
+    assert checked(root, listing, mode=FAIL, part_diff=of_the_guide(diff)) == 0
     assert "::" not in capsys.readouterr().out
 
 
 def test_another_file_of_the_blueprint_still_counts_beside_the_part(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    root = a_repository(tmp_path / "repository", PART_FILE, "a.yml")
+    root = a_repository(tmp_path / "repository", CONTRIBUTING, "a.yml")
     new = guide("Ours.")
-    (root / PART_FILE).write_text(new, encoding="utf-8")
-    listing = f"a.yml\0{PART_FILE}\0".encode()
-    assert checked(root, listing, part_diff=git_diff(tmp_path, guide(), new)) == 0
+    (root / CONTRIBUTING).write_text(new, encoding="utf-8")
+    listing = f"a.yml\0{CONTRIBUTING}\0".encode()
+    assert (
+        checked(root, listing, part_diff=of_the_guide(git_diff(tmp_path, guide(), new)))
+        == 0
+    )
     out = capsys.readouterr().out
     assert "file=a.yml" in out
-    assert f"file={PART_FILE}" not in out
+    assert f"file={CONTRIBUTING}" not in out
 
 
 @pytest.mark.parametrize(
@@ -717,29 +735,29 @@ def test_another_file_of_the_blueprint_still_counts_beside_the_part(
 def test_any_other_change_of_the_guide_is_a_notice(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], write: bool, diff: str
 ) -> None:
-    root = a_repository(tmp_path, PART_FILE)
+    root = a_repository(tmp_path, CONTRIBUTING)
     if write:
-        (root / PART_FILE).write_text(guide(), encoding="utf-8")
-    assert checked(root, f"{PART_FILE}\0".encode(), part_diff=diff) == 0
-    assert f"::notice file={PART_FILE}," in capsys.readouterr().out
+        (root / CONTRIBUTING).write_text(guide(), encoding="utf-8")
+    assert checked(root, f"{CONTRIBUTING}\0".encode(), part_diff=diff) == 0
+    assert f"::notice file={CONTRIBUTING}," in capsys.readouterr().out
 
 
 def test_the_command_reads_the_diff_of_the_guide(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    root = a_repository(tmp_path / "repository", PART_FILE)
+    root = a_repository(tmp_path / "repository", CONTRIBUTING)
     new = guide("Ours.")
-    (root / PART_FILE).write_text(new, encoding="utf-8")
+    (root / CONTRIBUTING).write_text(new, encoding="utf-8")
     listing = tmp_path / "changed"
-    listing.write_bytes(f"{PART_FILE}\0".encode())
-    diff = tmp_path / "contributing.diff"
-    diff.write_text(git_diff(tmp_path, guide(), new), encoding="utf-8")
+    listing.write_bytes(f"{CONTRIBUTING}\0".encode())
+    diff = tmp_path / "parts.diff"
+    diff.write_text(of_the_guide(git_diff(tmp_path, guide(), new)), encoding="utf-8")
     arguments = ["ownership", str(listing), "--branch=topic", f"--mode={FAIL}"]
-    assert cli.main([*arguments, f"--contributing-diff={diff}"], root=root) == 0
+    assert cli.main([*arguments, f"--parts-diff={diff}"], root=root) == 0
     assert "::" not in capsys.readouterr().out
     assert cli.main(arguments, root=root) == 1
-    assert f"::error file={PART_FILE}," in capsys.readouterr().out
-    missing = f"--contributing-diff={tmp_path / 'none'}"
+    assert f"::error file={CONTRIBUTING}," in capsys.readouterr().out
+    missing = f"--parts-diff={tmp_path / 'none'}"
     assert cli.main([*arguments, missing], root=root) == 2
     assert capsys.readouterr().err.startswith("blueprint.py: ")
 
@@ -747,16 +765,16 @@ def test_the_command_reads_the_diff_of_the_guide(
 def changed_guide(tmp_path: Path, new: str, **fields: str) -> dict[str, str]:
     """The guide as an item of the files of a pull request, changed from guide()."""
     patch = as_github_gives_it(git_diff(tmp_path, guide(), new))
-    return {"filename": PART_FILE, "status": "modified", "patch": patch, **fields}
+    return {"filename": CONTRIBUTING, "status": "modified", "patch": patch, **fields}
 
 
 def test_a_change_in_the_part_is_no_news_and_loses_the_label(tmp_path: Path) -> None:
-    root = a_repository(tmp_path / "repository", PART_FILE)
+    root = a_repository(tmp_path / "repository", CONTRIBUTING)
     new = guide("Ours.")
     github = Github(LABEL, guide=new)
     files = [changed_guide(tmp_path, new)]
     assert report_part(Api(github), REPO, a_pull(LABEL), files, root) is None
-    assert github.reads == [f"contents/{PART_FILE}?ref={'a' * 40}"]
+    assert github.reads == [f"contents/{CONTRIBUTING}?ref={'a' * 40}"]
     assert github.changes == [("DELETE", f"issues/7/labels/{LABEL}", None)]
 
 
@@ -782,18 +800,18 @@ def test_a_change_in_the_part_is_no_news_and_loses_the_label(tmp_path: Path) -> 
 def test_any_other_change_of_the_guide_is_news(
     tmp_path: Path, github: Github, fields: dict[str, str]
 ) -> None:
-    root = a_repository(tmp_path / "repository", PART_FILE)
+    root = a_repository(tmp_path / "repository", CONTRIBUTING)
     new = guide(before="Changed.")
     files = [changed_guide(tmp_path, new, **fields)]
     part = report_part(Api(github), REPO, a_pull(), files, root)
     assert part is not None
-    assert f"- `{PART_FILE}`" in part.text
+    assert f"- `{CONTRIBUTING}`" in part.text
 
 
 def test_a_file_renamed_to_the_guide_is_news_without_a_look_at_it(
     tmp_path: Path,
 ) -> None:
-    root = a_repository(tmp_path / "repository", PART_FILE)
+    root = a_repository(tmp_path / "repository", CONTRIBUTING)
     github = Github(LABEL, guide=guide("Ours."))
     files = [
         changed_guide(
@@ -803,6 +821,134 @@ def test_a_file_renamed_to_the_guide_is_news_without_a_look_at_it(
     part = report_part(Api(github), REPO, a_pull(), files, root)
     assert part is not None
     assert github.reads == []
+
+
+def page(name: str, start: str, end: str, *part: str, before: str = "One.") -> str:
+    """The file name with one part of the project, between sentences of the blueprint,
+    and every other part of the file empty after them."""
+    lines = ["# Page", "", before, "", start, *part, end, "", "Two.", ""]
+    for other in PARTS[name]:
+        if other != (start, end):
+            lines += [other[0], other[1], "", "Three.", ""]
+    return "\n".join(lines)
+
+
+EVERY_PART = [
+    pytest.param(name, start, end, id=f"{name}, {start.split(' about its ')[1][:12]}")
+    for name, parts in PARTS.items()
+    for start, end in parts
+]
+
+
+@pytest.mark.parametrize(("name", "start", "end"), EVERY_PART)
+def test_a_change_inside_each_part_stays_and_one_across_a_line_does_not(
+    tmp_path: Path, name: str, start: str, end: str
+) -> None:
+    old = page(name, start, end, "Ours.")
+    inside = page(name, start, end, "- Theirs.", "", "More.")
+    across = page(name, start, end, "Theirs.", before="Changed.")
+    assert stays_in_the_part(name, inside, git_diff(tmp_path, old, inside))
+    assert not stays_in_the_part(name, across, git_diff(tmp_path, old, across))
+    # The marks of one file count in no other.
+    other = SUPPORT if name == CONTRIBUTING else CONTRIBUTING
+    assert not stays_in_the_part(other, inside, git_diff(tmp_path, old, inside))
+
+
+def test_the_parts_have_the_marks_of_the_template() -> None:
+    assert PARTS == {
+        CONTRIBUTING: (
+            (REQUIREMENTS_START, REQUIREMENTS_END),
+            (CHECKS_START, CHECKS_END),
+            (WEBSITE_START, WEBSITE_END),
+            (RELEASES_START, RELEASES_END),
+        ),
+        SUPPORT: ((SUPPORT_START, SUPPORT_END), (ISSUES_START, ISSUES_END)),
+    }
+    assert SUPPORT_START == (
+        "<!-- The text of this project about its support starts below this line, "
+        "and every update of the blueprint keeps it. -->"
+    )
+    assert ISSUES_END == (
+        "<!-- The text of this project about its issues ends above this line. -->"
+    )
+
+
+def test_the_diff_of_several_files_splits_by_file() -> None:
+    one = "diff --git a/CONTRIBUTING.md b/CONTRIBUTING.md\n@@ -1 +1 @@\n-a\n+b\n"
+    two = "diff --git a/SUPPORT.md b/SUPPORT.md\n@@ -2 +2 @@\n-c\n+d\n"
+    assert diffs_by_file(one + two) == {CONTRIBUTING: one, SUPPORT: two}
+    assert diffs_by_file("") == {}
+
+
+def both_files(root: Path) -> str:
+    """A pull request that writes into the last part of each file at root, as the step
+    of lint gives its diff: one git diff of both files."""
+    texts = {
+        name: (page(name, *PARTS[name][-1]), page(name, *PARTS[name][-1], "- Ours."))
+        for name in PARTS
+    }
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    for name, (old, _) in texts.items():
+        (root / name).write_text(old, encoding="utf-8", newline="\n")
+    subprocess.run(["git", "-C", str(root), "add", *PARTS], check=True)
+    for name, (_, new) in texts.items():
+        (root / name).write_text(new, encoding="utf-8", newline="\n")
+    result = subprocess.run(
+        ["git", "-C", str(root), "diff", "--no-renames", "--", *PARTS],
+        capture_output=True,
+        encoding="utf-8",
+        check=True,
+    )
+    return result.stdout
+
+
+def test_a_change_inside_the_parts_of_both_files_passes_even_in_the_mode_that_fails(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = a_repository(tmp_path / "repository", *PARTS)
+    diff = both_files(root)
+    listing = "".join(f"{name}\0" for name in PARTS).encode()
+    assert checked(root, listing, mode=FAIL, part_diff=diff) == 0
+    assert "::" not in capsys.readouterr().out
+    # Without the diff of SUPPORT.md, its change is one of the blueprint.
+    alone = diffs_by_file(diff)[CONTRIBUTING]
+    assert checked(root, listing, mode=FAIL, part_diff=alone) == 1
+    out = capsys.readouterr().out
+    assert f"::error file={SUPPORT}," in out
+    assert f"file={CONTRIBUTING}" not in out
+
+
+def test_the_command_reads_the_diff_of_both_files(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = a_repository(tmp_path / "repository", *PARTS)
+    diff = tmp_path / "parts.diff"
+    diff.write_text(both_files(root), encoding="utf-8")
+    listing = tmp_path / "changed"
+    listing.write_bytes("".join(f"{name}\0" for name in PARTS).encode())
+    arguments = ["ownership", str(listing), "--branch=topic", f"--mode={FAIL}"]
+    assert cli.main([*arguments, f"--parts-diff={diff}"], root=root) == 0
+    assert "::" not in capsys.readouterr().out
+
+
+def test_a_change_in_a_part_of_the_support_page_is_no_news(tmp_path: Path) -> None:
+    root = a_repository(tmp_path / "repository", SUPPORT)
+    old, new = (
+        page(SUPPORT, *PARTS[SUPPORT][0]),
+        page(SUPPORT, *PARTS[SUPPORT][0], "Ours."),
+    )
+    patch = as_github_gives_it(git_diff(tmp_path, old, new))
+    files = [{"filename": SUPPORT, "status": "modified", "patch": patch}]
+    github = Github(LABEL, guide=new)
+    assert report_part(Api(github), REPO, a_pull(LABEL), files, root) is None
+    assert github.reads == [f"contents/{SUPPORT}?ref={'a' * 40}"]
+    # A change of a line of the blueprint beside it is news.
+    across = page(SUPPORT, *PARTS[SUPPORT][0], "Ours.", before="Changed.")
+    patch = as_github_gives_it(git_diff(tmp_path, old, across))
+    files = [{"filename": SUPPORT, "status": "modified", "patch": patch}]
+    part = report_part(Api(Github(LABEL, guide=across)), REPO, a_pull(), files, root)
+    assert part is not None
+    assert f"- `{SUPPORT}`" in part.text
 
 
 # ---------------------------------------------------------------- the report
@@ -997,4 +1143,6 @@ def test_the_faq_mentions_the_notice(page: str) -> None:
     text = (ROOT / page).read_text(encoding="utf-8")
     assert "BLUEPRINT_OWNERSHIP" in text
     assert "`.github/blueprint/owned.txt`" in text
-    assert f"`## Releases` in `{PART_FILE}`" in text
+    assert f"`## Releases` in `{CONTRIBUTING}`" in text
+    assert f"above the list of `{SUPPORT}`" in text or f"Liste von `{SUPPORT}`" in text
+    assert "`# zizmor: ignore[<audit>]`" in text
