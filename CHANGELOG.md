@@ -9,11 +9,9 @@ requests when there is none.
 
 ## [1.28.5](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.28.4...v1.28.5) (2026-12-06)
 
-
 ### Bug fixes
 
-* **deps:** update the issue assistant to v1.19.3 ([#1241](https://github.com/Dennis-Otto/repo-blueprint/issues/1241)) ([b52449c](https://github.com/Dennis-Otto/repo-blueprint/commit/b52449c747bef7e218b2714fac932354b3d27634))
-* keep a project's own lines in CONTRIBUTING.md and SUPPORT.md through every update ([#1246](https://github.com/Dennis-Otto/repo-blueprint/issues/1246)) ([6a1c088](https://github.com/Dennis-Otto/repo-blueprint/commit/6a1c0882b8342ebd8feb05d4058aadb0ff6414a3))
+- **Your own lines in `CONTRIBUTING.md` and `SUPPORT.md` survive every update:** `CONTRIBUTING.md` gets a part of your project at the end of `## Requirements for changes` and at the end of `## Website`, beside those of `## Checks` and `## Releases`. `SUPPORT.md` gets one below its first paragraphs and one above the list of *What happens with your issue*. The notice on a pull request leaves a change inside any of these parts alone. A Nextcloud app's `SUPPORT.md` now says that a release ships the fix to the Nextcloud App Store. Its line on bug reports names what a Nextcloud app, a GitHub Action or a Home Assistant integration needs. Once, after this update: move each line of your own in these two files between the marks of its part. A row of your own in the table of `SUPPORT.md` goes into a table of its own in the part. Where you reworded a line of the blueprint, put it back in the blueprint's words and write your addition in the part. A line left outside conflicts with the next update that changes a line next to it. An entry of your own in `.github/zizmor.yml` moves into your workflow as `# zizmor: ignore[<audit>]` with its reason, on the line that the finding points at (for `dangerous-triggers`, the `on:` line or the line of its trigger), and the file goes back to what the blueprint renders.
 
 ## [1.28.4](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.28.3...v1.28.4) (2026-12-06)
 
