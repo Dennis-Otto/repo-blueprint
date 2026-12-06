@@ -7,6 +7,14 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.28.5](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.28.4...v1.28.5) (2026-12-06)
+
+
+### Bug fixes
+
+* **deps:** update the issue assistant to v1.19.3 ([#1241](https://github.com/Dennis-Otto/repo-blueprint/issues/1241)) ([b52449c](https://github.com/Dennis-Otto/repo-blueprint/commit/b52449c747bef7e218b2714fac932354b3d27634))
+* keep a project's own lines in CONTRIBUTING.md and SUPPORT.md through every update ([#1246](https://github.com/Dennis-Otto/repo-blueprint/issues/1246)) ([6a1c088](https://github.com/Dennis-Otto/repo-blueprint/commit/6a1c0882b8342ebd8feb05d4058aadb0ff6414a3))
+
 ## [1.28.4](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.28.3...v1.28.4) (2026-12-06)
 
 ### Bug fixes
