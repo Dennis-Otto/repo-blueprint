@@ -26,6 +26,7 @@ from blueprint.unreleased import (
 
 REPO = "Dennis-Otto/demo"
 MERGED = "2026-11-30T10:00:00Z"
+CLOSED = "2026-12-01T09:00:00Z"
 REOPENED = "2026-12-01T10:00:00Z"
 LATER = "2026-12-02T10:00:00Z"
 OVERRIDE = "<!-- BEGIN_COMMIT_OVERRIDE\n{}\nEND_COMMIT_OVERRIDE -->"
@@ -59,17 +60,29 @@ def issue(
     *,
     state: str = "OPEN",
     reopened: str | None = None,
+    closer: str | None = None,
     total: int | None = None,
 ) -> dict[str, Any]:
-    """The answer of the query for one issue."""
+    """The answer of the query for one issue; reopened after a closing at CLOSED
+    whose closer is of the type closer, None for one by a release or by hand."""
+    events = (
+        []
+        if reopened is None
+        else [
+            {
+                "__typename": "ClosedEvent",
+                "createdAt": CLOSED,
+                "closer": None if closer is None else {"__typename": closer},
+            },
+            {"__typename": "ReopenedEvent", "createdAt": reopened},
+        ]
+    )
     return {
         "repository": {
             "defaultBranchRef": {"name": "main"},
             "issue": {
                 "state": state,
-                "timelineItems": {
-                    "nodes": [] if reopened is None else [{"createdAt": reopened}]
-                },
+                "timelineItems": {"nodes": events},
                 "closedByPullRequestsReferences": {
                     "totalCount": len(pulls) if total is None else total,
                     "nodes": list(pulls),
@@ -216,18 +229,18 @@ def test_an_issue_whose_fix_makes_no_release_closes(
             [pull(5, "docs: the guide (#5)"), pull(6, "fix: the crash (#6)")],
             "waits for the release of #6",
         ),
-        ([], "has no merged fix since it was last opened"),
+        ([], "has no merged fix that still counts"),
         (
             [pull(5, "docs: the guide (#5)", repo="Dennis-Otto/other")],
-            "has no merged fix since it was last opened",
+            "has no merged fix that still counts",
         ),
         (
             [pull(5, "docs: the guide (#5)", base="beta")],
-            "has no merged fix since it was last opened",
+            "has no merged fix that still counts",
         ),
         (
             [pull(5, "docs: the guide (#5)", state="CLOSED")],
-            "has no merged fix since it was last opened",
+            "has no merged fix that still counts",
         ),
         (
             [pull(5, "docs: a part (#5)", body="This doesn't fix #7 yet.")],
@@ -275,9 +288,20 @@ def test_only_the_fixes_since_the_last_reopening_count(tmp_path: Path) -> None:
     )
     assert github.changes == closing(8, line)
     assert outcome.summary == [
-        "- #7 has no merged fix since it was last opened.",
+        "- #7 has no merged fix that still counts.",
         f"- Closed #8: {line}",
     ]
+
+
+def test_a_reopening_after_github_closed_at_the_merge_keeps_the_fix(
+    tmp_path: Path,
+) -> None:
+    fix = pull(5, "docs: the guide (#5)", merged=MERGED)
+    github = FakeGitHub({7: issue([fix], reopened=REOPENED, closer="PullRequest")})
+
+    outcome = close_unreleased(Api(github), REPO, repository(tmp_path))
+
+    assert outcome.closed == [7]
 
 
 def test_several_fixes_of_types_without_a_release_close_together(

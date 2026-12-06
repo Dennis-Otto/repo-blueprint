@@ -26,7 +26,7 @@ The issue proposed a job of `issue-lifecycle.yml` after the assistant's own. Tha
 Option 7, the workflow *Unreleased fixes* with `blueprint.py unreleased-fixes`. After a run of Issue lifecycle that passed, and not after a start of it by hand, which may be a dry run, it reads the open issues with the label and closes each, as completed, with one line such as "`#5` is the whole fix and is on `main`. A `docs` change makes no release, so this issue closes now.", and takes the label off, when:
 
 - `close_with_release` is on in `config.toml` and not off in `config.project.toml`;
-- at least one pull request of this repository that GitHub lists as its fix (`closedByPullRequestsReferences`) was merged into the default branch after the issue was last reopened, and no open one names it;
+- at least one pull request of this repository that GitHub lists as its fix (`closedByPullRequestsReferences`) was merged into the default branch, and no open one names it; a fix that a closing by a release, or by this command, came after before the issue was last reopened doesn't count, as in the issue assistant, while a reopening after GitHub closed the issue at the merge of its fix keeps it;
 - the message that release-please reads of each of them, the override of its description (`BEGIN_COMMIT_OVERRIDE`) or else its merge commit, has a title that parses, of a hidden type, without `!`, `BREAKING CHANGE:` or `Release-As:`, and every further title of an override is hidden too;
 - no word before a closing keyword that names the issue, such as *not* or *partly*, may deny the fix. The issue assistant reads such words more finely (`denies_closing`); here any doubt leaves the issue waiting.
 

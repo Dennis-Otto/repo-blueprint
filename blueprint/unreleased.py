@@ -7,9 +7,10 @@ whose title is of a type that its notes hide, such as docs, chore or ci, so such
 issue would wait until some unrelated feat or fix comes along, and the release that
 closes it would ship nothing for it.
 
-The command unreleased-fixes closes it at once instead, as a job of Issue lifecycle
-after the assistant's own: an open issue with the label whose every fix, each merged
-pull request of this repository into its default branch since the issue was last
+The command unreleased-fixes closes it at once instead, in the workflow Unreleased
+fixes, which starts after each run of Issue lifecycle (decision 1234): an open issue
+with the label whose every fix, each merged pull request of this repository into its
+default branch that no closing by a release came after before the issue was last
 reopened, makes no release, while no open pull request names it as fixed. A fix makes
 no release when the message that release-please reads, the override of its
 description that the release bot writes or else its merge commit, has a title that
@@ -64,13 +65,20 @@ CLAUSE_END = re.compile(r"[.,!?;\n]")
 # The fixing pull requests of an issue that one query reads; an issue with more
 # waits, as one beyond them could be releasable.
 PULLS = 50
+# The latest closings and reopenings of an issue that the query reads, the most that
+# GitHub gives at once: the last reopening and the closing before it are among them.
+EVENTS = 100
 QUERY = """{
   repository(owner: %(owner)s, name: %(name)s) {
     defaultBranchRef { name }
     issue(number: %(number)d) {
       state
-      timelineItems(itemTypes: [REOPENED_EVENT], last: 1) {
-        nodes { ... on ReopenedEvent { createdAt } }
+      timelineItems(itemTypes: [CLOSED_EVENT, REOPENED_EVENT], last: %(events)d) {
+        nodes {
+          __typename
+          ... on ClosedEvent { createdAt closer { __typename } }
+          ... on ReopenedEvent { createdAt }
+        }
       }
       closedByPullRequestsReferences(first: %(pulls)d, includeClosedPrs: true) {
         totalCount
@@ -213,23 +221,44 @@ def decide(repo: str, number: int, data: Json) -> Closing | str:
     references = issue["closedByPullRequestsReferences"]
     if references["totalCount"] > len(references["nodes"]):
         return f"has more than {PULLS} fixing pull requests"
-    reopenings = issue["timelineItems"]["nodes"]
-    reopened = reopenings[-1]["createdAt"] if reopenings else ""
+    events = issue["timelineItems"]["nodes"]
+    reopened = max(
+        (
+            event["createdAt"]
+            for event in events
+            if event["__typename"] == "ReopenedEvent"
+        ),
+        default="",
+    )
+    # A fix that a closing by a release, or by this command, came after before the
+    # issue was last reopened didn't help: such a closing has no closer, as one by
+    # hand. A reopening after GitHub closed the issue at the merge of its fix, whose
+    # closer is that pull request, leaves the fixes as they are, as the issue
+    # assistant does.
+    spent = max(
+        (
+            event["createdAt"]
+            for event in events
+            if event["__typename"] == "ClosedEvent"
+            and event["closer"] is None
+            and event["createdAt"] <= reopened
+        ),
+        default="",
+    )
     fixes: list[dict[str, Any]] = []
     for pull in references["nodes"]:
         if pull["repository"]["nameWithOwner"].lower() != repo.lower():
             continue
         if pull["state"] == "OPEN":
             return f"waits for #{pull['number']}, which is open"
-        # A fix merged before the issue was last reopened didn't help.
         if (
             pull["mergedAt"]
             and pull["baseRefName"] == branch
-            and (pull["mergedAt"] > reopened)
+            and (pull["mergedAt"] > spent)
         ):
             fixes.append(pull)
     if not fixes:
-        return "has no merged fix since it was last opened"
+        return "has no merged fix that still counts"
     kinds: list[str] = []
     for pull in fixes:
         if doubts_the_fix(pull["body"] or "", repo, number):
@@ -276,6 +305,7 @@ def close_unreleased(
                     "name": json.dumps(name),
                     "number": number,
                     "pulls": PULLS,
+                    "events": EVENTS,
                 }
             )
             decided = decide(repo, number, data)

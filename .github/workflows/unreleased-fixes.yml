@@ -24,6 +24,13 @@ on:
 
 permissions: {}
 
+# One run after the other: two that end close together, as after several merges in a
+# minute, would both find an issue open and close it with two comments; the second
+# finds it closed.
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
 # The GitHub CLI of the jobs sends no telemetry to GitHub.
 env:
   GH_TELEMETRY: "false"
@@ -145,6 +152,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           DRY_RUN: ${{ inputs.dry_run || false }}
         run: |
+          # The status of the command, not that of tee: a failure with an issue stays red.
+          set -o pipefail
           script=.github/blueprint.py
           [[ -f "$script" ]] || script=blueprint.py
           options=()

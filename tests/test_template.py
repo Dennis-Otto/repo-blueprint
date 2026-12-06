@@ -29491,6 +29491,14 @@ def test_every_kind_closes_an_issue_whose_fix_makes_no_release(
     assert step["env"]["DRY_RUN"] == "${{ inputs.dry_run || false }}"
     assert "unreleased-fixes" in step["run"]
     assert "--dry-run" in step["run"]
+    # The step keeps the status of the command through its tee, and the runs go one
+    # after the other, so that no issue gets two closing lines.
+    assert step["run"].startswith("# The status of the command, not that of tee")
+    assert "\nset -o pipefail\n" in step["run"]
+    assert parse(unreleased)["concurrency"] == {
+        "group": "${{ github.workflow }}",
+        "cancel-in-progress": False,
+    }
     assert (project / ".github/blueprint/unreleased.py").is_file()
     # The documents say when a fixed issue closes.
     for name in ("SUPPORT.md", "AGENTS.md", "CONTRIBUTING.md"):
