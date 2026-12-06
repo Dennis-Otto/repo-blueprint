@@ -2,6 +2,10 @@
 # purpose, each with its reason. Everything else is reported to code scanning, where
 # the Findings workflow keeps it fixed or accepted.
 # https://github.com/Dennis-Otto/repo-blueprint
+#
+# This file belongs to the blueprint, and every update renders it anew. A workflow of a
+# project accepts a finding of its own at its line instead, with
+# `# zizmor: ignore[<audit>]` and the reason, on the line of `on:` or of its trigger.
 rules:
   dangerous-triggers:
     ignore:
