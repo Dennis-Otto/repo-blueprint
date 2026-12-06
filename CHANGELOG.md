@@ -9,11 +9,16 @@ requests when there is none.
 
 ## [1.28.4](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.28.3...v1.28.4) (2026-12-06)
 
-
 ### Bug fixes
 
-* drop the acceptance of picomatch that GitHub withdrew, and name the job that keeps the warning issue ([#1238](https://github.com/Dennis-Otto/repo-blueprint/issues/1238)) ([017dc0c](https://github.com/Dennis-Otto/repo-blueprint/commit/017dc0cad64457ef1a9674a183bc17f9d789293a))
-* **stacks:** lift ws in the Worker stack and accept tar and glob of the Electron stack ([#1235](https://github.com/Dennis-Otto/repo-blueprint/issues/1235)) ([772402f](https://github.com/Dennis-Otto/repo-blueprint/commit/772402f4644e7e99f4c7cc532dedf5b077eaf672))
+- The issue "An acceptance of advisories in osv-scanner.toml ends soon" closes by itself: `.github/prose/osv-scanner.toml` and the `osv-scanner.toml` of a new Cloudflare Worker no longer accept GHSA-fc5q-39xc-vjpf of picomatch, which GitHub withdrew on 2026-11-18 as no security issue, so no acceptance ends on 2026-12-17 any more. An existing Cloudflare Worker deletes the entry for GHSA-fc5q-39xc-vjpf from its own `osv-scanner.toml`, which an update leaves alone.
+- That issue and the comments of the `osv-scanner.toml` files name the job that keeps it, *dependabot alerts* of the workflow *Release*, which runs on every push to `main` and every day, instead of a weekly run of OSV-Scanner.
+- A new Cloudflare Worker starts with ws 8.23.1, which fixes an advisory, through an override in `package.json` that Renovate removes once miniflare asks for that version itself.
+- A new Electron app starts with a green OSV-Scanner: its `osv-scanner.toml` accepts, one by one and for a month, the advisories of tar and glob, which come only with the tools that build its installers and whose fixed versions none of those tools asks for yet.
+- The comments of the rules of Renovate and the pages say that the fix of a vulnerability comes at once for a package that a manifest such as `package.json` names, and that an indirect one comes with the weekly refresh of the lock files, or with an override.
+- An issue whose every fix makes no release, such as a `docs`, `chore` or `ci` change, no longer waits for good with `fixed-in-next-release`: right after Issue lifecycle, the new workflow *Unreleased fixes* closes it, with a line that says why. A fixed issue of a template, such as the blueprint, still waits for its release.
+- The weekly check of the entry on bestpractices.dev also compares its license with the one of `REUSE.toml`, and its issue gives a differing license a line of its own and a link that proposes it.
+- When the update of a repository fails its checks in Downstream, the headline names what failed in the step that failed, such as its first `FAIL:` line, not the hint of the PR coach at the end of the output.
 
 ## [1.28.3](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.28.2...v1.28.3) (2026-12-03)
 
