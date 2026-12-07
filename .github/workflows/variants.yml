@@ -107,7 +107,7 @@ jobs:
         timeout-minutes: 2
         with:
           # renovate: datasource=pypi depName=uv
-          version: "0.13.9"
+          version: "0.13.10"
           enable-cache: true
           prune-cache: true
           cache-dependency-glob: requirements-dev.txt
@@ -117,7 +117,7 @@ jobs:
         timeout-minutes: 5
         with:
           # renovate: datasource=pypi depName=uv
-          version: "0.13.9"
+          version: "0.13.10"
           enable-cache: true
           prune-cache: true
           cache-dependency-glob: requirements-dev.txt
@@ -203,7 +203,7 @@ jobs:
         timeout-minutes: 2
         with:
           # renovate: datasource=pypi depName=uv
-          version: "0.13.9"
+          version: "0.13.10"
           enable-cache: true
           prune-cache: true
           cache-dependency-glob: |
@@ -215,7 +215,7 @@ jobs:
         timeout-minutes: 5
         with:
           # renovate: datasource=pypi depName=uv
-          version: "0.13.9"
+          version: "0.13.10"
           enable-cache: true
           prune-cache: true
           cache-dependency-glob: |
@@ -759,7 +759,7 @@ jobs:
       # the pins are the blueprint's own, whose advisories its own zizmor looks up.
       - name: Audit the security of the workflows of the project
         timeout-minutes: 5
-        uses: zizmorcore/zizmor-action@a818f16177a5395fc11d3c73577caabaa7119391 # v0.9.1
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
         with:
           inputs: ${{ env.PROJECT }}
           online-audits: false
@@ -876,7 +876,7 @@ jobs:
         timeout-minutes: 5
         with:
           # renovate: datasource=pypi depName=uv
-          version: "0.13.9"
+          version: "0.13.10"
           enable-cache: true
           prune-cache: true
           cache-dependency-glob: |
