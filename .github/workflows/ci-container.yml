@@ -56,7 +56,7 @@ jobs:
           echo "::add-matcher::$RUNNER_TEMP/hadolint.json"
           trap 'echo "::remove-matcher owner=hadolint::"' EXIT
           docker run --rm --volume "$PWD:/repo:ro" --workdir /repo \
-            ghcr.io/hadolint/hadolint:v2.15.1@sha256:32dac94127fd60b7b7e3fbfc65e1383b9b5e25c9bfd7b8536de7a539fe68a12d \
+            ghcr.io/hadolint/hadolint:v2.16.0@sha256:6ba87e82f10dcd2f971e87bdc1c9046c5916fd7ca183551174054d95893314ed \
             hadolint --no-color Dockerfile
       # uv compiles the lock files of pip-compile again for the step Lock files match
       # their sources. A project without one needs it not.
