@@ -7,6 +7,20 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.28.5](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.28.4...v1.28.5) (2026-12-07)
+
+
+### Bug fixes
+
+* **deps:** lock file maintenance ([#1198](https://github.com/Dennis-Otto/repo-blueprint/issues/1198)) ([ed3d086](https://github.com/Dennis-Otto/repo-blueprint/commit/ed3d0863f4be75446133367cadd312ea8dd9ef1d))
+* **deps:** update dependency @axe-core/playwright to v4.14.1 ([#1247](https://github.com/Dennis-Otto/repo-blueprint/issues/1247)) ([26b4746](https://github.com/Dennis-Otto/repo-blueprint/commit/26b474677599d044cfe8b2f99e00d2a340149f60))
+* **deps:** update dependency infection/infection to v0.35.14 ([#1248](https://github.com/Dennis-Otto/repo-blueprint/issues/1248)) ([317c9c0](https://github.com/Dennis-Otto/repo-blueprint/commit/317c9c0ee1d40bb98e00815dbbed707f34f7bea1))
+* **deps:** update dependency pytest-homeassistant to v2026.11.3 ([#1249](https://github.com/Dennis-Otto/repo-blueprint/issues/1249)) ([f739736](https://github.com/Dennis-Otto/repo-blueprint/commit/f7397361330e1668e178a6d1f1dd1f915fe3b5f9))
+* **deps:** update dependency uv to v0.13.10 ([#1250](https://github.com/Dennis-Otto/repo-blueprint/issues/1250)) ([7f31c49](https://github.com/Dennis-Otto/repo-blueprint/commit/7f31c49ad2b6f5814fb4bf13026856fb2fffac69))
+* **deps:** update playwright to v1.65.3 ([#1251](https://github.com/Dennis-Otto/repo-blueprint/issues/1251)) ([6b2a1bb](https://github.com/Dennis-Otto/repo-blueprint/commit/6b2a1bb504cfffa234518472a53d3767036a4483))
+* **deps:** update the issue assistant to v1.19.3 ([#1241](https://github.com/Dennis-Otto/repo-blueprint/issues/1241)) ([b52449c](https://github.com/Dennis-Otto/repo-blueprint/commit/b52449c747bef7e218b2714fac932354b3d27634))
+* keep a project's own lines in CONTRIBUTING.md and SUPPORT.md through every update ([#1246](https://github.com/Dennis-Otto/repo-blueprint/issues/1246)) ([6a1c088](https://github.com/Dennis-Otto/repo-blueprint/commit/6a1c0882b8342ebd8feb05d4058aadb0ff6414a3))
+
 ## [1.28.4](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.28.3...v1.28.4) (2026-12-06)
 
 ### Bug fixes
