@@ -64,7 +64,7 @@ jobs:
           persist-credentials: false
       - name: Validate the rules of the repository and of the bot
         env:
-          IMAGE: ghcr.io/renovatebot/renovate:45.6.3@sha256:5fc81aa3ac018cff72be46a3f98f627bc21ab5b7c6aed7b3fe120597d3925aff
+          IMAGE: ghcr.io/renovatebot/renovate:45.19.0@sha256:b67ab160f2a7644924de421240ab488f04d827b8fd2ebe56b5c0043755026bf4
         run: |
           # The validator names a wrong rule only in its log, so it logs JSON here and
           # each problem becomes an annotation with its file.
@@ -114,7 +114,7 @@ jobs:
           PYTHON
       - name: Read every file of the dependencies as Renovate does
         env:
-          IMAGE: ghcr.io/renovatebot/renovate:45.6.3@sha256:5fc81aa3ac018cff72be46a3f98f627bc21ab5b7c6aed7b3fe120597d3925aff
+          IMAGE: ghcr.io/renovatebot/renovate:45.19.0@sha256:b67ab160f2a7644924de421240ab488f04d827b8fd2ebe56b5c0043755026bf4
         run: |
           # The validator checks the rules, not the files they apply to. A lock file
           # whose header Renovate can't read only costs a warning in each of its runs,
@@ -522,12 +522,12 @@ jobs:
             echo "git-author=$user <$id+$user@users.noreply.github.com>"
           } >> "$GITHUB_OUTPUT"
       - name: Run Renovate
-        uses: renovatebot/github-action@ebcbb513d07ead4d9c0c2139064301db05e84a3e # v46.3.15
+        uses: renovatebot/github-action@6ade2f452bcca36cb9f578a9ca21cb1f16894fa5 # v48.0.1
         with:
           token: ${{ steps.app.outputs.token }}
           configurationFile: .github/renovate-global.json5
           # renovate: datasource=docker depName=ghcr.io/renovatebot/renovate
-          renovate-version: 45.6.3@sha256:5fc81aa3ac018cff72be46a3f98f627bc21ab5b7c6aed7b3fe120597d3925aff
+          renovate-version: 45.19.0@sha256:b67ab160f2a7644924de421240ab488f04d827b8fd2ebe56b5c0043755026bf4
         env:
           LOG_LEVEL: info
           RENOVATE_USERNAME: ${{ steps.bot.outputs.username }}
