@@ -7,6 +7,27 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.28.6](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.28.5...v1.28.6) (2026-12-08)
+
+
+### Bug fixes
+
+* **deps:** lock file maintenance ([#1265](https://github.com/Dennis-Otto/repo-blueprint/issues/1265)) ([53c72a7](https://github.com/Dennis-Otto/repo-blueprint/commit/53c72a7166e694e06944537d54a8671a7f8eec78))
+* **deps:** lock file maintenance ([#1267](https://github.com/Dennis-Otto/repo-blueprint/issues/1267)) ([d32038c](https://github.com/Dennis-Otto/repo-blueprint/commit/d32038cf2bf180b32c1af14d29c87afbc05232a7))
+* **deps:** refresh pip-compile outputs ([#1269](https://github.com/Dennis-Otto/repo-blueprint/issues/1269)) ([fccbb31](https://github.com/Dennis-Otto/repo-blueprint/commit/fccbb3133c8f02dd0a6db18de55b8d6ad8ff532c))
+* **deps:** update dependency mutmut to v3.9.0 ([#1260](https://github.com/Dennis-Otto/repo-blueprint/issues/1260)) ([ae9dca5](https://github.com/Dennis-Otto/repo-blueprint/commit/ae9dca5c1559e9395d7542a3ebcc675307c9d48a))
+* **deps:** update ghcr.io/charmbracelet/vhs docker tag to v2 ([#1262](https://github.com/Dennis-Otto/repo-blueprint/issues/1262)) ([a30d0c7](https://github.com/Dennis-Otto/repo-blueprint/commit/a30d0c78325eb76425c48e7679796b341bfc09c6))
+* **deps:** update ghcr.io/renovatebot/renovate docker tag to v45.20.0 ([#1272](https://github.com/Dennis-Otto/repo-blueprint/issues/1272)) ([1ed67b8](https://github.com/Dennis-Otto/repo-blueprint/commit/1ed67b8a44b0caf8174030ce33e8bff303f986f4))
+* **deps:** update ghcr.io/renovatebot/renovate docker tag to v45.20.1 ([#1273](https://github.com/Dennis-Otto/repo-blueprint/issues/1273)) ([130314a](https://github.com/Dennis-Otto/repo-blueprint/commit/130314a99004b2c54f9d2edd3fdb48dd564f82ca))
+* **deps:** update renovatebot/github-action action to v48 ([#1263](https://github.com/Dennis-Otto/repo-blueprint/issues/1263)) ([e976ba9](https://github.com/Dennis-Otto/repo-blueprint/commit/e976ba9fbb08847f71b6e6c74537595eedfd3aa5))
+* **deps:** update the actions ([#1252](https://github.com/Dennis-Otto/repo-blueprint/issues/1252)) ([0fcc0b8](https://github.com/Dennis-Otto/repo-blueprint/commit/0fcc0b830ecacb808c6085d305f368cff6b3a536))
+* **deps:** update the images ([#1261](https://github.com/Dennis-Otto/repo-blueprint/issues/1261)) ([bbb0b8c](https://github.com/Dennis-Otto/repo-blueprint/commit/bbb0b8ccc7ad346dab54dcd5ba71e8977950a8c5))
+* **deps:** update the images ([#1270](https://github.com/Dennis-Otto/repo-blueprint/issues/1270)) ([8ff3f59](https://github.com/Dennis-Otto/repo-blueprint/commit/8ff3f590bf1a2f6e468ccb3872deb8f1fb9d98df))
+* **deps:** update the issue assistant to v1.19.4 ([#1258](https://github.com/Dennis-Otto/repo-blueprint/issues/1258)) ([ad0bf63](https://github.com/Dennis-Otto/repo-blueprint/commit/ad0bf637a144fba04c841f4c53f5c7545b3b7e20))
+* **deps:** update the tools of the cloudflare workers ([#1253](https://github.com/Dennis-Otto/repo-blueprint/issues/1253)) ([e8c7089](https://github.com/Dennis-Otto/repo-blueprint/commit/e8c708901acf5f5035ca1da3985885f965d0db1c))
+* **deps:** update the tools of the node packages ([#1254](https://github.com/Dennis-Otto/repo-blueprint/issues/1254)) ([e574968](https://github.com/Dennis-Otto/repo-blueprint/commit/e574968aeab0a6292db0977dbc0d414e2f301b7c))
+* **deps:** update the tools of the prose check ([#1255](https://github.com/Dennis-Otto/repo-blueprint/issues/1255)) ([5ce4628](https://github.com/Dennis-Otto/repo-blueprint/commit/5ce46282bdee8cedf3b5184eba3fdabb4ccaaca0))
+
 ## [1.28.5](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.28.4...v1.28.5) (2026-12-07)
 
 ### Bug fixes
