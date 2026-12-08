@@ -9,7 +9,6 @@ requests when there is none.
 
 ## [1.28.6](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.28.5...v1.28.6) (2026-12-08)
 
-
 ### Bug fixes
 
 * **deps:** lock file maintenance ([#1265](https://github.com/Dennis-Otto/repo-blueprint/issues/1265)) ([53c72a7](https://github.com/Dennis-Otto/repo-blueprint/commit/53c72a7166e694e06944537d54a8671a7f8eec78))
