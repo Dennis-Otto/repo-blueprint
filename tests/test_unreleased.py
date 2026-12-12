@@ -166,6 +166,15 @@ def closing(number: int, line: str) -> list[tuple[str, str, Any]]:
         ("ci: a faster job (#5)", "ci"),
         ("refactor: the parser (#5)", "refactor"),
         ("style: the quotes (#5)", "style"),
+        # A line of the description, wrapped in the merge commit, that starts with
+        # a word and a colon reads as a commit of a type that makes no release.
+        (
+            "build(deps-dev): Psalm 7.24 reads the arguments as strings (#5)\n\n"
+            "the plugin stays on. No changelog\nfragment: no user sees a change.",
+            "build",
+        ),
+        ("docs: the guide (#5)\n\nnote: x", "docs"),
+        ("docs: the guide (#5)\n\nchore: tidy", "docs"),
     ],
 )
 def test_an_issue_whose_fix_makes_no_release_closes(
@@ -220,6 +229,14 @@ def test_an_issue_whose_fix_makes_no_release_closes(
                     + OVERRIDE.format("docs: the guide\nfeat: more"),
                 )
             ],
+            "waits for the release of #5",
+        ),
+        (
+            [pull(5, "docs: the guide (#5)\n\nfix: the crash")],
+            "waits for the release of #5",
+        ),
+        (
+            [pull(5, "docs: the guide (#5)\n\nfeat!: more")],
             "waits for the release of #5",
         ),
         ([pull(5, "Update the guide (#5)")], "waits for the release of #5"),
@@ -482,6 +499,17 @@ def test_words_against_the_fix_are_a_doubt(text: str, doubted: bool) -> None:
     assert doubts_the_fix(text, REPO, 7) is doubted
 
 
-def test_an_override_with_a_line_of_its_own_counts_only_when_hidden() -> None:
-    body = "Fixes #7\n" + OVERRIDE.format("docs: the guide\n\nchore: tidy")
-    assert unreleased_type(pull(5, "fix: x (#5)", body=body)) == "docs"
+@pytest.mark.parametrize(
+    ("lines", "kind"),
+    [
+        ("chore: tidy", "docs"),
+        ("note: x", "docs"),
+        ("fix: the crash", None),
+        ("feat!: more", None),
+    ],
+)
+def test_a_line_of_an_override_keeps_the_fix_only_when_it_makes_a_release(
+    lines: str, kind: str | None
+) -> None:
+    body = "Fixes #7\n" + OVERRIDE.format(f"docs: the guide\n\n{lines}")
+    assert unreleased_type(pull(5, "fix: x (#5)", body=body)) == kind
