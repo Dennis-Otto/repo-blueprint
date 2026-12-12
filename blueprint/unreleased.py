@@ -17,8 +17,9 @@ description that the release bot writes or else its merge commit, has a title th
 parses, of a type that the release hides, without `!` and without the lines
 BREAKING CHANGE or Release-As, while no line below it reads as a commit that
 release-please makes a release of, of a type that its notes show or with `!`. A
-title that doesn't parse, and any doubt, leave the issue waiting as before. A Copier template, such as the blueprint itself, closes none
-this way: its files reach other repositories only with a release (decision 1234).
+title that doesn't parse, and any doubt, leave the issue waiting as before. A Copier
+template, such as the blueprint itself, closes none this way: its files reach other
+repositories only with a release (decision 1234).
 """
 
 from __future__ import annotations
