@@ -1,6 +1,6 @@
 # A job that one failed lookup stopped says so
 
-- Status: accepted, follows up [0134](0134-a-job-stops-when-harden-runner-doesnt-block.md)
+- Status: accepted, follows up [0134](0134-a-job-stops-when-harden-runner-doesnt-block.md), amended by [1279](1279-every-workflow-pins-harden-runner-v2-24-0-at-least.md), with which every workflow pins Harden-Runner v2.24.0 at least, whose agent asks a second resolver, and a stop names the host that failed at both
 - Date: 2026-11-17
 
 ## Context
