@@ -7,6 +7,13 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.28.7](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.28.6...v1.28.7) (2026-12-12)
+
+
+### Bug fixes
+
+* close an issue whose fix makes no release whatever its description's lines say, and clear OSV-Scanner of the Electron stack ([#1281](https://github.com/Dennis-Otto/repo-blueprint/issues/1281)) ([2489ce5](https://github.com/Dennis-Otto/repo-blueprint/commit/2489ce5cac1b39f538526339a9defc3f747112fa))
+
 ## [1.28.6](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.28.5...v1.28.6) (2026-12-08)
 
 ### Bug fixes
