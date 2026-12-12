@@ -10193,6 +10193,18 @@ def test_every_project_tells_coding_agents_its_rules(
         "`python3 .github/blueprint.py fix run`",
     ):
         assert rule in agents, rule
+    # A check of the project's own workflows holds the auto-merge of an update only
+    # when it is required, and a required check reports on every pull request: the
+    # visual check of homedarts-for-autodarts#845 failed, and the update of Renovate
+    # merged all the same (decision 1286).
+    for rule in (
+        "auto-merge of an update, such as one of Renovate, waits for the required"
+        " checks alone",
+        "only when `required_checks` of `[branch]` there names it",
+        "such a check has to report on every pull request",
+        "a check that only reports stays off the list",
+    ):
+        assert rule in agents, rule
     # The line with which a workflow of the project keeps an issue of its own about
     # its failures is the one that the bot-health bot reads.
     line = "`# bot-health: own-issue`"
@@ -13020,6 +13032,19 @@ def test_the_build_of_an_electron_app_accepts_advisories_alone_and_for_a_month()
         assert f'"{name}"' not in preset
 
 
+def comment_above(text: str, line: str) -> str:
+    """The words of the comment of a .json5 file of Renovate right above the first
+    line that the pattern line matches, on one line."""
+    lines = text.splitlines()
+    end = next(at for at, each in enumerate(lines) if re.search(line, each))
+    start = end
+    while start and lines[start - 1].lstrip().startswith("//"):
+        start -= 1
+    return " ".join(
+        word for each in lines[start:end] for word in each.lstrip()[2:].split()
+    )
+
+
 def renovate_rules(text: str) -> dict[str, Any]:
     """The rules of a .json5 file of Renovate: JSON with comments, names without
     quotes and commas before a closing bracket."""
@@ -13192,6 +13217,33 @@ def test_the_weekly_refresh_of_the_lock_files_merges_by_itself_from_versions_a_w
         "schedule": ["at any time"],
         "automerge": True,
     }
+    # The fix of an indirect package keeps the week of the refresh, as the owner
+    # decided on 2026-12-12 (decision 1286), and the comments of the rules say so for
+    # every runner of Renovate: the top comment, which every runner shares, names no
+    # week for pip-compile, whose refresh waits for the maintainer under the Mend
+    # Renovate app. GitHub's auto-merge waits for the required checks alone.
+    template = blueprint_environment().get_template(
+        "template/.github/renovate-blueprint.json5.jinja"
+    )
+    for runner in ("hub", "self", "mend"):
+        text = template.render(
+            renovate_runner=runner, owner="octo-org", project_slug="demo-project"
+        )
+        top = comment_above(text, r"^\{$")
+        assert "one to two weeks after its release" in top, runner
+        assert "refresh of Composer on the next Monday at any age" in top, runner
+        assert "That is intended" in top, runner
+        assert "pip-compile" not in top, runner
+        assert "once every required check passes" in top, runner
+        assert "once every check passes" not in top, runner
+        security = comment_above(text, r"^  vulnerabilityAlerts: \{$")
+        assert "at once, on any day, in a pull request of its own" in security
+        assert "once every required check passes" in security
+        assert "keeps the week of the refresh" in security
+        rule = comment_above(text, r'^      matchManagers: \["npm"')
+        assert "The week holds for such a fix" in rule, runner
+        assert "one to two weeks after its release" in rule, runner
+        assert ("of pip-compile waits with its refresh" in rule) == (runner == "mend")
     # The command after an update of npm changes no version but what an override
     # held, and keeps the lock file to the versions that it had, so it is the one
     # task of every update.
