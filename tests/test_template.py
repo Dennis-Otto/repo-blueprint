@@ -19308,6 +19308,53 @@ LAST_JOB_ID = "bot-health"
 # The last job of the variant of the issue assistant's caller, as its template names
 # it.
 FAILURE_JOB_ID = "failure"
+# The guard script of the step MAKE_SURE before Harden-Runner v2.24.0, which the
+# caller of the issue assistant may still run until the template of the issue
+# assistant takes the new one (decision 1279). Whoever changes the guard script
+# again moves the reference's old run here.
+GUARD_BEFORE = """# The agent writes Initialized into its status once its firewall stands, and
+# runs as the service agent until the end of the job; one that is there may
+# still be starting. One that took its changes back says so in its log, and
+# no status will come.
+log=/home/agent/agent.log
+for _ in {1..30}; do
+  [[ -e /home/agent/agent.status || ! -e /home/agent/agent ]] && break
+  grep -qs 'Reverted changes' "$log" && break
+  sleep 1
+done
+status="$(cat /home/agent/agent.status 2>/dev/null || true)"
+# Before its firewall stands, the agent looks up each host that it allows, and
+# takes itself away again when a single lookup fails; its log names the host.
+lookup="$(grep -s -m 1 'Error resolving allowed domain' "$log" || true)"
+if [[ ! -d /home/agent/ ]]; then
+  # Harden-Runner returns before it makes the folder of the agent when
+  # StepSecurity says that it is unavailable, or the repository skips it.
+  why="didn't install its agent, as StepSecurity said that it is unavailable or the repository skips it (the log of its step says which),"
+elif [[ ! -e /home/agent/agent ]]; then
+  why="couldn't download its agent, mostly in an outage of GitHub (https://www.githubstatus.com),"
+elif [[ -n "$lookup" ]]; then
+  # The host follows "resolve domain" when the resolver answered with an
+  # error, and "name=" when no resolver could be reached.
+  what="a host that it allows"
+  pattern='resolve domain ([^ ,]+)|name=([^&" ]+)'
+  if [[ "$lookup" =~ $pattern ]]; then
+    host="${BASH_REMATCH[1]:-${BASH_REMATCH[2]}}"
+    what="${host%.}, a host that it allows,"
+  fi
+  why="has an agent that took itself away again because a single lookup of $what failed, which is no outage,"
+elif [[ "$status" != Initialized ]]; then
+  why="has an agent that didn't start,"
+elif ! systemctl is-active --quiet agent; then
+  why="has an agent that stopped,"
+else
+  echo "Harden-Runner blocks every host that the job doesn't name."
+  exit 0
+fi
+echo "The status of the agent: ${status:-none}"
+[[ -z "$lookup" ]] || echo "The log of the agent: $lookup"
+echo "::error title=Harden-Runner doesn't block::Harden-Runner $why so this job would reach every host, and it stops here instead. That is no problem of the change: run the job again."
+exit 1
+"""
 
 
 @pytest.mark.parametrize("project", ["blueprint", *KINDS])
@@ -19389,7 +19436,16 @@ def test_the_bots_that_bot_health_runs_again_start_it_after_a_failure(
         [harden] = steps_using(last, "step-security/harden-runner")
         assert harden["with"]["egress-policy"] == "block", name
         assert harden["with"]["allowed-endpoints"].split() == ["api.github.com:443"]
-        assert step_in(last, MAKE_SURE) == step_in(reference, MAKE_SURE), name
+        # The caller comes from the template of the issue assistant at the release
+        # that it pins, whose check keeps it exact. That template takes a new guard
+        # script only after a release of the blueprint has reached the issue
+        # assistant and it has released in turn, so the caller may run the script
+        # before the last change, and nothing else (decision 1279).
+        guard, expected = step_in(last, MAKE_SURE), step_in(reference, MAKE_SURE)
+        assert {key: value for key, value in guard.items() if key != "run"} == {
+            key: value for key, value in expected.items() if key != "run"
+        }, name
+        assert guard["run"] in {expected["run"], GUARD_BEFORE}, name
         assert last["env"] == {"WORKFLOW": "bot-health.yml"}, name
         started = step_in(last, "Start the workflow for failed runs")
         assert 'gh workflow run "$WORKFLOW" --field run="$RUN"' in started["run"]
