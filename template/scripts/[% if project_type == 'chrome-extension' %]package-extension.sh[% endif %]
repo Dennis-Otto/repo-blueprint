@@ -25,7 +25,15 @@ if [[ ! -f "$manifest" ]]; then
   echo "$manifest is missing: the blueprint builds the extension from the folder extension/, with its manifest.json at the top." >&2
   exit 1
 fi
-python="$(command -v python3 || command -v python || command -v py || true)"
+# The first of these that runs Python 3: on Windows, python3 may be the alias of the
+# Microsoft Store, which only prints a hint of the store and fails.
+python=""
+for candidate in python3 python py; do
+  if "$candidate" -c 'import sys; sys.exit(sys.version_info < (3,))' >/dev/null 2>&1; then
+    python="$candidate"
+    break
+  fi
+done
 if [[ -z "$python" ]]; then
   echo "Python 3 is missing, which writes the zip." >&2
   exit 1

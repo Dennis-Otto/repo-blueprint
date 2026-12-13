@@ -6450,18 +6450,19 @@ touch "${0%/*}/shellcheck"
 
 
 def set_up_the_dev_container(
-    repository: Path, tmp_path: Path
+    repository: Path, tmp_path: Path, others: dict[str, str] | None = None
 ) -> tuple[subprocess.CompletedProcess[str], list[str]]:
     """Runs .devcontainer/setup.sh in the repository with the stubs of the commands
-    that install, and its temporary folders in tmp_path/tmp, which it must leave
-    empty. It gives back the commands that the stubs got, with the temporary folder
-    as $TMPDIR/venv."""
+    that install, or these others in their place, and its temporary folders in
+    tmp_path/tmp, which it must leave empty. It gives back the commands that the
+    stubs got, with the temporary folder as $TMPDIR/venv."""
     assert BASH
     stubs = tmp_path / "stubs"
     stubs.mkdir()
     for name, script in {
         **DEV_CONTAINER_STUBS,
         "python3": DEV_CONTAINER_STUBS["python"],
+        **(others or {}),
     }.items():
         (stubs / name).write_text(
             f"#!/usr/bin/env bash\n{script}", encoding="utf-8", newline="\n"
@@ -6545,6 +6546,94 @@ def test_the_dev_container_installs_shellcheck_pinned_with_its_hashes(
         check=True,
     ).stdout
     assert status == ("!! .venv/\n" if kind == "python-package" else "")
+
+
+@pytest.mark.usefixtures("isolated_git")
+@pytest.mark.skipif(BASH is None, reason="the set-up runs in bash, Git Bash on Windows")
+@pytest.mark.parametrize("fails", [False, True])
+def test_the_dev_container_of_a_nextcloud_app_builds_intl_last(
+    projects: dict[str, Path], tmp_path: Path, fails: bool
+) -> None:
+    # The PHP of the CI has the extension intl, which the image of the dev container
+    # lacks: without it, Psalm doesn't know classes such as IntlChar and finds there
+    # what the CI doesn't. It is built last, so that the hook, ShellCheck and the tools
+    # of the website are ready even when it fails to build.
+    project = projects["nextcloud-app"]
+    repository = tmp_path / "repository"
+    for name in (".devcontainer/setup.sh", ".gitignore", ".githooks/pre-push"):
+        (repository / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(project / name, repository / name)
+    (repository / "mkdocs.yml").write_text("site_name: Demo\n", encoding="utf-8")
+    for command in (
+        ["init", "--quiet"],
+        ["add", "--all"],
+        ["commit", "--quiet", "--message", "chore: start"],
+    ):
+        subprocess.run(["git", *IDENTITY, *command], cwd=repository, check=True)
+    sudo = DEV_CONTAINER_STUBS["sudo"]
+    if fails:
+        sudo += '[[ "$1" != docker-php-ext-install ]]\n'
+
+    setup, calls = set_up_the_dev_container(
+        repository,
+        tmp_path,
+        {"composer": 'printf \'composer %s\\n\' "$*" >> "$CALLS"\n', "sudo": sudo},
+    )
+
+    assert calls == [
+        "composer install",
+        "sudo apt-get update",
+        "sudo DEBIAN_FRONTEND=noninteractive apt-get install --yes"
+        " --no-install-recommends python3-venv",
+        "python3 -m venv $TMPDIR/venv",
+        "pip install --require-hashes -r .devcontainer/shellcheck-requirements.txt",
+        "sudo install -m 0755 $TMPDIR/venv/bin/shellcheck /usr/local/bin/shellcheck",
+        "python3 -m venv .venv-docs",
+        "pip install --require-hashes -r .github/docs-requirements.txt",
+        "sudo DEBIAN_FRONTEND=noninteractive apt-get install --yes"
+        " --no-install-recommends libicu-dev",
+        "sudo docker-php-ext-install intl",
+    ]
+    hooks = subprocess.run(
+        ["git", "config", "core.hooksPath"],
+        cwd=repository,
+        capture_output=True,
+        encoding="utf-8",
+        check=True,
+    ).stdout
+    assert hooks == ".githooks\n"
+    ready = "Ready: bash scripts/check.sh runs the checks of the CI.\n"
+    if fails:
+        assert setup.returncode == 1
+        assert ready not in setup.stdout
+    else:
+        assert setup.returncode == 0, setup.stdout + setup.stderr
+        assert setup.stdout.endswith(ready)
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_only_the_dev_container_of_a_nextcloud_app_builds_a_php_extension(
+    projects: dict[str, Path], kind: str
+) -> None:
+    setup = (projects[kind] / ".devcontainer/setup.sh").read_text(encoding="utf-8")
+
+    php = kind == "nextcloud-app"
+    assert ("docker-php-ext-install" in setup) == php
+    assert ("libicu-dev" in setup) == php
+    if php:
+        assert setup.endswith(
+            "\nsudo DEBIAN_FRONTEND=noninteractive apt-get install --yes"
+            " --no-install-recommends libicu-dev\n"
+            "sudo docker-php-ext-install intl\n"
+            'echo "Ready: bash scripts/check.sh runs the checks of the CI."\n'
+        )
+        # After the tools of the website and before Ready, the last of the set-up.
+        assert (
+            setup.index(".venv-docs/bin/pip install")
+            < setup.index("libicu-dev")
+            < setup.index("docker-php-ext-install intl")
+            < setup.index('echo "Ready')
+        )
 
 
 def test_the_lock_file_of_the_dev_container_pins_shellcheck_alone() -> None:
@@ -20562,29 +20651,79 @@ def test_the_check_of_the_manifest_finds_what_the_store_would_hold_up(
 
 
 def package_extension(
-    folder: Path, *arguments: str, epoch: str = "1767225600"
+    folder: Path,
+    *arguments: str,
+    epoch: str = "1767225600",
+    stubs: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """scripts/package-extension.sh with an npm whose build writes the script of the
-    worker, its source map and a hidden file, as tsc and an editor would."""
-    stubs = folder.parent / "stubs"
-    stubs.mkdir(exist_ok=True)
-    (stubs / "npm").write_text(
-        "#!/usr/bin/env bash\nmkdir -p extension/lib\n"
+    worker, its source map and a hidden file, as tsc and an editor would, and these
+    stubs besides, whose $PYTHON is the Python of the tests."""
+    folder_of_stubs = folder.parent / "stubs"
+    folder_of_stubs.mkdir(exist_ok=True)
+    for name, script in {
+        "npm": "mkdir -p extension/lib\n"
         "echo 'export {};' > extension/lib/background.js\n"
         "echo '{}' > extension/lib/background.js.map\n"
         "echo x > extension/.DS_Store\n",
-        encoding="utf-8",
-        newline="\n",
-    )
-    (stubs / "npm").chmod(0o755)
+        **(stubs or {}),
+    }.items():
+        (folder_of_stubs / name).write_text(
+            f"#!/usr/bin/env bash\n{script}", encoding="utf-8", newline="\n"
+        )
+        (folder_of_stubs / name).chmod(0o755)
     return subprocess.run(
         in_bash("scripts/package-extension.sh", *arguments),
         cwd=folder,
-        env={**os.environ, "STUBS": stubs.as_posix(), "SOURCE_DATE_EPOCH": epoch},
+        env={
+            **os.environ,
+            "STUBS": folder_of_stubs.as_posix(),
+            "SOURCE_DATE_EPOCH": epoch,
+            "PYTHON": Path(sys.executable).as_posix(),
+        },
         capture_output=True,
         encoding="utf-8",
+        # What a command prints in another encoding, so that a test shows its assertion.
+        errors="replace",
         check=False,
     )
+
+
+# python3 as the alias of the Microsoft Store on Windows: it runs no Python, prints a
+# hint in the code page of Windows, which isn't UTF-8, and exits with 9009.
+STORE_ALIAS = "printf '\\xfc\\n' >&2\nexit 9009\n"
+
+
+@pytest.mark.skipif(BASH is None, reason="the script runs in bash")
+def test_the_zip_is_written_with_the_first_command_that_runs_python(
+    projects: dict[str, Path], tmp_path: Path
+) -> None:
+    # On Windows, python3 may be the alias of the store, which only prints a hint and
+    # fails: the script takes the next command that runs Python 3, here python.
+    folder = the_extension(projects["chrome-extension"], tmp_path / "extension")
+
+    result = package_extension(
+        folder, stubs={"python3": STORE_ALIAS, "python": 'exec "$PYTHON" "$@"\n'}
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "dist/demo-project-0.0.0.zip\n"
+    assert (folder / "dist/demo-project-0.0.0.zip").is_file()
+
+
+@pytest.mark.skipif(BASH is None, reason="the script runs in bash")
+def test_the_zip_needs_a_command_that_runs_python(
+    projects: dict[str, Path], tmp_path: Path
+) -> None:
+    folder = the_extension(projects["chrome-extension"], tmp_path / "extension")
+
+    result = package_extension(
+        folder, stubs=dict.fromkeys(("python3", "python", "py"), STORE_ALIAS)
+    )
+
+    assert result.returncode == 1
+    assert result.stderr == "Python 3 is missing, which writes the zip.\n"
+    assert not (folder / "dist").exists()
 
 
 @pytest.mark.skipif(BASH is None, reason="the script runs in bash")
@@ -31638,7 +31777,9 @@ def test_the_dev_container_sets_up_the_tools_of_the_website(
     projects: dict[str, Path], kind: str
 ) -> None:
     setup = (projects[kind] / ".devcontainer/setup.sh").read_text(encoding="utf-8")
-    tools = setup[setup.index("if [[ -f mkdocs.yml ]]; then") :]
+    start = setup.index("if [[ -f mkdocs.yml ]]; then")
+    # The block of the website, up to its end.
+    tools = setup[start : setup.index("\nfi\n", start) + len("\nfi\n")]
 
     assert "\n  python3 -m venv .venv-docs\n" in tools
     assert (

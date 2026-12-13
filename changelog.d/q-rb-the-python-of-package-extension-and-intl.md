@@ -1,0 +1,4 @@
+### Bug fixes
+
+- **The zip of a Chrome extension is written on Windows with the alias of the Microsoft Store turned on:** `scripts/package-extension.sh` took the first command named `python3`, `python` or `py`, which on Windows can be the alias of the store that runs no Python, and stopped with exit 49. It now takes the first one that runs Python 3, as `scripts/check.sh` does, and `bash scripts/diagrams.sh --extract` takes the Python 3.12 that `blueprint.py` needs in the same way.
+- **The dev container of a Nextcloud app has the PHP extension intl:** its PHP lacked intl, which the PHP of the CI has, so Psalm reported there what it doesn't report in the CI, such as `MixedAssignment` at `\IntlChar::charAge()`. `.devcontainer/setup.sh` now builds intl as its last step, after the tools of the website, which takes about a minute when the container is created; if it fails, the hook, ShellCheck and the tools of the website are ready all the same.
