@@ -7,6 +7,18 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.29.0](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.28.13...v1.29.0) (2026-12-13)
+
+
+### Features
+
+* **website:** blueprint.py website pages fits the pages of another generator's build ([#1310](https://github.com/Dennis-Otto/repo-blueprint/issues/1310)) ([3a2066f](https://github.com/Dennis-Otto/repo-blueprint/commit/3a2066fa5ae0e2e3a3f68abea52cadfcc611e52b))
+
+
+### Bug fixes
+
+* **renovate:** bring the npm packages of Playwright in a group of their own ([#1308](https://github.com/Dennis-Otto/repo-blueprint/issues/1308)) ([9556c32](https://github.com/Dennis-Otto/repo-blueprint/commit/9556c32b0f5227a99211499e692f615036ed57e4))
+
 ## [1.28.13](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.28.12...v1.28.13) (2026-12-13)
 
 ### Bug fixes
