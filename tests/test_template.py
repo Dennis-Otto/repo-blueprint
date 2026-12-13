@@ -12770,6 +12770,7 @@ def test_renovate_brings_playwright_at_once_like_its_image(
         rule
         for rule in rules
         if "playwright" in json.dumps(rule.get("matchPackageNames"))
+        and "groupName" not in rule
     ]
     assert playwright == [
         {
@@ -12865,6 +12866,68 @@ def test_an_update_of_playwright_gives_npm_no_release_age(
     # versions younger than that, which the check dependency-review holds.
     remapped = [rule["matchMessage"] for rule in renovate_rules(text)["logLevelRemap"]]
     assert not [message for message in remapped if "before" in message]
+
+
+def group_of(rules: list[dict[str, Any]], name: str, dep_type: str) -> Any:
+    # The groupName of a minor update of the npm package `name` of the dependency type
+    # `dep_type`, from the rules of Renovate in their order; a rule with a match of
+    # another kind, such as of a file, is left out.
+    group = None
+    for rule in rules:
+        matches = {key for key in rule if key.startswith("match")}
+        known = {"matchManagers", "matchDepTypes", "matchPackageNames"}
+        if matches - known - {"matchUpdateTypes"} or "groupName" not in rule:
+            continue
+        if "npm" not in rule.get("matchManagers", ["npm"]):
+            continue
+        if dep_type not in rule.get("matchDepTypes", [dep_type]):
+            continue
+        if "minor" not in rule.get("matchUpdateTypes", ["minor"]):
+            continue
+        patterns = rule.get("matchPackageNames", [name])
+        if any(fnmatch.fnmatchcase(name, pattern) for pattern in patterns):
+            group = rule["groupName"]
+    return group
+
+
+@pytest.mark.parametrize("kind", NODE)
+def test_playwright_leaves_the_group_of_the_npm_tools(
+    projects: dict[str, Path], kind: str
+) -> None:
+    # In the group of the npm tools of promptline, Renovate gave npm the week of
+    # another tool as --before, npm found no playwright-core 1.66.0 that old and
+    # installed every tool again without --before, with a warning (#1278). The
+    # packages of Playwright, which come without the week, get a group of their own,
+    # whose branch gives npm no --before; every other tool stays in its group.
+    text = (projects[kind] / ".github/renovate-blueprint.json5").read_text("utf-8")
+    rules = renovate_rules(text)["packageRules"]
+    for name in ("playwright", "playwright-core", "@playwright/test"):
+        assert group_of(rules, name, "devDependencies") == "Playwright", name
+        assert group_of(rules, name, "dependencies") == "Playwright", name
+        assert release_age(rules, "npm", name) is None, name
+    for name in ("electron", "@biomejs/biome", "playwright-extra"):
+        assert group_of(rules, name, "devDependencies") == "the npm tools", name
+        assert release_age(rules, "npm", name) == "7 days", name
+    # So does the playwright-core of the blueprint's Electron stack, beside the
+    # group of the tools of its Node packages.
+    own = renovate_rules((ROOT / ".github/renovate.json5").read_text(encoding="utf-8"))
+    tools = own["packageRules"].index(
+        {
+            "matchFileNames": [
+                "stacks/node/**",
+                "stacks/extension/**",
+                "stacks/electron/**",
+            ],
+            "matchUpdateTypes": ["minor", "patch"],
+            "groupName": "the tools of the Node packages",
+        }
+    )
+    assert own["packageRules"][tools + 1] == {
+        "matchFileNames": ["stacks/electron/**"],
+        "matchPackageNames": ["playwright-core"],
+        "matchUpdateTypes": ["minor", "patch"],
+        "groupName": "Playwright of the Electron apps",
+    }
 
 
 # It asks Git for the files of the repository, which the copy of the mutation tests
@@ -13172,6 +13235,44 @@ def test_the_build_of_an_electron_app_accepts_advisories_alone_and_for_a_month()
     for name in ELECTRON_ACCEPTED:
         assert lock["packages"][f"node_modules/{name}"]["dev"] is True
         assert f'"{name}"' not in preset
+
+
+def test_the_tests_of_home_assistant_accept_only_what_home_assistant_pins() -> None:
+    # A version that the test tools of Home Assistant pin (repo-blueprint#1219, orjson
+    # 3.13.0), accepted with every advisory for a month at most after the day on
+    # which its reason found no fix, is the version that the lock file beside it
+    # holds, so that the entry goes with the update that moves it; Renovate tries no
+    # fix of it in that folder, and a new integration takes the same rule.
+    config = ROOT / "stacks/home-assistant/osv-scanner.toml"
+    entries = tomllib.loads(config.read_text(encoding="utf-8")).get(
+        "PackageOverrides", []
+    )
+    lock = config.with_name("requirements-test.txt").read_text(encoding="utf-8")
+    preset = renovate_rules(
+        (ROOT / ".github/renovate-accepted.json5").read_text(encoding="utf-8")
+    )
+    rules = {rule["matchPackageNames"][0]: rule for rule in preset["packageRules"]}
+    for entry in entries:
+        name, version = entry["name"], entry["version"]
+        assert set(entry) == {
+            "name",
+            "version",
+            "ecosystem",
+            "vulnerability",
+            "effectiveUntil",
+            "reason",
+        }, name
+        assert entry["ecosystem"] == "PyPI"
+        assert entry["vulnerability"] == {"ignore": True}
+        assert re.search(rf"^{re.escape(name)}=={re.escape(version)} ", lock, re.M)
+        [day] = set(re.findall(r"\bon (\d{4}-\d\d-\d\d)\b", entry["reason"]))
+        written = datetime.date.fromisoformat(day)
+        assert entry["effectiveUntil"] - written <= datetime.timedelta(days=31)
+        assert "Home Assistant pins" in " ".join(entry["reason"].split())
+        rule = rules[name]
+        assert rule["matchFileNames"] == ["/^stacks/home-assistant/[^/]+$/"]
+        assert rule["matchCurrentVersion"] == f"/^{re.escape(version)}$/"
+        assert rule["enabled"] is False
 
 
 def comment_above(text: str, line: str) -> str:
@@ -26721,6 +26822,29 @@ def test_the_newest_node_checks_main_and_every_week(
     assert (GUARD in newest) == (project == "blueprint")
     job = workflow_steps.job("newest-node.yml", "newest-node")
     assert job["outputs"] == {"version": "${{ steps.node.outputs.node-version }}"}
+
+
+@pytest.mark.parametrize(
+    ("name", "job_id"), [("ci-node.yml", "check"), ("newest-node.yml", "newest-node")]
+)
+def test_electron_gets_its_screen_and_sandbox_before_the_checks(
+    name: str, job_id: str
+) -> None:
+    # The step App starts an Electron app with its sandbox, also a second start of it
+    # without Playwright, which AppArmor of Ubuntu 24.04 ends by a signal unless the
+    # job lets the sandbox have its namespaces: with the newest Node as in the CI.
+    job = workflow_steps.job(name, job_id)
+    names = [step.get("name") for step in job["steps"]]
+    given = workflow_steps.step_in(job, "Give Electron a screen and its sandbox")
+    assert names.index("Give Electron a screen and its sandbox") < names.index(
+        "Run the checks"
+    )
+    assert given["if"] == "hashFiles('scripts/e2e-app.mjs') != ''"
+    assert (
+        "sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0\n"
+        in given["run"]
+    )
+    assert "xvfb-run" in given["run"]
 
 
 @pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")

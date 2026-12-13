@@ -527,6 +527,16 @@
       groupName: "the npm tools",
     },
     {
+      // The packages of Playwright come without the week (decision 0168), and in the
+      // group of the npm tools Renovate gave npm the week of another tool as --before:
+      // npm found no Playwright that old, installed every tool again without
+      // --before and warned of it. In a group of their own, npm gets no --before.
+      matchManagers: ["npm"],
+      matchPackageNames: ["playwright", "playwright-core", "@playwright/**"],
+      matchUpdateTypes: ["minor", "patch"],
+      groupName: "Playwright",
+    },
+    {
       // The types follow the Node version of .nvmrc, not the newest Node.
       matchDepNames: ["@types/node"],
       matchUpdateTypes: ["major"],

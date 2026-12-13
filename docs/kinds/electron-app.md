@@ -56,7 +56,7 @@ GitHub can't see whether you tried them, so the checklist names it as a step tha
 
 <!-- --8<-- [start:real-repository] -->
 
-No public repository of this kind follows the blueprint yet. The Variants workflow of the blueprint makes one from every change of its files and runs its checks with their real tools, and updates one from the latest release as its blueprint bot would.
+[Promptline](https://github.com/Dennis-Otto/promptline) is made from the blueprint: an AI-first vector editor for xTool lasers whose chat draws parametric designs.
 
 <!-- --8<-- [end:real-repository] -->
 
