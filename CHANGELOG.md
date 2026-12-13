@@ -7,6 +7,13 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.28.12](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.28.11...v1.28.12) (2026-12-13)
+
+
+### Bug fixes
+
+* **deps:** accept orjson 3.13.0 that Home Assistant pins for the tests ([#1305](https://github.com/Dennis-Otto/repo-blueprint/issues/1305)) ([cd96484](https://github.com/Dennis-Otto/repo-blueprint/commit/cd96484dfb63129e6d9a0663d857fad8c89b5355))
+
 ## [1.28.11](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.28.10...v1.28.11) (2026-12-13)
 
 ### Bug fixes
