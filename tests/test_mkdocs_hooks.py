@@ -741,7 +741,9 @@ def test_a_page_in_a_further_language_shows_the_pictures_of_its_language(
     result = hooks().on_page_content(
         html,
         page=SimpleNamespace(file=files[-1], meta={}),
-        config=SimpleNamespace(docs_dir=str(docs), plugins={}),
+        config=SimpleNamespace(
+            repo_url=None, config_file_path="mkdocs.yml", docs_dir=str(docs), plugins={}
+        ),
         files=files,
     )
 
@@ -1016,7 +1018,12 @@ def test_a_page_with_a_mermaid_block_has_the_website_serve_mermaid(
         module.on_page_content(
             html,
             page=SimpleNamespace(file=page, meta={}),
-            config=SimpleNamespace(docs_dir=str(tmp_path / "docs"), plugins={}),
+            config=SimpleNamespace(
+                repo_url=None,
+                config_file_path="mkdocs.yml",
+                docs_dir=str(tmp_path / "docs"),
+                plugins={},
+            ),
             files=[page],
         )
 
@@ -1338,7 +1345,9 @@ def pictures(
     result: str = hooks().on_page_content(
         html,
         page=SimpleNamespace(file=files[-1], meta={}),
-        config=SimpleNamespace(docs_dir=str(docs), plugins={}),
+        config=SimpleNamespace(
+            repo_url=None, config_file_path="mkdocs.yml", docs_dir=str(docs), plugins={}
+        ),
         files=files,
     )
     return result
@@ -1952,7 +1961,7 @@ def test_without_git_a_picture_from_main_stays_a_download(
     # Without git, or outside a repository, the website can't tell what main will
     # have, and the privacy plugin downloads the picture from there, as before.
     module = hooks()
-    monkeypatch.setattr(module, "TRACKED", command)
+    monkeypatch.setattr(module.website, "TRACKED", command)
     root = checkout(tmp_path, {"new.png": png()})
     html = f'<img src="{MAIN}/new.png" alt="New" loading="lazy">'
     page = File("index.md", str(root / "docs"), str(root / "site"), False)
@@ -1974,7 +1983,7 @@ def test_without_git_a_picture_from_main_stays_a_download(
 
 
 def test_the_size_of_a_picture_comes_from_its_first_bytes(tmp_path: Path) -> None:
-    module = hooks()
+    hooks()
     kinds = {
         "a.png": png(7, 3),
         "a.gif": gif(5, 9),
@@ -1995,7 +2004,7 @@ def test_the_size_of_a_picture_comes_from_its_first_bytes(tmp_path: Path) -> Non
     for name, data in kinds.items():
         (tmp_path / name).write_bytes(data)
 
-    found = {name: module.size(str(tmp_path / name)) for name in kinds}
+    found = {name: steps.size(str(tmp_path / name)) for name in kinds}
 
     assert found == {
         "a.png": (7, 3),
@@ -2025,7 +2034,13 @@ def test_a_strict_build_fails_when_a_plugin_takes_pictures_out_of_a_page(
         file=File("guide.md", str(tmp_path / "docs"), "site", False), meta={}
     )
     page.file.dest_uri = "guide.html"
-    config = SimpleNamespace(docs_dir=str(tmp_path / "docs"), plugins={}, site_url="")
+    config = SimpleNamespace(
+        repo_url=None,
+        config_file_path="mkdocs.yml",
+        docs_dir=str(tmp_path / "docs"),
+        plugins={},
+        site_url="",
+    )
     module.on_page_content(html, page=page, config=config, files=[page.file])
     wrapped = '<p><a class="glightbox" href="images/a.png"><img src="images/a.png"></a>'
     assert module.BUILT.images == {"guide.html": ["a.png", "b.png"]}
@@ -2111,7 +2126,8 @@ def bilingual(current: str = "en", *, search: bool = True, **more: Any) -> Any:
     }
     if search:
         plugins["material/search"] = object()
-    return SimpleNamespace(site_url=SITE, plugins=plugins, **more)
+    found = {"repo_url": None, "config_file_path": "mkdocs.yml", **more}
+    return SimpleNamespace(site_url=SITE, plugins=plugins, **found)
 
 
 def version(locale: str, url: str) -> Any:
@@ -2187,7 +2203,7 @@ def test_the_website_shows_no_badges() -> None:
         'src="https://my.home-assistant.io/badges/hacs_repository.svg"></a></p>\n'
     )
 
-    assert hooks().without_badges(html + button) == (
+    assert steps.without_badges(html + button) == (
         "<h1>Demo</h1>\n"
         "<p>Text with  in it.</p>\n"
         '<p><a href="https://example.org/"><img alt="Logo" src="https://example.org/'
@@ -2230,14 +2246,14 @@ def test_a_page_describes_itself_with_its_first_paragraph() -> None:
 
 
 def test_a_long_description_ends_after_a_word() -> None:
-    module = hooks()
+    hooks()
     text = "word " * 40
 
-    assert module.shorten("one two", 7) == "one two"
-    assert module.shorten("one two three", 9) == "one two…"
-    assert module.shorten("one, two three", 6) == "one…"
-    assert len(module.shorten(text, module.DESCRIPTION)) <= module.DESCRIPTION
-    assert module.DESCRIPTION == 160
+    assert steps.shorten("one two", 7) == "one two"
+    assert steps.shorten("one two three", 9) == "one two…"
+    assert steps.shorten("one, two three", 6) == "one…"
+    assert len(steps.shorten(text, steps.DESCRIPTION)) <= steps.DESCRIPTION
+    assert steps.DESCRIPTION == 160
 
 
 def test_the_language_of_a_page_comes_from_its_path() -> None:
@@ -3071,7 +3087,7 @@ HEAD = (
 
 
 def script(every: str, own: str) -> str:
-    template: str = hooks().SEARCH_SCRIPT
+    template: str = steps.SEARCH_SCRIPT
     return template.format(every=json.dumps(every), own=json.dumps(own))
 
 
