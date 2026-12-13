@@ -9,10 +9,9 @@ requests when there is none.
 
 ## [1.28.12](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.28.11...v1.28.12) (2026-12-13)
 
-
 ### Bug fixes
 
-* **deps:** accept orjson 3.13.0 that Home Assistant pins for the tests ([#1305](https://github.com/Dennis-Otto/repo-blueprint/issues/1305)) ([cd96484](https://github.com/Dennis-Otto/repo-blueprint/commit/cd96484dfb63129e6d9a0663d857fad8c89b5355))
+- A new Home Assistant integration starts with a green OSV-Scanner again: its `osv-scanner.toml` accepts orjson 3.13.0, which Home Assistant pins for the tests and for which no fixed version is out yet, until 2027-01-10, and its `.github/renovate-accepted.json5` keeps Renovate from trying a fix that the lock file can't take. An existing integration, whose two files an update leaves alone, adds the same `[[PackageOverrides]]` entry to its `osv-scanner.toml` when its scan reports orjson, and then runs `python3 .github/blueprint.py advisories --fix`.
 
 ## [1.28.11](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.28.10...v1.28.11) (2026-12-13)
 
