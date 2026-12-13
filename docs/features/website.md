@@ -53,7 +53,7 @@ The first writes the page of each language and the pictures of its diagrams into
 }
 ```
 
-**How:** MkDocs 1.6 with the Material theme, which Renovate holds below MkDocs 2 until every website moves to Zensical before the maintenance of Material ends on 5 May 2027, as [decision 0146](../decisions/0146-every-website-moves-to-zensical-before-the-maintenance-of-material-for-mkdocs-ends.md) plans it and a trial build with Zensical measures it ([decision 0160](../decisions/0160-a-trial-build-with-zensical-measures-the-move.md)), `mkdocs.yml`, `docs.yml`, `.github/mkdocs_blueprint.py`, `blueprint/website.py`, `.github/a11y/`.
+**How:** MkDocs 1.6 with the Material theme, which Renovate holds below MkDocs 2 until every website moves to Zensical before the maintenance of Material ends on 5 May 2027, as [decision 0146](../decisions/0146-every-website-moves-to-zensical-before-the-maintenance-of-material-for-mkdocs-ends.md) plans it and a trial build with Zensical measures it ([decision 0160](../decisions/0160-a-trial-build-with-zensical-measures-the-move.md)): `bash scripts/zensical-trial.sh 0.1.6` builds a copy of the latest commit with that release of Zensical and the steps of `blueprint.py`, and sums up the warnings and what `site-check` finds, without touching the checkout; `mkdocs.yml`, `docs.yml`, `.github/mkdocs_blueprint.py`, `blueprint/website.py`, `.github/a11y/`.
 
 ## Diagrams that fix themselves
 
