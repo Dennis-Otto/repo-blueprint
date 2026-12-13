@@ -186,6 +186,16 @@
       groupName: "the tools of the Node packages",
     },
     {
+      // The playwright-core of the Electron apps comes without the week (decision
+      // 0168), so it goes into a branch of its own: in the group above, npm would get
+      // the week of another tool as --before, find no playwright-core that old and
+      // install every tool again without it.
+      matchFileNames: ["stacks/electron/**"],
+      matchPackageNames: ["playwright-core"],
+      matchUpdateTypes: ["minor", "patch"],
+      groupName: "Playwright of the Electron apps",
+    },
+    {
       matchFileNames: ["stacks/worker/**"],
       matchUpdateTypes: ["minor", "patch"],
       groupName: "the tools of the Cloudflare Workers",

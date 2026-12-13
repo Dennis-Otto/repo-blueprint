@@ -12770,6 +12770,7 @@ def test_renovate_brings_playwright_at_once_like_its_image(
         rule
         for rule in rules
         if "playwright" in json.dumps(rule.get("matchPackageNames"))
+        and "groupName" not in rule
     ]
     assert playwright == [
         {
@@ -12865,6 +12866,68 @@ def test_an_update_of_playwright_gives_npm_no_release_age(
     # versions younger than that, which the check dependency-review holds.
     remapped = [rule["matchMessage"] for rule in renovate_rules(text)["logLevelRemap"]]
     assert not [message for message in remapped if "before" in message]
+
+
+def group_of(rules: list[dict[str, Any]], name: str, dep_type: str) -> Any:
+    # The groupName of a minor update of the npm package `name` of the dependency type
+    # `dep_type`, from the rules of Renovate in their order; a rule with a match of
+    # another kind, such as of a file, is left out.
+    group = None
+    for rule in rules:
+        matches = {key for key in rule if key.startswith("match")}
+        known = {"matchManagers", "matchDepTypes", "matchPackageNames"}
+        if matches - known - {"matchUpdateTypes"} or "groupName" not in rule:
+            continue
+        if "npm" not in rule.get("matchManagers", ["npm"]):
+            continue
+        if dep_type not in rule.get("matchDepTypes", [dep_type]):
+            continue
+        if "minor" not in rule.get("matchUpdateTypes", ["minor"]):
+            continue
+        patterns = rule.get("matchPackageNames", [name])
+        if any(fnmatch.fnmatchcase(name, pattern) for pattern in patterns):
+            group = rule["groupName"]
+    return group
+
+
+@pytest.mark.parametrize("kind", NODE)
+def test_playwright_leaves_the_group_of_the_npm_tools(
+    projects: dict[str, Path], kind: str
+) -> None:
+    # In the group of the npm tools of promptline, Renovate gave npm the week of
+    # another tool as --before, npm found no playwright-core 1.66.0 that old and
+    # installed every tool again without --before, with a warning (#1278). The
+    # packages of Playwright, which come without the week, get a group of their own,
+    # whose branch gives npm no --before; every other tool stays in its group.
+    text = (projects[kind] / ".github/renovate-blueprint.json5").read_text("utf-8")
+    rules = renovate_rules(text)["packageRules"]
+    for name in ("playwright", "playwright-core", "@playwright/test"):
+        assert group_of(rules, name, "devDependencies") == "Playwright", name
+        assert group_of(rules, name, "dependencies") == "Playwright", name
+        assert release_age(rules, "npm", name) is None, name
+    for name in ("electron", "@biomejs/biome", "playwright-extra"):
+        assert group_of(rules, name, "devDependencies") == "the npm tools", name
+        assert release_age(rules, "npm", name) == "7 days", name
+    # So does the playwright-core of the blueprint's Electron stack, beside the
+    # group of the tools of its Node packages.
+    own = renovate_rules((ROOT / ".github/renovate.json5").read_text(encoding="utf-8"))
+    tools = own["packageRules"].index(
+        {
+            "matchFileNames": [
+                "stacks/node/**",
+                "stacks/extension/**",
+                "stacks/electron/**",
+            ],
+            "matchUpdateTypes": ["minor", "patch"],
+            "groupName": "the tools of the Node packages",
+        }
+    )
+    assert own["packageRules"][tools + 1] == {
+        "matchFileNames": ["stacks/electron/**"],
+        "matchPackageNames": ["playwright-core"],
+        "matchUpdateTypes": ["minor", "patch"],
+        "groupName": "Playwright of the Electron apps",
+    }
 
 
 # It asks Git for the files of the repository, which the copy of the mutation tests
