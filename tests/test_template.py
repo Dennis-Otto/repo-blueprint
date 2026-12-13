@@ -26723,6 +26723,29 @@ def test_the_newest_node_checks_main_and_every_week(
     assert job["outputs"] == {"version": "${{ steps.node.outputs.node-version }}"}
 
 
+@pytest.mark.parametrize(
+    ("name", "job_id"), [("ci-node.yml", "check"), ("newest-node.yml", "newest-node")]
+)
+def test_electron_gets_its_screen_and_sandbox_before_the_checks(
+    name: str, job_id: str
+) -> None:
+    # The step App starts an Electron app with its sandbox, also a second start of it
+    # without Playwright, which AppArmor of Ubuntu 24.04 ends by a signal unless the
+    # job lets the sandbox have its namespaces: with the newest Node as in the CI.
+    job = workflow_steps.job(name, job_id)
+    names = [step.get("name") for step in job["steps"]]
+    given = workflow_steps.step_in(job, "Give Electron a screen and its sandbox")
+    assert names.index("Give Electron a screen and its sandbox") < names.index(
+        "Run the checks"
+    )
+    assert given["if"] == "hashFiles('scripts/e2e-app.mjs') != ''"
+    assert (
+        "sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0\n"
+        in given["run"]
+    )
+    assert "xvfb-run" in given["run"]
+
+
 @pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
 @pytest.mark.parametrize(
     ("result", "open_issue", "call"),
