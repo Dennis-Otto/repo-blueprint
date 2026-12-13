@@ -9,15 +9,13 @@ requests when there is none.
 
 ## [1.29.0](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.28.13...v1.29.0) (2026-12-13)
 
-
 ### Features
 
-* **website:** blueprint.py website pages fits the pages of another generator's build ([#1310](https://github.com/Dennis-Otto/repo-blueprint/issues/1310)) ([3a2066f](https://github.com/Dennis-Otto/repo-blueprint/commit/3a2066fa5ae0e2e3a3f68abea52cadfcc611e52b))
-
+- **`blueprint.py website pages` fits the pages of a website that another generator built, as the hooks of MkDocs fit them:** the pictures that a page shows from `main` come from the checkout, a picture for each scheme follows the switch of the website, a GIF with a video beside it plays as the video, pictures load as the reader comes to them, badges stay on GitHub, each page describes itself with its first paragraph unless its front matter has a description, `noindex` in the front matter keeps a page out of search engines, the versions in other languages and the preview of the home page have full addresses, and the header shows the version of the latest release. The hooks take the same steps from `.github/blueprint/website.py`, so every website built with MkDocs stays the same, file for file; the command is a step towards the move to Zensical (#872).
 
 ### Bug fixes
 
-* **renovate:** bring the npm packages of Playwright in a group of their own ([#1308](https://github.com/Dennis-Otto/repo-blueprint/issues/1308)) ([9556c32](https://github.com/Dennis-Otto/repo-blueprint/commit/9556c32b0f5227a99211499e692f615036ed57e4))
+- Renovate brings the npm packages of Playwright in a pull request of their own, apart from the other npm tools: in one group with them, npm got the week of the other tools as `--before`, found no Playwright that old, installed every tool without the week and Renovate warned of it.
 
 ## [1.28.13](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.28.12...v1.28.13) (2026-12-13)
 
