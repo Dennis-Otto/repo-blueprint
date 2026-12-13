@@ -376,6 +376,12 @@ Der letzte Befehl nimmt die Presets des Blueprints aus den Regeln, da Renovate a
 python3 .github/blueprint.py migrate --fix
 ```
 
+**Eine Datei, die Code ausführt,** etwa `mkdocs.yml`, deren Hooks, Plugins und Erweiterungen bei jedem Build laufen, committet kein Bot ungelesen ([Entscheidung 0142](decisions/0142-the-fix-bot-commits-nothing-that-runs-with-rights-where-nobody-reads-its-commit.md)). Der Schritt nennt ihre Änderung mit `migrate --fix --by-hand` und scheitert auch nach dem Commit des Fix-Bots, bis du diesen Befehl ausführst, liest, was er geschrieben hat, und es committest:
+
+```sh
+python3 .github/blueprint.py migrate --fix --by-hand
+```
+
 **Um die Änderung eines Labels abzulehnen,** schreibe einen Kommentar hinter seine Zeile, etwa `group = "decision" # keine Kandidaten des Issue-Assistenten`, dann lässt der Schritt dieses Label in Ruhe. Ein Label, das die Datei nicht hat, ändert sich ebenfalls nicht.
 
 **Eine Datei, die ein Release des Blueprints entfernt hat,** ist nach dem Update weg, aber eine Datei des Projekts kann sie noch nennen, etwa das Badge eines Workflows in der README: `README.md:9: names .github/workflows/secret-scan.yml, which a release of the blueprint removed: .github/workflows/quick-checks.yml takes its place`. In einer Markdown-Seite außerhalb von `.github/` scheitert der Schritt, und `migrate --fix` ändert nur den Pfad oder den Namen des Workflows in der Adresse seiner Seite und seines Badges; die Worte der Zeile bleiben deine. Ein Link auf ein Tag, einen Commit oder ein anderes Repository bleibt, ebenso ein Pfad, dessen Datei das Projekt hat, und `CHANGELOG.md`, `changelog.d/` und `docs/decisions/` werden nie durchsucht. Jede andere Zeile, etwa ein Kommentar von `.github/dependency-review.yml`, ein Workflow oder ein Skript, ist eine Warnung, die nichts scheitern lässt, und `python3 .github/blueprint.py checklist` führt sie auf, bis du sie änderst ([Entscheidung 1051](decisions/1051-a-release-that-removes-a-file-of-the-blueprint-names-it-in-moved.md), englisch).
