@@ -15,6 +15,7 @@ import pytest
 from shell import BASH
 from workflow_steps import SHA, run_step
 
+from blueprint import website
 from blueprint.cli import main
 from blueprint.site_check import (
     BADGE,
@@ -1221,17 +1222,18 @@ def test_a_centered_row_of_badges_leaves_no_empty_paragraph() -> None:
         "<p>Demo</p>"
     )
     found = Page()
-    found.feed(article(hooks().without_badges(readme)))
+    found.feed(article(website.without_badges(readme)))
 
     assert found.content.empty == []
 
 
 def test_the_check_reads_the_markdown_as_the_hooks_do() -> None:
-    # The badges that the hooks take out, and the lines that include files.
+    # The badges that the steps of the website take out, and the lines that the
+    # hooks read as including files.
     module = hooks()
 
-    assert BADGE.pattern == module.BADGE.pattern
-    assert BADGE.flags == module.BADGE.flags
+    assert BADGE.pattern == website.BADGE.pattern
+    assert BADGE.flags == website.BADGE.flags
     assert SNIPPET.pattern == module.SNIPPET.pattern
 
 

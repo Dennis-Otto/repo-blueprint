@@ -7,6 +7,7 @@ import gzip
 import importlib.util
 import json
 import shutil
+import subprocess
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 
@@ -622,3 +623,281 @@ def test_the_page_says_that_github_starts_a_schedule_hours_late(
     assert late in page
     assert "minutes late" not in page
     assert "Minuten später" not in page
+
+
+# The pages of the website after a build with another generator
+
+REPOSITORY = "https://github.com/owner/demo"
+
+
+def picture(width: int = 4, height: int = 2) -> bytes:
+    """A PNG of these dimensions, as the size of a picture reads them: no more than
+    its signature and its header."""
+    header = width.to_bytes(4, "big") + height.to_bytes(4, "big") + b"\x08\x02\0\0\0"
+    return b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR" + header
+
+
+def animation(width: int = 6, height: int = 3) -> bytes:
+    """A GIF of these dimensions, as the size of a picture reads them."""
+    return b"GIF89a" + width.to_bytes(2, "little") + height.to_bytes(2, "little")
+
+
+def themed_page(head: str, article: str, lang: str = "en") -> str:
+    """A page of Material: its head, the link to the repository and its article."""
+    return (
+        f'<!doctype html><html lang="{lang}" class="no-js"><head>{head}</head><body>'
+        f'<a href="{REPOSITORY}" title="Go to repository" class="md-source"'
+        ' data-md-component="source"><div class="md-source__icon"></div>'
+        '<div class="md-source__repository">owner/demo</div></a>'
+        f'<article class="md-content__inner md-typeset">{article}</article>'
+        "</body></html>"
+    )
+
+
+def built(root: Path, *, untracked: bool = False) -> Path:
+    """The checkout of a repository in root, with a screenshot that git tracks, the
+    preview of the repository and a release, and its website built into root/site
+    by a generator that ran no hooks: a home page, a guide with every kind of
+    picture, a page that no search engine lists and a 404 page of no article."""
+    shots = {"shots/a.png": picture(8, 4)}
+    if untracked:
+        shots["shots/new.png"] = picture()
+    for name, data in shots.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_bytes(data)
+    subprocess.run(
+        ["git", "init", "--quiet"], cwd=root, check=True, capture_output=True
+    )
+    subprocess.run(
+        ["git", "add", "--", "shots/a.png"], cwd=root, check=True, capture_output=True
+    )
+    (root / ".github").mkdir()
+    (root / website.PREVIEW).write_bytes(picture(1280, 640))
+    (root / ".release-please-manifest.json").write_text(
+        '{".": "1.2.0"}\n', encoding="utf-8"
+    )
+    docs = root / "docs"
+    docs.mkdir()
+    (docs / "secret.md").write_text(
+        "---\ndescription: Its own.\nrobots: noindex\n---\n# Secret\n",
+        encoding="utf-8",
+    )
+    site = root / "site"
+    (site / "images").mkdir(parents=True)
+    for name, data in {
+        "images/p.png": picture(),
+        "images/p.dark.png": picture(),
+        "images/c.gif": animation(),
+        "images/c.mp4": b"",
+        "images/c.webp": b"",
+    }.items():
+        (site / name).write_bytes(data)
+    description = '<meta name="description" content="The website.">'
+    alternates = (
+        '<link rel="alternate" href="./" hreflang="en">'
+        '<link rel="alternate" href="de/" hreflang="de">'
+    )
+    (site / "index.html").write_text(
+        themed_page(
+            f'{description}{alternates}<meta property="og:image" content="card.png">',
+            '<p><img src="https://img.shields.io/badge/a-b-blue" alt="A badge"></p>'
+            "<p>The home page.</p>",
+        ),
+        encoding="utf-8",
+    )
+    new = '<img src="https://github.com/owner/demo/raw/main/shots/new.png" alt="N">'
+    (site / "guide.html").write_text(
+        themed_page(
+            description,
+            f'<p>The <a href="x.html">guide</a> to "it".</p>'
+            '<p><img src="https://github.com/owner/demo/raw/main/shots/a.png" alt="A">'
+            f"{new if untracked else ''}</p>"
+            '<picture><source media="(prefers-color-scheme: dark)"'
+            ' srcset="images/p.dark.png"><img src="images/p.png" alt="P"></picture>'
+            '<img src="images/c.gif" alt="C">'
+            '<pre class="mermaid"><code>flowchart TB</code></pre>',
+        ),
+        encoding="utf-8",
+    )
+    (site / "secret.html").write_text(
+        themed_page(description, "<p>Not this.</p>"), encoding="utf-8"
+    )
+    (site / "404.html").write_text("<html><body>Gone</body></html>", encoding="utf-8")
+    return site
+
+
+def test_the_pages_of_another_generator_are_fitted_as_the_hooks_fit_them(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    site = built(tmp_path)
+
+    assert (
+        run(
+            tmp_path, "pages", "site", "--site-url", ADDRESS, "--repository", REPOSITORY
+        )
+        == 0
+    )
+
+    assert capsys.readouterr().out.splitlines() == [
+        "3 page(s) of the website fitted.",
+        "1 diagram(s) drawn live left out of the search.",
+        "1 picture(s) served from the checkout.",
+    ]
+    home = (site / "index.html").read_text(encoding="utf-8")
+    guide = (site / "guide.html").read_text(encoding="utf-8")
+    secret = (site / "secret.html").read_text(encoding="utf-8")
+    # The home page keeps the description of the website, loses its badges and
+    # names its versions and the preview of the repository with full addresses.
+    assert '<meta name="description" content="The website.">' in home
+    assert "shields.io" not in home
+    assert (
+        f'<link rel="alternate" href="{ADDRESS}" hreflang="en">'
+        f'<link rel="alternate" href="{ADDRESS}de/" hreflang="de">'
+        f'<link rel="alternate" href="{ADDRESS}" hreflang="x-default">'
+    ) in home
+    assert "card.png" not in home
+    assert (
+        f'<meta property="og:image" content="{ADDRESS}{website.SERVED_PREVIEW}" />'
+    ) in home
+    assert '<meta property="og:image:width" content="1280" />' in home
+    assert (site / website.SERVED_PREVIEW).read_bytes() == (
+        tmp_path / website.PREVIEW
+    ).read_bytes()
+    # Every page shows the version of the latest release, and asks GitHub for
+    # nothing.
+    for page in (home, guide, secret):
+        assert 'data-md-component="source"' not in page
+        assert 'md-source__fact--version">v1.2.0</li>' in page
+    # The guide describes itself and shows its pictures as the hooks do.
+    assert '<meta name="description" content="The guide to \'it\'.">' in guide
+    assert (
+        '<img src="assets/images/repository/shots/a.png" alt="A" width="8"'
+        ' height="4" fetchpriority="high">'
+    ) in guide
+    assert (site / "assets/images/repository/shots/a.png").read_bytes() == picture(8, 4)
+    assert (
+        '<img src="images/p.png#only-light" alt="P" width="4" height="2"'
+        ' loading="lazy" decoding="async">'
+        '<img src="images/p.dark.png#only-dark" alt="P" width="4" height="2"'
+        ' loading="lazy" decoding="async">'
+    ) in guide
+    assert (
+        '<video class="blueprint-video" src="images/c.mp4" poster="images/c.webp"'
+        ' width="6" height="3" controls muted loop playsinline preload="none"'
+        ' aria-label="C"></video>'
+    ) in guide
+    assert '<pre class="mermaid" data-search-exclude>' in guide
+    # A page takes its description and noindex from its front matter.
+    assert '<meta name="description" content="Its own.">' in secret
+    assert f"{website.UNLISTED}</head>" in secret
+    # A page that is no page of the theme stays as it is.
+    assert (site / "404.html").read_text(encoding="utf-8") == (
+        "<html><body>Gone</body></html>"
+    )
+
+    # A second run changes nothing.
+    pages = {path: path.read_bytes() for path in site.rglob("*") if path.is_file()}
+    assert (
+        run(
+            tmp_path, "pages", "site", "--site-url", ADDRESS, "--repository", REPOSITORY
+        )
+        == 0
+    )
+    assert {
+        path: path.read_bytes() for path in site.rglob("*") if path.is_file()
+    } == pages
+    assert capsys.readouterr().out.splitlines() == ["3 page(s) of the website fitted."]
+
+
+def test_a_picture_that_git_does_not_track_fails_the_pages(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    site = built(tmp_path, untracked=True)
+
+    assert run(tmp_path, "pages", "site", "--repository", REPOSITORY) == 1
+
+    out = capsys.readouterr().out.splitlines()
+    assert out[-1] == (
+        "WARNING guide.md shows https://github.com/owner/demo/raw/main/shots/new.png,"
+        " a file that git doesn't track in the repository, so that the picture would"
+        " be missing on main: add it with git add, or correct its address."
+    )
+    guide = (site / "guide.html").read_text(encoding="utf-8")
+    assert '<img src="https://github.com/owner/demo/raw/main/shots/new.png"' in guide
+    # Without the address of the website, no page names a full address.
+    home = (site / "index.html").read_text(encoding="utf-8")
+    assert 'href="de/" hreflang="de"' in home
+    assert "card.png" in home
+    assert not (site / website.SERVED_PREVIEW).exists()
+
+
+def test_the_pages_without_a_repository_on_github_keep_their_addresses(
+    tmp_path: Path,
+) -> None:
+    site = built(tmp_path)
+
+    assert website.fit_pages(site, tmp_path, tmp_path / "docs") == [
+        "3 page(s) of the website fitted",
+        "1 diagram(s) drawn live left out of the search",
+    ]
+    guide = (site / "guide.html").read_text(encoding="utf-8")
+    assert 'src="https://github.com/owner/demo/raw/main/shots/a.png"' in guide
+
+
+def test_a_picture_from_main_without_a_checkout_stays_where_it_is() -> None:
+    where = website.Where("", "", "docs", {}, "owner/demo")
+    url = "https://github.com/owner/demo/raw/main/shots/a.png"
+
+    assert website.checked_out(url, where) == url
+    assert where.served == {}
+
+
+def test_the_front_matter_of_a_page_is_read_as_the_hooks_read_it(
+    tmp_path: Path,
+) -> None:
+    pages = {
+        "plain.md": "# Plain\n",
+        "list.md": "---\n- one\n---\n# List\n",
+        "broken.md": "---\ndescription: a: b\n---\n# Broken\n",
+        "own.md": "---\ndescription: Own.\n---\n# Own\n",
+    }
+    for name, text in pages.items():
+        (tmp_path / name).write_text(text, encoding="utf-8")
+
+    assert [website.front_matter(tmp_path / name) for name in pages] == [
+        {},
+        {},
+        {},
+        {"description": "Own."},
+    ]
+    assert website.front_matter(tmp_path / "missing.md") == {}
+
+
+def test_the_source_of_a_page_is_its_markdown_or_the_readme_of_its_folder(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "decisions").mkdir()
+    (tmp_path / "decisions/README.md").write_text("# Decisions\n", encoding="utf-8")
+    (tmp_path / "kinds").mkdir()
+    (tmp_path / "kinds/README.md").write_text("# Kinds\n", encoding="utf-8")
+    (tmp_path / "kinds/index.md").write_text("# Kinds\n", encoding="utf-8")
+
+    assert website.source_of("guide.html", tmp_path) == tmp_path / "guide.md"
+    assert website.source_of("index.html", tmp_path) == tmp_path / "index.md"
+    assert website.source_of("decisions/index.html", tmp_path) == (
+        tmp_path / "decisions/README.md"
+    )
+    assert website.source_of("kinds/index.html", tmp_path) == (
+        tmp_path / "kinds/index.md"
+    )
+
+
+def test_the_language_of_a_website_is_that_of_its_home_page(tmp_path: Path) -> None:
+    (tmp_path / "a.html").write_text('<html lang="de">', encoding="utf-8")
+    (tmp_path / "b.html").write_text("<html>", encoding="utf-8")
+    (tmp_path / "c.html").write_text("<p>", encoding="utf-8")
+
+    assert [
+        website.language_of(tmp_path / name)
+        for name in ("a.html", "b.html", "c.html", "d.html")
+    ] == ["de", "", "", ""]
