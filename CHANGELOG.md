@@ -7,6 +7,13 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.28.9](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.28.8...v1.28.9) (2026-12-13)
+
+
+### Bug fixes
+
+* the zip of a Chrome extension skips the Python alias of the Store, and a PHP dev container has intl ([#1291](https://github.com/Dennis-Otto/repo-blueprint/issues/1291)) ([e3150f5](https://github.com/Dennis-Otto/repo-blueprint/commit/e3150f5dab3035535280466ea152430a2df049ad))
+
 ## [1.28.8](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.28.7...v1.28.8) (2026-12-13)
 
 ### Bug fixes
