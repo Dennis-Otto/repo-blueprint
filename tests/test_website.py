@@ -10,6 +10,7 @@ import shutil
 import subprocess
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -901,3 +902,146 @@ def test_the_language_of_a_website_is_that_of_its_home_page(tmp_path: Path) -> N
         website.language_of(tmp_path / name)
         for name in ("a.html", "b.html", "c.html", "d.html")
     ] == ["de", "", "", ""]
+
+
+# The menu of llms.txt from the nav of mkdocs.yml
+
+
+def page(site: Path, path: str, heading: str, description: str = "") -> None:
+    """A page of the website at path, with its first heading and the description in
+    its head."""
+    meta = f'<meta name="description" content="{description}">' if description else ""
+    (site / path).parent.mkdir(parents=True, exist_ok=True)
+    (site / path).write_text(
+        f"<html><head>{meta}</head><body><h1>{heading}</h1></body></html>",
+        encoding="utf-8",
+    )
+
+
+def test_the_menu_of_each_language_comes_from_the_nav(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / ".github").mkdir()
+    (tmp_path / ".github/base.yml").write_text(
+        "theme:\n  name: material\n  language: en\n"
+        "plugins:\n  search: {}\n  i18n:\n    enabled: false\n"
+        "markdown_extensions:\n  emoji: !!python/name:material.extensions.emoji.twemoji\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "mkdocs.yml").write_text(
+        "INHERIT: .github/base.yml\n"
+        "site_name: Demo\n"
+        "site_description: The demo.\n"
+        "site_url: !ENV [SITE, 'x']\n"
+        "plugins:\n"
+        "  i18n:\n"
+        "    enabled: true\n"
+        "    languages:\n"
+        "      - locale: en\n        name: English\n        default: true\n"
+        "      - locale: de\n        name: Deutsch\n"
+        "        site_description: Die Demo.\n"
+        "        nav_translations:\n          Guides: Anleitungen\n"
+        "      - locale: fr\n        name: Français\n        build: false\n"
+        "nav:\n"
+        "  - Home: index.md\n"
+        "  - Guides:\n"
+        "      - guide.md\n"
+        "      - Missing: missing.md\n"
+        "      - GitHub: https://github.com/owner/demo\n"
+        "  - Decisions: decisions/README.md\n"
+        "  - Security: security.md\n",
+        encoding="utf-8",
+    )
+    site = tmp_path / "site"
+    page(site, "index.html", "Demo", "The demo.")
+    page(site, "guide.html", "The <em>guide</em> &amp; more", "How to.")
+    page(site, "decisions/index.html", "Decisions")
+    page(site, "security.html", "Security", "Safe.")
+    page(site, "automation.html", "Automation", "The workflows.")
+    page(site, "de/index.html", "Demo", "Die Demo.")
+    page(site, "de/guide.html", "Die Anleitung", "Wie.")
+    (site / "de/decisions").mkdir(parents=True)
+    (site / "de/decisions/index.html").write_text("<p>No heading</p>", encoding="utf-8")
+
+    assert (
+        run(tmp_path, "finish", "site", "--site-url", ADDRESS, "--nav", "mkdocs.yml")
+        == 0
+    )
+
+    assert (
+        capsys.readouterr().out.splitlines()[-1] == "llms.txt maps the menu of en, de."
+    )
+    assert (site / "llms.txt").read_text(encoding="utf-8") == (
+        "# Demo\n\n> The demo.\n\n"
+        "The pages of this website, in the order of its menu, each with its page in"
+        " Deutsch where there is one.\n\n"
+        "## Pages\n\n"
+        f"- [Home]({ADDRESS}index.html): Deutsch: [Home]({ADDRESS}de/index.html)\n"
+        f"- [Security]({ADDRESS}security.html): Safe.\n"
+        f"- [Automation]({ADDRESS}automation.html): The workflows.\n\n"
+        "## Guides\n\n"
+        f"- [The guide & more]({ADDRESS}guide.html): How to. Deutsch: [Die Anleitung]"
+        f"({ADDRESS}de/guide.html)\n"
+    )
+
+
+def test_a_configuration_without_a_nav_gives_no_menu(tmp_path: Path) -> None:
+    (tmp_path / "mkdocs.yml").write_text("site_name: Demo\n", encoding="utf-8")
+    (tmp_path / "list.yml").write_text("- a\n", encoding="utf-8")
+
+    assert (
+        website.menus_of(
+            website.read_config(tmp_path / "mkdocs.yml"), tmp_path, ADDRESS
+        )
+        is None
+    )
+    assert website.read_config(tmp_path / "list.yml") == {}
+
+
+def test_a_menu_in_one_language_takes_the_language_of_the_theme(tmp_path: Path) -> None:
+    page(tmp_path, "index.html", "Start")
+    config = {
+        "site_name": "Demo",
+        "theme": {"language": "de"},
+        "plugins": ["search", {"i18n": {"enabled": False}}],
+        "nav": ["index.md"],
+    }
+
+    menus = website.menus_of(config, tmp_path, ADDRESS)
+
+    assert menus == (
+        {
+            "de": website.Menu(
+                "Demo",
+                None,
+                (website.Entry("Start", "index.html", f"{ADDRESS}index.html"),),
+            )
+        },
+        "de",
+        {},
+    )
+
+
+def test_the_plugins_of_a_configuration_are_read_in_both_forms() -> None:
+    assert website.plugin_of({"plugins": ["search", {"i18n": {"a": 1}}]}, "i18n") == {
+        "a": 1
+    }
+    assert website.plugin_of({"plugins": ["search", "i18n"]}, "i18n") == {}
+    assert website.plugin_of({"plugins": {"i18n": None}}, "i18n") == {}
+    assert website.plugin_of({"plugins": {"i18n": {"enabled": False}}}, "i18n") is None
+    assert website.plugin_of({"plugins": {"search": {}}}, "i18n") is None
+    assert website.plugin_of({}, "i18n") is None
+
+
+def test_the_page_of_the_automation_joins_a_menu_after_the_security_design() -> None:
+    nav: list[Any] = ["index.md", {"Reference": ["a.md", {"Security": "security.md"}]}]
+    website.add_to_menu(nav, "automation.md")
+    assert nav == [
+        "index.md",
+        {"Reference": ["a.md", {"Security": "security.md"}, "automation.md"]},
+    ]
+    assert website.listed_in(nav, "automation.md")
+    other = ["index.md", {"More": ["b.md"]}]
+    website.add_to_menu(other, "automation.md")
+    assert other == ["index.md", {"More": ["b.md"]}, "automation.md"]
+    assert not website.listed_in({"More": ["b.md"]}, "automation.md")
