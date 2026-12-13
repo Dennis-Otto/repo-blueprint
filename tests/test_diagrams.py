@@ -900,6 +900,9 @@ rm -rf "$input" "$output"
 
 # python3, which runs the Python of the tests.
 PYTHON3 = '#!/usr/bin/env bash\nexec "$PYTHON" "$@"\n'
+# python3 as the alias of the Microsoft Store on Windows: it runs no Python, prints a
+# hint in the code page of Windows, which isn't UTF-8, and exits with 9009.
+STORE_ALIAS = "#!/usr/bin/env bash\nprintf '\\xfc\\n' >&2\nexit 9009\n"
 
 
 # What the script needs besides the commands that a test takes away.
@@ -929,27 +932,33 @@ def script(
     python: bool = True,
     fail: bool = False,
     variables: dict[str, str] | None = None,
+    stubs: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """scripts/diagrams.sh of the blueprint in this repository, with the stubs of
-    Docker and Python 3, or without them, and these variables."""
+    Docker and Python 3, or without them, these stubs besides, and these
+    variables."""
     (root / "scripts").mkdir(exist_ok=True)
     shutil.copy(ROOT / "scripts/diagrams.sh", root / "scripts/diagrams.sh")
-    stubs = tmp_path / "stubs"
-    stubs.mkdir(exist_ok=True)
+    folder = tmp_path / "stubs"
+    folder.mkdir(exist_ok=True)
     for name, text, wanted in (
         ("docker", DOCKER, docker),
         ("python3", PYTHON3, python),
+        *((name, text, True) for name, text in (stubs or {}).items()),
     ):
-        stub = stubs / name
+        stub = folder / name
         stub.unlink(missing_ok=True)
         if wanted:
             stub.write_text(text, encoding="utf-8", newline="\n")
             stub.chmod(0o755)
     environment = {key: value for key, value in os.environ.items() if key != "FAIL"}
-    hidden = ([] if docker else ["docker"]) + ([] if python else ["python3", "python"])
+    # The py launcher of Windows as well, which the script tries after python.
+    hidden = ([] if docker else ["docker"]) + (
+        [] if python else ["python3", "python", "py"]
+    )
     environment.update(
         PATH=without(*hidden),
-        STUBS=stubs.as_posix(),
+        STUBS=folder.as_posix(),
         CALLS=(tmp_path / "calls").as_posix(),
         PYTHON=Path(sys.executable).as_posix(),
         PYTHONIOENCODING="utf-8",
@@ -963,6 +972,8 @@ def script(
         env=environment,
         capture_output=True,
         encoding="utf-8",
+        # What a command prints in another encoding, so that a test shows its assertion.
+        errors="replace",
         check=False,
     )
 
@@ -1237,7 +1248,41 @@ def test_taking_the_diagrams_out_needs_python(tmp_path: Path) -> None:
     result = script(root, tmp_path, "--extract", python=False)
 
     assert result.returncode == 1
-    assert result.stderr == "Taking the diagrams out of the Markdown needs Python 3.\n"
+    assert result.stderr == (
+        "Taking the diagrams out of the Markdown needs Python 3.12 or newer.\n"
+    )
+
+
+@runs_a_copy_of_the_tool
+@needs_bash
+def test_taking_the_diagrams_out_skips_a_python3_that_runs_no_python(
+    tmp_path: Path,
+) -> None:
+    # On Windows, python3 may be the alias of the Microsoft Store, which runs no
+    # Python: the script takes the next command that does, here python.
+    root = with_tools(
+        repository(
+            tmp_path / "repository", {"README.md": "# Demo\n\n" + block(DIAGRAM)}
+        )
+    )
+
+    result = script(
+        root,
+        tmp_path,
+        "--extract",
+        stubs={"python3": STORE_ALIAS, "python": PYTHON3},
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout.startswith(
+        "README.md: docs/diagrams/how-a-change-ships.mmd\n"
+        "1 diagram(s) became pictures of their sources in docs/diagrams/.\n"
+    )
+    assert (root / "docs/diagrams/how-a-change-ships.mmd").is_file()
+    assert drawn(root) == {
+        "how-a-change-ships.dark.svg": "<svg how-a-change-ships dark>\n",
+        "how-a-change-ships.svg": "<svg how-a-change-ships>\n",
+    }
 
 
 @needs_bash
