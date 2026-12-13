@@ -36,3 +36,9 @@ The rule right after that of the packages gives the images `mcr.microsoft.com/pl
 - **The warning:** it stays a warning. Where a branch still gives npm the week, such as the weekly refresh of the lock files, it means that the refresh brings versions younger than that, which the check dependency-review holds.
 
 A test of the template keeps every package and image of Playwright without the week, every other one with it, and no remap of that warning.
+
+## Amendment of 2026-12-13: the packages of Playwright have a group of their own
+
+A group of npm that puts a package of Playwright beside other packages gives npm the week of another update as `--before`. In promptline, the group *the npm tools* brought Biome, Electron and `@types/node` beside `playwright-core` 1.66.0, three days old: npm found no `playwright-core` of that version a week old, installed every tool again without `--before`, and Renovate warned of it ([#1278](https://github.com/Dennis-Otto/repo-blueprint/issues/1278)). Without `--before`, the indirect packages of the other tools could come younger than the week too.
+
+In every kind of npm, the minor and patch updates of `playwright`, `playwright-core` and `@playwright/**` now go into the group *Playwright*, right after the groups of the npm packages and tools: every update of that branch comes without the week, so npm gets no `--before`, and the other tools keep theirs. The blueprint's own `stacks/electron` does the same with the group *Playwright of the Electron apps*. A project that runs an image of Playwright keeps its own group of image and package in its `.github/renovate.json5`, whose rules come after the shared ones.
