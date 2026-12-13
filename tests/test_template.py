@@ -19473,6 +19473,14 @@ JQ = shutil.which("jq")
 WITH_JQ = pytest.mark.skipif(
     BASH is None or JQ is None, reason="the step runs in bash, with the jq of gh"
 )
+# unzip, which a step runs to read the zip of a release: the runners of GitHub on Linux
+# have it, but Git for Windows no longer ships it since 2.56.1(2), which the runner
+# image windows-2025-vs2026 20261207.335.1 brought (git-for-windows/git#6585). The
+# tests of such a step run wherever it is installed and are skipped elsewhere (#1288).
+UNZIP = shutil.which("unzip")
+WITH_UNZIP = pytest.mark.skipif(
+    BASH is None or UNZIP is None, reason="the step reads the zip with unzip"
+)
 
 
 @WITH_JQ
@@ -21106,6 +21114,7 @@ def submit_answer(
 
 
 @WITH_JQ
+@WITH_UNZIP
 def test_a_submission_without_what_the_dashboard_lacks_says_what_to_fill_in(
     tmp_path: Path,
 ) -> None:
@@ -21120,7 +21129,8 @@ def test_a_submission_without_what_the_dashboard_lacks_says_what_to_fill_in(
         },
     )
 
-    assert result.returncode == 1
+    # The stderr of the step names a command that it can't find, with the code 127.
+    assert result.returncode == 1, result.stderr
     assert "(INVALID_ITEM_METADATA): the Developer Dashboard lacks" in result.summary
     assert "asks for https://example.com/*, storage and speaks de, en" in (
         result.summary
@@ -21134,7 +21144,7 @@ def test_a_submission_that_the_store_refuses_names_its_reason(tmp_path: Path) ->
         tmp_path, {"error": {"code": 403, "status": "PERMISSION_DENIED"}}
     )
 
-    assert result.returncode == 1
+    assert result.returncode == 1, result.stderr
     assert "refused to submit v1.2.3 for review (PERMISSION_DENIED)" in result.summary
     assert "INVALID_ITEM_METADATA" not in result.summary
 
