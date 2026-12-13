@@ -9,10 +9,9 @@ requests when there is none.
 
 ## [1.28.8](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.28.7...v1.28.8) (2026-12-13)
 
-
 ### Bug fixes
 
-* pin Harden-Runner v2.24.0 everywhere, and name the host that failed at both resolvers ([#1284](https://github.com/Dennis-Otto/repo-blueprint/issues/1284)) ([69cec14](https://github.com/Dennis-Otto/repo-blueprint/commit/69cec14b3b64b112fd70f410668925c35a494790))
+- **Harden-Runner v2.24.0 in every workflow:** its agent asks `cloudflare-dns.com` when a lookup at `dns.google` fails, instead of taking itself away again and stopping the job, and no longer looks up the `productionresultssa*` hosts of GitHub one by one at the start, which were most of those lookups. No workflow may pin a version below it. When a job still stops because a lookup failed at both resolvers, its annotation names the host, also when `dns.google` answered with something that isn't JSON, where it named none before.
 
 ## [1.28.7](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.28.6...v1.28.7) (2026-12-12)
 
