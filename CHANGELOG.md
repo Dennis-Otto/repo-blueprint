@@ -7,6 +7,13 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.28.10](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.28.9...v1.28.10) (2026-12-13)
+
+
+### Bug fixes
+
+* the weekly refresh merges when it removes a needless npm override ([#1298](https://github.com/Dennis-Otto/repo-blueprint/issues/1298)) ([91bd042](https://github.com/Dennis-Otto/repo-blueprint/commit/91bd0428344610c2967ef4693243a9c7c2b429a5))
+
 ## [1.28.9](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.28.8...v1.28.9) (2026-12-13)
 
 ### Bug fixes
