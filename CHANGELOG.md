@@ -7,6 +7,13 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.28.8](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.28.7...v1.28.8) (2026-12-13)
+
+
+### Bug fixes
+
+* pin Harden-Runner v2.24.0 everywhere, and name the host that failed at both resolvers ([#1284](https://github.com/Dennis-Otto/repo-blueprint/issues/1284)) ([69cec14](https://github.com/Dennis-Otto/repo-blueprint/commit/69cec14b3b64b112fd70f410668925c35a494790))
+
 ## [1.28.7](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.28.6...v1.28.7) (2026-12-12)
 
 ### Bug fixes
