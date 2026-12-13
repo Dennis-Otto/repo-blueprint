@@ -7,6 +7,14 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.30.0](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.29.0...v1.30.0) (2026-12-13)
+
+
+### Features
+
+* **migrate:** a move of a file that runs code waits for a person ([#1320](https://github.com/Dennis-Otto/repo-blueprint/issues/1320)) ([6c6887e](https://github.com/Dennis-Otto/repo-blueprint/commit/6c6887eec45269005a0a1ddff3f72f28a19524f4))
+* **website:** website finish writes llms.txt from the nav of mkdocs.yml ([#1319](https://github.com/Dennis-Otto/repo-blueprint/issues/1319)) ([01a832c](https://github.com/Dennis-Otto/repo-blueprint/commit/01a832c3da23aca55e3609cdab9142c0049b2a44))
+
 ## [1.29.0](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.28.13...v1.29.0) (2026-12-13)
 
 ### Features
