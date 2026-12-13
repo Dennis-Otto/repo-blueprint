@@ -56,7 +56,7 @@ GitHub sieht nicht, ob du sie ausprobiert hast, also nennt die Checkliste das al
 
 <!-- --8<-- [start:real-repository] -->
 
-Noch folgt kein öffentliches Repository dieser Art dem Blueprint. Der Workflow Variants des Blueprints macht bei jeder Änderung seiner Dateien eines daraus und führt seine Prüfungen mit ihren echten Werkzeugen aus, und er aktualisiert eines von der neuesten Version, wie sein Blueprint-Bot es täte.
+[Promptline](https://github.com/Dennis-Otto/promptline) ist aus dem Blueprint entstanden: ein KI-zentrierter Vektoreditor für xTool-Laser, dessen Chat parametrische Entwürfe zeichnet.
 
 <!-- --8<-- [end:real-repository] -->
 
