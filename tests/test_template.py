@@ -13174,6 +13174,44 @@ def test_the_build_of_an_electron_app_accepts_advisories_alone_and_for_a_month()
         assert f'"{name}"' not in preset
 
 
+def test_the_tests_of_home_assistant_accept_only_what_home_assistant_pins() -> None:
+    # A version that the test tools of Home Assistant pin (repo-blueprint#1219, orjson
+    # 3.13.0), accepted with every advisory for a month at most after the day on
+    # which its reason found no fix, is the version that the lock file beside it
+    # holds, so that the entry goes with the update that moves it; Renovate tries no
+    # fix of it in that folder, and a new integration takes the same rule.
+    config = ROOT / "stacks/home-assistant/osv-scanner.toml"
+    entries = tomllib.loads(config.read_text(encoding="utf-8")).get(
+        "PackageOverrides", []
+    )
+    lock = config.with_name("requirements-test.txt").read_text(encoding="utf-8")
+    preset = renovate_rules(
+        (ROOT / ".github/renovate-accepted.json5").read_text(encoding="utf-8")
+    )
+    rules = {rule["matchPackageNames"][0]: rule for rule in preset["packageRules"]}
+    for entry in entries:
+        name, version = entry["name"], entry["version"]
+        assert set(entry) == {
+            "name",
+            "version",
+            "ecosystem",
+            "vulnerability",
+            "effectiveUntil",
+            "reason",
+        }, name
+        assert entry["ecosystem"] == "PyPI"
+        assert entry["vulnerability"] == {"ignore": True}
+        assert re.search(rf"^{re.escape(name)}=={re.escape(version)} ", lock, re.M)
+        [day] = set(re.findall(r"\bon (\d{4}-\d\d-\d\d)\b", entry["reason"]))
+        written = datetime.date.fromisoformat(day)
+        assert entry["effectiveUntil"] - written <= datetime.timedelta(days=31)
+        assert "Home Assistant pins" in " ".join(entry["reason"].split())
+        rule = rules[name]
+        assert rule["matchFileNames"] == ["/^stacks/home-assistant/[^/]+$/"]
+        assert rule["matchCurrentVersion"] == f"/^{re.escape(version)}$/"
+        assert rule["enabled"] is False
+
+
 def comment_above(text: str, line: str) -> str:
     """The words of the comment of a .json5 file of Renovate right above the first
     line that the pattern line matches, on one line."""
