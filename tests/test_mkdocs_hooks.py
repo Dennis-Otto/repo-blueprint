@@ -738,12 +738,12 @@ def test_a_page_in_a_further_language_shows_the_pictures_of_its_language(
         '<p><img src="images/diagrams/steps.fr.svg" alt="Steps"></p>\n'
     )
 
+    # The configuration as a test of a project builds it, without repo_url and
+    # config_file_path, as the tests of issue-assistant do.
     result = hooks().on_page_content(
         html,
         page=SimpleNamespace(file=files[-1], meta={}),
-        config=SimpleNamespace(
-            repo_url=None, config_file_path="mkdocs.yml", docs_dir=str(docs), plugins={}
-        ),
+        config=SimpleNamespace(docs_dir=str(docs), plugins={}),
         files=files,
     )
 

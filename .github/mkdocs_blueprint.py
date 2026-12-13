@@ -929,6 +929,12 @@ def included(
     return found
 
 
+def configured_root(config: Any) -> Path | None:
+    """The folder of mkdocs.yml, None for a configuration that doesn't name it."""
+    path = getattr(config, "config_file_path", None)
+    return Path(path).parent if path else None
+
+
 def on_page_content(html_text: str, page: Any, config: Any, files: Any) -> str:
     """Fit a page to the website: the diagrams of its ```mermaid blocks, which the
     search leaves out, the pictures that it shows from main of its own repository
@@ -947,8 +953,10 @@ def on_page_content(html_text: str, page: Any, config: Any, files: Any) -> str:
         posixpath.dirname(page.file.src_uri),
         Path(config.docs_dir).name,
         {file.dest_uri: file.abs_src_path for file in files},
-        website.repository_of(config.repo_url or ""),
-        Path(config.config_file_path).parent,
+        # A test of a project may pass a configuration without these: no picture
+        # then comes from the checkout, as without git.
+        website.repository_of(getattr(config, "repo_url", None) or ""),
+        configured_root(config),
         page.file.src_uri,
     )
     html_text, diagrams = website.fit_content(html_text, where)
