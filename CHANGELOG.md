@@ -7,6 +7,17 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.30.0](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.29.0...v1.30.0) (2026-12-13)
+
+### Features
+
+- **A move of a release in a file that runs code, such as `mkdocs.yml`, waits for you:** the step *Files of the project* names it with the command `blueprint.py migrate --fix --by-hand`, which no bot runs, so you read what it wrote before you commit it onto the update. No release moves such a file yet; the move of every website to Zensical will be the first.
+- **`blueprint.py website finish --nav mkdocs.yml` writes `llms.txt` from the menu of `mkdocs.yml`:** a build with another generator no longer needs a file of JSON with the menu of each language; the titles, their translations in each further language, the addresses and the descriptions come from the `nav`, the i18n plugin and the built pages, so `llms.txt` is the same as the one that the hooks of MkDocs write.
+
+### Bug fixes
+
+- **A strict build no longer fails on the script of Google's ads in the player of Zensical's theme:** the privacy plugin leaves `imasdk.googleapis.com` alone, which it couldn't download, and which no page loads, as no page plays ads; a build with MkDocs doesn't change.
+
 ## [1.29.0](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.28.13...v1.29.0) (2026-12-13)
 
 ### Features
