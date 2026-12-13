@@ -53,7 +53,7 @@ Der erste schreibt die Seite jeder Sprache und die Bilder ihrer Diagramme nach `
 }
 ```
 
-**Womit:** MkDocs 1.6 mit dem Material-Theme, das Renovate unter MkDocs 2 hält, bis jede Website zu Zensical wechselt, bevor die Wartung von Material am 5. Mai 2027 endet, wie [Entscheidung 0146](../decisions/0146-every-website-moves-to-zensical-before-the-maintenance-of-material-for-mkdocs-ends.md) es plant und ein Probebau mit Zensical ihn misst ([Entscheidung 0160](../decisions/0160-a-trial-build-with-zensical-measures-the-move.md)), `mkdocs.yml`, `docs.yml`, `.github/mkdocs_blueprint.py`, `blueprint/website.py`, `.github/a11y/`.
+**Womit:** MkDocs 1.6 mit dem Material-Theme, das Renovate unter MkDocs 2 hält, bis jede Website zu Zensical wechselt, bevor die Wartung von Material am 5. Mai 2027 endet, wie [Entscheidung 0146](../decisions/0146-every-website-moves-to-zensical-before-the-maintenance-of-material-for-mkdocs-ends.md) es plant und ein Probebau mit Zensical ihn misst ([Entscheidung 0160](../decisions/0160-a-trial-build-with-zensical-measures-the-move.md)): `bash scripts/zensical-trial.sh 0.1.6` baut eine Kopie des neuesten Commits mit diesem Release von Zensical und den Schritten von `blueprint.py` und fasst die Warnungen und was `site-check` findet zusammen, ohne den Checkout anzurühren; `mkdocs.yml`, `docs.yml`, `.github/mkdocs_blueprint.py`, `blueprint/website.py`, `.github/a11y/`.
 
 ## Diagramme, die sich selbst reparieren
 
