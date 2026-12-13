@@ -376,6 +376,12 @@ The last command takes the presets of the blueprint out of the rules, since Reno
 python3 .github/blueprint.py migrate --fix
 ```
 
+**A file that runs code,** such as `mkdocs.yml`, whose hooks, plugins and extensions run at every build, is one that no bot commits unread ([decision 0142](decisions/0142-the-fix-bot-commits-nothing-that-runs-with-rights-where-nobody-reads-its-commit.md)). The step names its move with `migrate --fix --by-hand` and keeps failing after the fix bot's commit, until you run that command, read what it wrote and commit it:
+
+```sh
+python3 .github/blueprint.py migrate --fix --by-hand
+```
+
 **To decline the move of a label,** write a comment behind its line, such as `group = "decision" # no candidates of the issue assistant`, and the step leaves that label alone. A label that the file doesn't have moves nowhere either.
 
 **A file that a release of the blueprint removed** is gone after the update, but a file of the project can still name it, such as the badge of a workflow in the README: `README.md:9: names .github/workflows/secret-scan.yml, which a release of the blueprint removed: .github/workflows/quick-checks.yml takes its place`. In a page of Markdown outside `.github/`, the step fails, and `migrate --fix` changes only the path, or the name of the workflow in the address of its page and its badge; the words of the line stay yours. A link to a tag, a commit or another repository stays, so does a path whose file the project has, and `CHANGELOG.md`, `changelog.d/` and `docs/decisions/` are never searched. Any other line, such as a comment of `.github/dependency-review.yml`, a workflow or a script, is a warning that fails nothing, and `python3 .github/blueprint.py checklist` lists it until you change it ([decision 1051](decisions/1051-a-release-that-removes-a-file-of-the-blueprint-names-it-in-moved.md)).
