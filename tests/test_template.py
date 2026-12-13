@@ -920,8 +920,11 @@ FIXED_RELEASES = {
     # its time limit. v2.22.3 takes the experiment away only when its feature flags come
     # within 3 s; when StepSecurity's API answered with 429, it stayed, and jobs hung
     # again, without sudo too (homedarts-for-autodarts#586). v2.22.4 takes it away then
-    # as well (decision 0123).
-    "step-security/harden-runner": "2.22.4",
+    # as well (decision 0123). Its agent took itself away again when one lookup of a
+    # host that it allows failed at dns.google, and looked up each of the
+    # productionresultssa* hosts at the start: v2.24.0 asks cloudflare-dns.com then
+    # and no longer looks up those hosts one by one (#1006, decision 1279).
+    "step-security/harden-runner": "2.24.0",
 }
 
 
@@ -2072,32 +2075,79 @@ UNREACHABLE_LOOKUP = (
 )
 
 
+# The lines of the log of agent v0.18.2, which Harden-Runner v2.24.0 installs: when
+# dns.google fails, it asks cloudflare-dns.com, and when that fails too, it names the
+# host in a line of its own before it returns (dnsproxy.go, ResolveDomain). Its error
+# still begins with dns.google, and one for an answer that isn't JSON names no host,
+# as in paperless-sync's Area labels run 45176241603 of v2.23.0.
+NOT_JSON = (
+    "error in response from dns.google invalid character '<' looking for beginning of "
+    "value"
+)
+BOTH_FAILED = (
+    "Thu, 10 Dec 2026 06:14:03 GMT: dns.google failed to resolve "
+    f"productionresultssa7.blob.core.windows.net.: {NOT_JSON}, retrying with "
+    "cloudflare-dns.com\n"
+    "Thu, 10 Dec 2026 06:14:03 GMT: cloudflare-dns.com failed to resolve "
+    f"productionresultssa7.blob.core.windows.net.: {NOT_JSON}\n"
+    f"Thu, 10 Dec 2026 06:14:03 GMT: Error resolving allowed domain {NOT_JSON}\n"
+    "Thu, 10 Dec 2026 06:14:03 GMT: Reverted changes\n"
+)
+# A host that dns.google failed and cloudflare-dns.com then resolved, before the host
+# that failed at both: it took nothing away.
+RESOLVED_AT_CLOUDFLARE = (
+    "Thu, 10 Dec 2026 06:14:02 GMT: dns.google failed to resolve github.com.: error in "
+    "response from dns.google unable to resolve domain github.com., status 2, retrying "
+    "with cloudflare-dns.com\n"
+    "Thu, 10 Dec 2026 06:14:02 GMT: cloudflare-dns.com resolved github.com.\n"
+)
+AT_BOTH_RESOLVERS = (
+    "the lookup of productionresultssa7.blob.core.windows.net, a host that it allows, "
+    "failed at both of its resolvers"
+)
+
+
 @pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
 @pytest.mark.parametrize(
-    ("lookup", "host"),
+    ("log", "cause"),
     [
-        (FAILED_LOOKUP, "productionresultssa121.blob.core.windows.net"),
-        (UNREACHABLE_LOOKUP, "fulcio.sigstore.dev"),
+        (
+            f"{FAILED_LOOKUP}\n{REVERTED}",
+            "a single lookup of productionresultssa121.blob.core.windows.net, a host "
+            "that it allows, failed",
+        ),
+        (
+            f"{UNREACHABLE_LOOKUP}\n{REVERTED}",
+            "a single lookup of fulcio.sigstore.dev, a host that it allows, failed",
+        ),
+        (BOTH_FAILED, AT_BOTH_RESOLVERS),
+        (f"{RESOLVED_AT_CLOUDFLARE}{BOTH_FAILED}", AT_BOTH_RESOLVERS),
     ],
+    ids=["failed", "unreachable", "both-resolvers", "after-one-that-resolved"],
 )
 def test_the_job_stops_at_once_when_one_lookup_took_the_agent_away(
-    tmp_path: Path, lookup: str, host: str
+    tmp_path: Path, log: str, cause: str
 ) -> None:
     # The agent looks up every host that it allows before its firewall stands, and takes
     # itself away when one lookup fails (#1006): it writes no status, so the job needn't
     # wait half a minute for one, and the annotation names the host instead of an
-    # agent that didn't start. The words that the bots look for stay.
-    result, calls = make_sure(tmp_path, {AGENT: "", AGENT_LOG: f"{lookup}\n{REVERTED}"})
+    # agent that didn't start. Since v2.24.0 such a stop means that both resolvers
+    # failed, and the host comes from the line of cloudflare-dns.com, never from a host
+    # that it resolved after dns.google failed (#1279). The words that the bots look
+    # for stay.
+    result, calls = make_sure(tmp_path, {AGENT: "", AGENT_LOG: log})
 
     assert result.returncode == 1
     assert calls == []
     assert (
-        f"{DOESNT_BLOCK}has an agent that took itself away again because a single "
-        f"lookup of {host}, a host that it allows, failed, which is no outage, so this "
-        f"job {STOPPED}. That is no problem of the change: run the job again."
+        f"{DOESNT_BLOCK}has an agent that took itself away again because {cause}, "
+        f"which is no outage, so this job {STOPPED}. That is no problem of the change: "
+        "run the job again."
     ) in result.stdout
+    lookup = next(line for line in log.splitlines() if "Error resolving" in line)
     assert f"The log of the agent: {lookup}\n" in result.stdout
     assert "didn't start" not in result.stdout
+    assert "github.com" not in result.stdout
 
 
 @pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
@@ -19350,6 +19400,53 @@ LAST_JOB_ID = "bot-health"
 # The last job of the variant of the issue assistant's caller, as its template names
 # it.
 FAILURE_JOB_ID = "failure"
+# The guard script of the step MAKE_SURE before Harden-Runner v2.24.0, which the
+# caller of the issue assistant may still run until the template of the issue
+# assistant takes the new one (decision 1279). Whoever changes the guard script
+# again moves the reference's old run here.
+GUARD_BEFORE = """# The agent writes Initialized into its status once its firewall stands, and
+# runs as the service agent until the end of the job; one that is there may
+# still be starting. One that took its changes back says so in its log, and
+# no status will come.
+log=/home/agent/agent.log
+for _ in {1..30}; do
+  [[ -e /home/agent/agent.status || ! -e /home/agent/agent ]] && break
+  grep -qs 'Reverted changes' "$log" && break
+  sleep 1
+done
+status="$(cat /home/agent/agent.status 2>/dev/null || true)"
+# Before its firewall stands, the agent looks up each host that it allows, and
+# takes itself away again when a single lookup fails; its log names the host.
+lookup="$(grep -s -m 1 'Error resolving allowed domain' "$log" || true)"
+if [[ ! -d /home/agent/ ]]; then
+  # Harden-Runner returns before it makes the folder of the agent when
+  # StepSecurity says that it is unavailable, or the repository skips it.
+  why="didn't install its agent, as StepSecurity said that it is unavailable or the repository skips it (the log of its step says which),"
+elif [[ ! -e /home/agent/agent ]]; then
+  why="couldn't download its agent, mostly in an outage of GitHub (https://www.githubstatus.com),"
+elif [[ -n "$lookup" ]]; then
+  # The host follows "resolve domain" when the resolver answered with an
+  # error, and "name=" when no resolver could be reached.
+  what="a host that it allows"
+  pattern='resolve domain ([^ ,]+)|name=([^&" ]+)'
+  if [[ "$lookup" =~ $pattern ]]; then
+    host="${BASH_REMATCH[1]:-${BASH_REMATCH[2]}}"
+    what="${host%.}, a host that it allows,"
+  fi
+  why="has an agent that took itself away again because a single lookup of $what failed, which is no outage,"
+elif [[ "$status" != Initialized ]]; then
+  why="has an agent that didn't start,"
+elif ! systemctl is-active --quiet agent; then
+  why="has an agent that stopped,"
+else
+  echo "Harden-Runner blocks every host that the job doesn't name."
+  exit 0
+fi
+echo "The status of the agent: ${status:-none}"
+[[ -z "$lookup" ]] || echo "The log of the agent: $lookup"
+echo "::error title=Harden-Runner doesn't block::Harden-Runner $why so this job would reach every host, and it stops here instead. That is no problem of the change: run the job again."
+exit 1
+"""
 
 
 @pytest.mark.parametrize("project", ["blueprint", *KINDS])
@@ -19431,7 +19528,16 @@ def test_the_bots_that_bot_health_runs_again_start_it_after_a_failure(
         [harden] = steps_using(last, "step-security/harden-runner")
         assert harden["with"]["egress-policy"] == "block", name
         assert harden["with"]["allowed-endpoints"].split() == ["api.github.com:443"]
-        assert step_in(last, MAKE_SURE) == step_in(reference, MAKE_SURE), name
+        # The caller comes from the template of the issue assistant at the release
+        # that it pins, whose check keeps it exact. That template takes a new guard
+        # script only after a release of the blueprint has reached the issue
+        # assistant and it has released in turn, so the caller may run the script
+        # before the last change, and nothing else (decision 1279).
+        guard, expected = step_in(last, MAKE_SURE), step_in(reference, MAKE_SURE)
+        assert {key: value for key, value in guard.items() if key != "run"} == {
+            key: value for key, value in expected.items() if key != "run"
+        }, name
+        assert guard["run"] in {expected["run"], GUARD_BEFORE}, name
         assert last["env"] == {"WORKFLOW": "bot-health.yml"}, name
         started = step_in(last, "Start the workflow for failed runs")
         assert 'gh workflow run "$WORKFLOW" --field run="$RUN"' in started["run"]
