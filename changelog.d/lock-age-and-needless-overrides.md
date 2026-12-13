@@ -1,3 +1,0 @@
-### Bug fixes
-
-- **The weekly refresh of the lock files merges by itself when it makes an override of npm needless:** Renovate's task takes such an override out of `package.json`, and the check of the age of the refresh then held the refresh for good, as a change of a file whose versions it can't date. A `package.json` from which the refresh only takes out entries of `overrides`, with a `package-lock.json` beside it, now passes, since that lock file shows each version that npm takes without them, and the check dates those as before. Any other change of a `package.json` still holds the refresh.
