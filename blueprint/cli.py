@@ -1908,6 +1908,9 @@ def website_command(arguments: argparse.Namespace, root: Path) -> int:
                 file=sys.stderr,
             )
             return 2
+        if menus is None and arguments.nav:
+            config = website.read_config(root / arguments.nav)
+            menus = website.menus_of(config, root / arguments.site, arguments.site_url)
         done = website.finish(root / arguments.site, arguments.site_url, menus)
         for step in done:
             print(f"{step}.")
@@ -3468,6 +3471,11 @@ def add_website_parser(
         "--menu",
         help="a file of JSON with the menu of each language, from which llms.txt "
         "comes, unless the website has one",
+    )
+    finish_parser.add_argument(
+        "--nav",
+        help="the configuration of MkDocs, such as mkdocs.yml, whose nav gives the "
+        "menu of each language instead of --menu",
     )
 
 
