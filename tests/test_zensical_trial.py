@@ -89,6 +89,7 @@ def test_the_trial_builds_a_copy_of_the_commit_and_sums_up_what_it_found(
     (repository / "docs/index.md").write_text("# Not committed\n", encoding="utf-8")
     zensical = tmp_path / "zensical"
     zensical.write_text(ZENSICAL, encoding="utf-8", newline="\n")
+    zensical.chmod(0o755)
     trial = tmp_path / "trial"
     environment = {
         **os.environ,
