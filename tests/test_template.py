@@ -28233,7 +28233,8 @@ def test_every_project_has_a_website(projects: dict[str, Path], kind: str) -> No
         "  name: material",
         "    - navigation.tabs",
         "  search: {}",
-        "  privacy: {}",
+        # The script of Google's ads in the player of Zensical's theme is no download.
+        "  privacy:\n    assets_exclude:\n      - imasdk.googleapis.com/*",
         # The cards need Cairo, which Windows lacks: only the CI, where GitHub's
         # runners set CI to true, makes them, and a preview builds without them.
         "  social:\n    enabled: !ENV [CI, false]",

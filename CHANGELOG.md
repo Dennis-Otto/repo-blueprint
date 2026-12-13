@@ -7,6 +7,16 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.29.0](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.28.13...v1.29.0) (2026-12-13)
+
+### Features
+
+- **`blueprint.py website pages` fits the pages of a website that another generator built, as the hooks of MkDocs fit them:** the pictures that a page shows from `main` come from the checkout, a picture for each scheme follows the switch of the website, a GIF with a video beside it plays as the video, pictures load as the reader comes to them, badges stay on GitHub, each page describes itself with its first paragraph unless its front matter has a description, `noindex` in the front matter keeps a page out of search engines, the versions in other languages and the preview of the home page have full addresses, and the header shows the version of the latest release. The hooks take the same steps from `.github/blueprint/website.py`, so every website built with MkDocs stays the same, file for file; the command is a step towards the move to Zensical (#872).
+
+### Bug fixes
+
+- Renovate brings the npm packages of Playwright in a pull request of their own, apart from the other npm tools: in one group with them, npm got the week of the other tools as `--before`, found no Playwright that old, installed every tool without the week and Renovate warned of it.
+
 ## [1.28.13](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.28.12...v1.28.13) (2026-12-13)
 
 ### Bug fixes
