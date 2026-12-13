@@ -111,3 +111,15 @@ pitch = "the website with every project of its owner."
 title_de = "dennis-otto.github.io"
 what_de = "ein Repository ohne Build"
 pitch_de = "die Website mit jedem Projekt seines Eigentümers."
+
+[[repository]]
+name = "promptline"
+kind = "electron-app"
+rollout = 8
+canary = false
+title = "Promptline"
+what = "an Electron app"
+pitch = "an AI-first vector editor for xTool lasers whose chat draws parametric designs."
+title_de = "Promptline"
+what_de = "eine Electron-App"
+pitch_de = "ein KI-zentrierter Vektoreditor für xTool-Laser, dessen Chat parametrische Entwürfe zeichnet."
