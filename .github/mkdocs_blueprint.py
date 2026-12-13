@@ -37,7 +37,7 @@ def code_of(names: tuple[str, ...], module: str) -> ModuleType | None:
     path = next((here / name for name in names if (here / name).is_file()), None)
     if path is None:
         return None
-    spec = importlib.util.spec_from_file_location(module, path)
+    spec = importlib.util.spec_from_file_location(module, path.resolve())
     # A file of Python always has a spec, with its loader.
     assert spec is not None
     assert spec.loader is not None
