@@ -13,11 +13,14 @@ from shared import ROOT
 from blueprint.cli import main
 from blueprint.fixes import OPT_OUT
 from blueprint.migrate import (
+    BY_HAND,
     ISSUE_ASSISTANT,
     ISSUE_ASSISTANT_PROJECT,
     ISSUE_ASSISTANT_PROJECT_TEXT,
     LABELS,
     LINK_HOSTS,
+    MKDOCS,
+    MOVABLE,
     NO_BOT_FIXES_LABEL,
     Migration,
     contribution_labels,
@@ -590,3 +593,107 @@ def test_the_command_names_the_move_of_the_issue_assistant(
     )
     assert main(["migrate", "--fix"], root=root) == 0
     assert read_lists(root)[1]["hosts"] == ["docs.paperless-ngx.com"]
+
+
+# The moves of a file that runs code, such as mkdocs.yml, which a person commits
+
+
+# A move of mkdocs.yml as the move to Zensical will bring one.
+ZENSICAL = Migration(
+    MKDOCS,
+    "the website builds with Zensical",
+    lambda text: text.replace("name: material", "name: zensical"),
+)
+MATERIAL = "site_name: Demo\ntheme:\n  name: material\n"
+
+
+def by_hand(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, labels: str = NEW) -> Path:
+    """A project whose mkdocs.yml has a move left, and whose labels have labels."""
+    monkeypatch.setattr("blueprint.cli.BY_HAND", (ZENSICAL,))
+    root = project(tmp_path, labels)
+    (root / MKDOCS).write_text(MATERIAL, encoding="utf-8")
+    return root
+
+
+def test_a_file_that_runs_code_is_never_one_that_the_bot_commits() -> None:
+    assert MKDOCS not in MOVABLE
+    assert {migration.path for migration in BY_HAND} <= {MKDOCS}
+    assert not {path for migration in BY_HAND for path in migration.paths} & MOVABLE
+
+
+def test_the_check_names_the_move_of_mkdocs_yml_and_its_command(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    root = by_hand(tmp_path, monkeypatch)
+
+    assert main(["migrate"], root=root) == 1
+
+    out = capsys.readouterr().out
+    assert "mkdocs.yml: the website builds with Zensical" in out
+    assert "::error file=mkdocs.yml,title=Files of the project::the website" in out
+    assert out.count("::error") == 1
+    # Nothing that the fix bot runs moves, so the command of the bot isn't named.
+    assert "migrate --fix moves" not in out
+    assert (
+        "python3 blueprint.py migrate --fix --by-hand moves mkdocs.yml as well" in out
+    )
+    assert (root / MKDOCS).read_text(encoding="utf-8") == MATERIAL
+
+
+def test_the_fix_of_the_bot_moves_the_rest_and_leaves_mkdocs_yml_failing(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    root = by_hand(tmp_path, monkeypatch, OLD)
+
+    assert main(["migrate"], root=root) == 1
+    out = capsys.readouterr().out
+    assert "python3 blueprint.py migrate --fix moves" in out
+    assert "migrate --fix --by-hand moves mkdocs.yml" in out
+
+    assert main(["migrate", "--fix"], root=root) == 1
+
+    out = capsys.readouterr().out
+    assert "1 move(s) of a release done" in out
+    assert "migrate --fix --by-hand moves mkdocs.yml" in out
+    assert "::error" not in out
+    assert (root / LABELS).read_text(encoding="utf-8") == NEW
+    assert (root / MKDOCS).read_text(encoding="utf-8") == MATERIAL
+
+
+def test_a_person_moves_mkdocs_yml_with_the_command(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    root = by_hand(tmp_path, monkeypatch)
+
+    assert main(["migrate", "--fix", "--by-hand"], root=root) == 0
+
+    assert "1 move(s) of a release done" in capsys.readouterr().out
+    assert (root / MKDOCS).read_text(encoding="utf-8") == MATERIAL.replace(
+        "material", "zensical"
+    )
+    assert main(["migrate"], root=root) == 0
+
+
+def test_the_fix_in_the_ci_annotates_mkdocs_yml(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    root = by_hand(tmp_path, monkeypatch)
+
+    assert main(["migrate", "--fix"], root=root) == 1
+
+    out = capsys.readouterr().out
+    assert "move(s)" not in out
+    assert "have what the releases" not in out
+    assert "::error file=mkdocs.yml,title=Files of the project::" in out
