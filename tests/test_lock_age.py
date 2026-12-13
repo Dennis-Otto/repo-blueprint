@@ -216,6 +216,155 @@ def test_a_file_of_another_package_manager_holds_the_refresh(tmp_path: Path) -> 
     )
 
 
+WORKER = "stacks/worker/package.json"
+WORKER_LOCK = "stacks/worker/package-lock.json"
+WS = "ws@>=8.0.0 <8.23.0"
+OVERRIDES: dict[str, Any] = {
+    WS: "^8.23.0",
+    "addons-linter": {"minimatch": "^9.0.5", "glob": "^10.5.0"},
+}
+PACKAGE: dict[str, Any] = {
+    "name": "worker",
+    "private": True,
+    "devDependencies": {"wrangler": "^4.157.0"},
+    "overrides": OVERRIDES,
+}
+
+
+def package_json(data: Any) -> str:
+    """A package.json with this content, as npm writes it."""
+    return json.dumps(data, indent=2) + "\n"
+
+
+def without(data: dict[str, Any], key: str) -> dict[str, Any]:
+    """The object without this key."""
+    return {name: value for name, value in data.items() if name != key}
+
+
+LESS = {**PACKAGE, "overrides": without(OVERRIDES, WS)}
+
+
+@pytest.mark.parametrize("folder", ["", "stacks/worker/"], ids=["root", "folder"])
+@pytest.mark.parametrize(
+    "package",
+    [
+        LESS,
+        without(PACKAGE, "overrides"),
+        {**PACKAGE, "overrides": {}},
+        {**PACKAGE, "overrides": {**OVERRIDES, "addons-linter": {"glob": "^10.5.0"}}},
+    ],
+    ids=["one entry", "the whole object", "every entry", "a nested entry"],
+)
+def test_a_package_json_that_only_loses_overrides_passes_by_its_lock_file(
+    tmp_path: Path, folder: str, package: dict[str, Any]
+) -> None:
+    # Renovate's task takes out an override that the refresh made needless (decision
+    # 1112): what npm takes without it is in the lock file, which the check dates.
+    root = refresh(
+        tmp_path,
+        {
+            f"{folder}package.json": package_json(PACKAGE),
+            f"{folder}package-lock.json": npm_lock(registry("ws", "8.23.0")),
+        },
+        {
+            f"{folder}package.json": package_json(package),
+            f"{folder}package-lock.json": npm_lock(registry("ws", "8.23.1")),
+        },
+    )
+
+    assert lock_age.added(root, "HEAD~1") == (
+        [
+            Added(f"{folder}package-lock.json", "npm", "ws", "8.23.1"),
+            Added(f"{folder}package-lock.json", "npm", "ws", "8.23.0", replaced=True),
+        ],
+        [],
+    )
+
+
+MAIN = {WORKER: package_json(PACKAGE), WORKER_LOCK: npm_lock(registry("ws", "8.23.0"))}
+
+
+@pytest.mark.parametrize(
+    ("main_files", "package"),
+    [
+        (MAIN, package_json({**LESS, "devDependencies": {"wrangler": "^4.158.0"}})),
+        (MAIN, package_json({**LESS, "dependencies": {"left-pad": "^1.3.0"}})),
+        (MAIN, package_json({**LESS, "private": 1})),
+        (MAIN, package_json({**PACKAGE, "overrides": {**OVERRIDES, WS: "^8.24.0"}})),
+        (MAIN, package_json({**PACKAGE, "overrides": {**OVERRIDES, "glob": "^11"}})),
+        (
+            MAIN,
+            package_json({**LESS, "overrides": {**LESS["overrides"], "glob": "^11"}}),
+        ),
+        (
+            MAIN,
+            package_json(
+                {
+                    **PACKAGE,
+                    "overrides": {
+                        **OVERRIDES,
+                        "addons-linter": {"minimatch": "^10", "glob": "^10.5.0"},
+                    },
+                }
+            ),
+        ),
+        (
+            MAIN,
+            package_json(
+                {**PACKAGE, "overrides": {**OVERRIDES, "addons-linter": "^1"}}
+            ),
+        ),
+        (
+            {**MAIN, WORKER: package_json(without(PACKAGE, "overrides"))},
+            package_json(PACKAGE),
+        ),
+        (
+            {**MAIN, WORKER: package_json({**PACKAGE, "overrides": "ws"})},
+            package_json(without(PACKAGE, "overrides")),
+        ),
+        (MAIN, json.dumps(PACKAGE) + "\n"),
+        (MAIN, "{ not JSON"),
+        (MAIN, package_json(["no", "object"])),
+        ({**MAIN, WORKER: "{ not JSON"}, package_json(LESS)),
+        ({WORKER_LOCK: MAIN[WORKER_LOCK]}, package_json(LESS)),
+        (
+            {WORKER: MAIN[WORKER], "stacks/package-lock.json": MAIN[WORKER_LOCK]},
+            package_json(LESS),
+        ),
+    ],
+    ids=[
+        "a removed entry and another change",
+        "a removed entry and a new key",
+        "a removed entry and true that becomes 1",
+        "a changed entry",
+        "a new entry",
+        "a removed entry and a new one",
+        "a changed nested entry",
+        "a nested entry that becomes a version",
+        "new overrides",
+        "overrides that are no object",
+        "only its form",
+        "no JSON",
+        "no object",
+        "no JSON on main",
+        "a new file",
+        "no lock file beside it",
+    ],
+)
+def test_any_other_change_of_a_package_json_holds_the_refresh(
+    tmp_path: Path, main_files: dict[str, str], package: str
+) -> None:
+    root = refresh(tmp_path, main_files, {WORKER: package})
+
+    assert lock_age.added(root, "HEAD~1") == (
+        [],
+        [
+            f"{WORKER}: the refresh changes it, and the check can't date the "
+            "versions of such a file."
+        ],
+    )
+
+
 def test_a_version_of_a_week_ago_passes_and_a_younger_one_holds_the_refresh() -> None:
     answers = Registries(
         {
