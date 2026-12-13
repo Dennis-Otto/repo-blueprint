@@ -9,10 +9,9 @@ requests when there is none.
 
 ## [1.28.10](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.28.9...v1.28.10) (2026-12-13)
 
-
 ### Bug fixes
 
-* the weekly refresh merges when it removes a needless npm override ([#1298](https://github.com/Dennis-Otto/repo-blueprint/issues/1298)) ([91bd042](https://github.com/Dennis-Otto/repo-blueprint/commit/91bd0428344610c2967ef4693243a9c7c2b429a5))
+- **The weekly refresh of the lock files merges by itself when it makes an override of npm needless:** Renovate's task takes such an override out of `package.json`, and the check of the age of the refresh then held the refresh for good, as a change of a file whose versions it can't date. A `package.json` from which the refresh only takes out entries of `overrides`, with a `package-lock.json` beside it, now passes, since that lock file shows each version that npm takes without them, and the check dates those as before. Any other change of a `package.json` still holds the refresh.
 
 ## [1.28.9](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.28.8...v1.28.9) (2026-12-13)
 
