@@ -6572,7 +6572,10 @@ def test_the_dev_container_of_a_nextcloud_app_builds_intl_last(
         subprocess.run(["git", *IDENTITY, *command], cwd=repository, check=True)
     sudo = DEV_CONTAINER_STUBS["sudo"]
     if fails:
-        sudo += '[[ "$1" != docker-php-ext-install ]]\n'
+        # After the line that records the call, so that the check of the source of
+        # sudo install still decides the status of every other call.
+        record, rest = sudo.split("\n", 1)
+        sudo = f'{record}\n[[ "$1" != docker-php-ext-install ]] || exit 1\n{rest}'
 
     setup, calls = set_up_the_dev_container(
         repository,
