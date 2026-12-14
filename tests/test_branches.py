@@ -19,6 +19,7 @@ from blueprint.branches import (
     LIMIT,
     MARKER,
     NO_TIME,
+    WORKFLOWS_MARKER,
     Job,
     Pull,
     State,
@@ -185,6 +186,10 @@ class FakeGitHub:
         # The commits of main that the head of each pull request lacks.
         self.behind: dict[int, int] = {}
         self.comments: dict[int, list[str]] = {}
+        # Who wrote each comment, by its pull request and place, if not the release app;
+        # and the comments that were edited, by their id.
+        self.commenters: dict[tuple[int, int], str] = {}
+        self.edited: list[int] = []
         # What GitHub answers when asked for one pull request again.
         self.mergeable: dict[int, bool | None] = {}
         self.updated: list[tuple[int, Any]] = []
@@ -403,11 +408,25 @@ class FakeGitHub:
         found = re.fullmatch(rf"{own}/issues/(\d+)/comments(\?.*)?", path)
         if found and method == "GET":
             assert found[2] == "?per_page=100&page=1"
-            bodies = self.comments.get(int(found[1]), [])
-            return 200, [{"body": text} for text in bodies]
+            number = int(found[1])
+            bodies = self.comments.get(number, [])
+            return 200, [
+                {
+                    "id": number * 1000 + place,
+                    "body": text,
+                    "user": {"login": self.commenters.get((number, place), ACCOUNT)},
+                }
+                for place, text in enumerate(bodies)
+            ]
         if found and method == "POST":
             self.comments.setdefault(int(found[1]), []).append(body["body"])
             return 201, {"id": 1}
+        found = re.fullmatch(rf"{own}/issues/comments/(\d+)", path)
+        if found and method == "PATCH":
+            number, place = divmod(int(found[1]), 1000)
+            self.comments[number][place] = body["body"]
+            self.edited.append(int(found[1]))
+            return 200, {"id": int(found[1])}
         raise AssertionError(f"unexpected request {method} {path}")
 
 
@@ -1622,6 +1641,138 @@ def test_github_refusing_the_update_of_a_fork_is_a_warning_and_the_next_one_move
     assert "GitHub refused a request" in notes(summary)[7]
     # The update didn't happen, so no new head has runs to look at.
     assert github.dispatched == []
+
+
+REFUSED_WORKFLOW = (
+    "refusing to allow a GitHub App to create or update workflow "
+    "`.github/workflows/ci.yml` without `workflows` permission"
+)
+
+
+def refusing_workflows(
+    *, cross: bool = True, message: str = REFUSED_WORKFLOW
+) -> FakeGitHub:
+    """A pull request whose update GitHub refuses to the app, since main changed a
+    workflow, and one behind it in the line."""
+    github = FakeGitHub(
+        pull(7, cross=cross, editable=True),
+        pull(8, enabled=LATER),
+    )
+    github.behind = {7: 2, 8: 1}
+    path = ("PUT", f"repos/{REPO}/pulls/7/update-branch")
+    github.fail[path] = 403
+    github.messages[path] = message
+    return github
+
+
+def workflows_comment(
+    head: str, after: str, workflow: str = "`.github/workflows/ci.yml`"
+) -> str:
+    return (
+        f"{WORKFLOWS_MARKER}\nThe branch bot can't bring this pull request up to date "
+        f"with `main`: the update would bring a change of {workflow} from `main` into "
+        "its branch, and GitHub doesn't let the app of the bot write a workflow there. "
+        "A maintainer brings it up to date with the button *Update branch* or with "
+        f"`gh pr update-branch 7`;{after}\n\n<sub>Head `{head[:7]}`.</sub>"
+    )
+
+
+FORK_AFTER = " as for every new head of a fork, its runs then wait for an approval."
+
+
+def test_an_update_that_would_change_a_workflow_of_a_fork_asks_a_maintainer_on_the_pull_request() -> (
+    None
+):
+    github = refusing_workflows()
+
+    summary, warnings = with_job(github)
+
+    # The warning stays, and the next one takes the place.
+    assert warnings == [
+        f"::warning::The branch bot couldn't handle #7: GitHub answered 403: {REFUSED_WORKFLOW}"
+    ]
+    assert [number for number, _ in github.updated] == [8]
+    assert github.comments[7] == [workflows_comment(head_of(7), FORK_AFTER)]
+    assert github.edited == []
+    assert notes(summary)[7].endswith(
+        "The comment on it says that a maintainer brings it up to date, which GitHub "
+        "takes from a person's token that may change workflows."
+    )
+
+    # The next run for the same head says nothing new.
+    summary, _ = with_job(github)
+
+    assert github.comments[7] == [workflows_comment(head_of(7), FORK_AFTER)]
+    assert github.edited == []
+    assert "The comment on it already says" in notes(summary)[7]
+
+
+def test_the_comment_about_a_workflow_follows_a_new_head_and_leaves_a_persons_alone() -> (
+    None
+):
+    github = refusing_workflows()
+    quoted_by_a_person = f"{WORKFLOWS_MARKER}\nquoted"
+    github.comments[7] = [
+        quoted_by_a_person,
+        workflows_comment("f" * 40, FORK_AFTER),
+    ]
+    github.commenters[(7, 0)] = CONTRIBUTOR
+
+    summary, _ = with_job(github)
+
+    assert github.comments[7] == [
+        quoted_by_a_person,
+        workflows_comment(head_of(7), FORK_AFTER),
+    ]
+    assert github.edited == [7001]
+    assert "The comment on it now says for its new head" in notes(summary)[7]
+
+
+def test_a_branch_of_the_repository_that_github_refuses_for_a_workflow_gets_the_comment_too() -> (
+    None
+):
+    github = refusing_workflows(
+        cross=False, message="refusing to update it without `workflows` permission"
+    )
+    github.person = True
+
+    summary, warnings = bot(github)
+
+    assert warnings == [
+        "::warning::The branch bot couldn't handle #7: GitHub answered 403: refusing "
+        "to update it without `workflows` permission"
+    ]
+    assert github.comments[7] == [
+        workflows_comment(
+            head_of(7),
+            " its checks then run, and auto-merge merges it once they pass.",
+            "a workflow",
+        )
+    ]
+    assert "The comment on it says" in notes(summary)[7]
+
+
+def test_a_comment_about_a_workflow_that_github_refuses_is_one_more_warning() -> None:
+    github = refusing_workflows()
+    github.fail[("POST", f"repos/{REPO}/issues/7/comments")] = 403
+
+    summary, warnings = with_job(github)
+
+    assert warnings == [
+        f"::warning::The branch bot couldn't handle #7: GitHub answered 403: {REFUSED_WORKFLOW}",
+        "::warning::The branch bot couldn't handle #7: GitHub answered 403: "
+        "simulated failure",
+    ]
+    assert "The comment on it" not in notes(summary)[7]
+    assert [number for number, _ in github.updated] == [8]
+
+
+def test_another_refusal_of_403_gets_no_comment() -> None:
+    github = refusing_workflows(message="workflow `x.yml` is protected")
+
+    with_job(github)
+
+    assert github.comments == {}
 
 
 def test_a_push_of_the_contributor_during_the_update_leaves_the_place_to_the_next_one() -> (
