@@ -7,6 +7,18 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.31.2](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.31.1...v1.31.2) (2026-12-14)
+
+### Bug fixes
+
+* **deps:** update the actions ([#1332](https://github.com/Dennis-Otto/repo-blueprint/issues/1332)) ([9175136](https://github.com/Dennis-Otto/repo-blueprint/commit/9175136bedbf4d033c35620b210a695f81a44ff6))
+
+## [1.31.1](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.31.0...v1.31.1) (2026-12-14)
+
+### Bug fixes
+
+* **deps:** update playwright to v1.66.0 ([#1331](https://github.com/Dennis-Otto/repo-blueprint/issues/1331)) ([c4d0ce3](https://github.com/Dennis-Otto/repo-blueprint/commit/c4d0ce37491ce3621c72b79a9b4445d38b2ce267))
+
 ## [1.31.0](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.30.3...v1.31.0) (2026-12-14)
 
 ### Features
