@@ -7,6 +7,20 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.31.0](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.30.3...v1.31.0) (2026-12-14)
+
+
+### Features
+
+* **installers:** only the release pull request builds the installers, and the installed app has 15 minutes ([#1336](https://github.com/Dennis-Otto/repo-blueprint/issues/1336)) ([037bbb3](https://github.com/Dennis-Otto/repo-blueprint/commit/037bbb39329683ddbfa2b5c57ffb55389ad0522a))
+
+
+### Bug fixes
+
+* **deps:** update dependency cspell to v10.7.0 ([#1327](https://github.com/Dennis-Otto/repo-blueprint/issues/1327)) ([622351d](https://github.com/Dennis-Otto/repo-blueprint/commit/622351d8e1ce9b249780ae70e7d9a33ab75ef273))
+* **deps:** update dependency mutmut to v3.10.0 ([#1328](https://github.com/Dennis-Otto/repo-blueprint/issues/1328)) ([efc41c4](https://github.com/Dennis-Otto/repo-blueprint/commit/efc41c448d732d40b05bd68fd8031072f641bd05))
+* **deps:** update dependency pytest-homeassistant to v2026.12.0 ([#1330](https://github.com/Dennis-Otto/repo-blueprint/issues/1330)) ([acf91d7](https://github.com/Dennis-Otto/repo-blueprint/commit/acf91d7af22984b4d3d12553a0f06865d2322a23))
+
 ## [1.30.3](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.30.2...v1.30.3) (2026-12-14)
 
 ### Bug fixes
