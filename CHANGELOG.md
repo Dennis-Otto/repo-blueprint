@@ -7,6 +7,12 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.31.2](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.31.1...v1.31.2) (2026-12-14)
+
+### Bug fixes
+
+* **deps:** update the actions ([#1332](https://github.com/Dennis-Otto/repo-blueprint/issues/1332)) ([9175136](https://github.com/Dennis-Otto/repo-blueprint/commit/9175136bedbf4d033c35620b210a695f81a44ff6))
+
 ## [1.31.1](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.31.0...v1.31.1) (2026-12-14)
 
 ### Bug fixes
