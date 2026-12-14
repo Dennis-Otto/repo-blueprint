@@ -7,6 +7,13 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.30.2](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.30.1...v1.30.2) (2026-12-14)
+
+
+### Bug fixes
+
+* **deps:** update dependency playwright-core to v1.65.2 ([#1325](https://github.com/Dennis-Otto/repo-blueprint/issues/1325)) ([8bc7fd6](https://github.com/Dennis-Otto/repo-blueprint/commit/8bc7fd6fbfa7550c4cc3106db07af2236e94fdd6))
+
 ## [1.30.1](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.30.0...v1.30.1) (2026-12-14)
 
 ### Bug fixes
