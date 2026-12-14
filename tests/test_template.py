@@ -13963,6 +13963,8 @@ def test_the_downloads_of_the_workflows_follow_the_blueprint(
             ".github/workflows/*.yml",
         ],
         "executionMode": "branch",
+        # The image of Renovate has no Python of its own: the task installs it.
+        "installTools": {"python": {}},
     }
     # The same for Mermaid, which the hooks of every website check by its sha256 in
     # the pins of the websites, and which only the blueprint moves.
@@ -13973,6 +13975,7 @@ def test_the_downloads_of_the_workflows_follow_the_blueprint(
         "commands": ["python3 pins.py"],
         "fileFilters": [pins.RECORD, ".github/mkdocs-blueprint-pins.toml"],
         "executionMode": "branch",
+        "installTools": {"python": {}},
     }
     bot = renovate_rules(
         (ROOT / ".github/renovate-global.json5").read_text(encoding="utf-8")
