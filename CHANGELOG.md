@@ -7,6 +7,13 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.30.3](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.30.2...v1.30.3) (2026-12-14)
+
+
+### Bug fixes
+
+* **deps:** update dependency uv to v0.13.13 ([#1326](https://github.com/Dennis-Otto/repo-blueprint/issues/1326)) ([4955002](https://github.com/Dennis-Otto/repo-blueprint/commit/495500223ea6ae0702e25037fd2c5e9aa63c203a))
+
 ## [1.30.2](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.30.1...v1.30.2) (2026-12-14)
 
 ### Bug fixes
