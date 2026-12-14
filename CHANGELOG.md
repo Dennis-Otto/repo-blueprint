@@ -9,7 +9,6 @@ requests when there is none.
 
 ## [1.31.1](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.31.0...v1.31.1) (2026-12-14)
 
-
 ### Bug fixes
 
 * **deps:** update playwright to v1.66.0 ([#1331](https://github.com/Dennis-Otto/repo-blueprint/issues/1331)) ([c4d0ce3](https://github.com/Dennis-Otto/repo-blueprint/commit/c4d0ce37491ce3621c72b79a9b4445d38b2ce267))
