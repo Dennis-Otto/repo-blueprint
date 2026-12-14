@@ -7,6 +7,34 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.31.0](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.30.3...v1.31.0) (2026-12-14)
+
+### Features
+
+- An Electron app builds its installers on Windows, macOS and Linux only in its release pull request, and by hand for any branch with `gh workflow run installers.yml --ref BRANCH`: the pull request of a change no longer waits for three more systems, as its check already runs the end-to-end test of the project, and its required check *installers* is skipped there, which counts as passed.
+
+### Bug fixes
+
+- The installed app of an Electron app has 15 minutes instead of 5 for the end-to-end test of the project, in the check *installers* and in the build of a release: the test grows with the project, and a slow macOS runner no longer cancels one that would pass.
+
+## [1.30.3](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.30.2...v1.30.3) (2026-12-14)
+
+### Bug fixes
+
+* **deps:** update dependency uv to v0.13.13 ([#1326](https://github.com/Dennis-Otto/repo-blueprint/issues/1326)) ([4955002](https://github.com/Dennis-Otto/repo-blueprint/commit/495500223ea6ae0702e25037fd2c5e9aa63c203a))
+
+## [1.30.2](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.30.1...v1.30.2) (2026-12-14)
+
+### Bug fixes
+
+* **deps:** update dependency playwright-core to v1.65.2 ([#1325](https://github.com/Dennis-Otto/repo-blueprint/issues/1325)) ([8bc7fd6](https://github.com/Dennis-Otto/repo-blueprint/commit/8bc7fd6fbfa7550c4cc3106db07af2236e94fdd6))
+
+## [1.30.1](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.30.0...v1.30.1) (2026-12-14)
+
+### Bug fixes
+
+* **deps:** update dependency playwright-core to v1.66.0 ([#1329](https://github.com/Dennis-Otto/repo-blueprint/issues/1329)) ([239a052](https://github.com/Dennis-Otto/repo-blueprint/commit/239a052679e6d46646f47a84f0595f8f6ca61457))
+
 ## [1.30.0](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.29.0...v1.30.0) (2026-12-13)
 
 ### Features
