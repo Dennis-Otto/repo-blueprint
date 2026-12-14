@@ -101,7 +101,13 @@ def test_the_release_publishes_without_the_installers_that_it_may_go_without() -
     # a leg failed the build as a whole.
     build = workflow("build-release.yml")
     outputs = build["on"]["workflow_call"]["outputs"]
-    assert outputs["attached"]["value"] == "${{ jobs.assets.result == 'success' }}"
+    assert outputs["attached"]["value"] == "${{ jobs.assets.outputs.attached }}"
+    # The job says so in its last step, which runs only when every step before passed.
+    assert assets["outputs"]["attached"] == "${{ steps.attached.outputs.attached }}"
+    said = step("build-release.yml", "assets", "Say that every asset is attached")
+    assert said["id"] == "attached"
+    assert "if" not in said
+    assert assets["steps"][-3] == said
     publish = job("release.yml", "publish")
     assert publish["needs"] == ["release-please", "assets"]
     assert publish["if"] == (

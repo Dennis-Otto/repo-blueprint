@@ -20264,8 +20264,9 @@ def test_only_an_electron_app_builds_its_installers(
     # The release publishes once the job assets passed, also when such a leg failed
     # the build as a whole, and its verification lets such a system go without.
     assert build["on"]["workflow_call"]["outputs"]["attached"]["value"] == (
-        "${{ jobs.assets.result == 'success' }}"
+        "${{ jobs.assets.outputs.attached }}"
     )
+    assert assets["outputs"]["attached"] == "${{ steps.attached.outputs.attached }}"
     publish = job_in(workflows(project)["release.yml"], "publish")
     assert "needs.assets.outputs.attached == 'true'" in publish["if"]
     checked = step_named(

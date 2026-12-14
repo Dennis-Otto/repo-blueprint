@@ -41,7 +41,7 @@ on:
       # all the same (decision 1364).
       attached:
         description: Whether the job assets attached every asset of the release to the draft
-        value: ${{ jobs.assets.result == 'success' }}
+        value: ${{ jobs.assets.outputs.attached }}
 
 permissions: {}
 
@@ -386,6 +386,9 @@ jobs:
     if: ${{ !cancelled() && needs.project-assets.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    # A reusable workflow's output can't read the result of a job, only its outputs.
+    outputs:
+      attached: ${{ steps.attached.outputs.attached }}
     # No environment and no secret but the token of the job, so that no action of
     # the build can reach the private key of the release app.
     permissions:
@@ -1083,6 +1086,10 @@ jobs:
             printf '\n%s\n' "This release has no installers for $systems; an app installed there stays on its version until a release brings them again." >> "$RUNNER_TEMP/notes.md"
           fi
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file "$RUNNER_TEMP/notes.md"
+      # The last step on success: everything is attached to the draft.
+      - name: Say that every asset is attached
+        id: attached
+        run: echo "attached=true" >> "$GITHUB_OUTPUT"
       # The PR coach for a name that the release refuses for itself; the other
       # failures of this job are no fault of the project's script.
       - name: Explain a refused asset of the project
