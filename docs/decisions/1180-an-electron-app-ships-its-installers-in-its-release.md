@@ -1,6 +1,6 @@
 # An Electron app ships its installers in its release
 
-- Status: accepted
+- Status: accepted, amended by [1336](1336-the-installed-app-has-15-minutes-for-the-end-to-end-test.md), with which the installed app has 15 minutes for the end-to-end test of the project
 - Date: 2026-11-29
 
 ## Context

@@ -20169,6 +20169,13 @@ def test_only_an_electron_app_builds_its_installers(
         assert 'bash scripts/build-installers.sh "$RUNNER_TEMP/installers"' in runs
         assert "node scripts/e2e-app.mjs --installed" in runs
         assert "npm ci --ignore-scripts" in runs
+    # The installed app passes the whole end-to-end test of the project, which grows
+    # with it: on macOS, Dennis-Otto/promptline needed 230 to 280 seconds, and once
+    # ran out of the 5 minutes at 313, so the step has 15 within the job's limit.
+    for parent in (job, release):
+        started = step_named(parent, "Start the installed app")
+        assert started["timeout-minutes"] == 15
+        assert started["timeout-minutes"] < parent["timeout-minutes"]
     # The job assets waits for the installers where there are some, and takes them.
     assets = build["jobs"]["assets"]
     assert assets["needs"] == ["project-assets", "installers"]
