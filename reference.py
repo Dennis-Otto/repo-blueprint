@@ -195,6 +195,16 @@ ABOUT: dict[str, str] = {
         " with it starts no other workflow, which is why the bots that open, update or"
         " merge pull requests act as the release app."
     ),
+    "INSTALLERS_REQUIRED": (
+        "The systems whose installers each release of an Electron app needs, apart by"
+        " spaces, of `windows`, `macos` and `linux`, such as `windows`; every one"
+        " without it. The leg of another system may fail or find no runner, in the"
+        " check *installers* of the release pull request and in the build of the"
+        " release, which then only warn, and the release goes without its installers"
+        " and says so in its notes; an app installed there stays on its version until"
+        " a release brings them again. A project sets it under `[variables]` of"
+        " `.github/repository.project.toml`."
+    ),
     "ISSUE_ASSISTANT_AI": (
         "`off` makes the issue assistant label the issues and answer the commands of"
         " their comments without an AI engine, which then needs no secret; `on` lets"

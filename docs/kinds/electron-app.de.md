@@ -30,12 +30,23 @@ Mit [uv](https://docs.astral.sh/uv/) und der GitHub CLI, wie [der Schnellstart](
 Das Ruleset *Protect main* von `.github/repository.toml` lässt einen Pull Request zusammenführen, sobald diese Prüfungen bestehen:
 
 - `check (node)`: `scripts/check.sh` mit den Werkzeugen von Node, mit der in Electron gestarteten App unter Linux.
-- `installers`: die Installer, auf Windows, macOS und Linux gebaut, jeweils in einem eigenen Job, und die dort gestartete installierte App; nur im Release-Pull-Request, in dem einer Änderung übersprungen, was als bestanden zählt.
+- `installers`: die Installer, auf Windows, macOS und Linux gebaut, jeweils in einem eigenen Job, und die dort gestartete installierte App; nur im Release-Pull-Request, in dem einer Änderung übersprungen, was als bestanden zählt. Er braucht die der Systeme, die das Release braucht, und warnt bei einem anderen nur, wie der nächste Abschnitt sagt.
 - `lint`, `diagrams`, `docs`, `conventional title`, `codeql`, `dependency-review` und `gitleaks`, die jede Art braucht: jeder Linter in einem Job, die Bilder der Diagramme, der strikte Build der Website, der Titel des Pull Requests mit seinem Eintrag im Changelog, CodeQL, die Prüfung neuer Abhängigkeiten und die Suche nach Secrets.
 
 ## Auslieferung
 
 Das Zusammenführen des Release-Pull-Requests veröffentlicht das Release. Sein isolierter Build baut die Installer aus dem signierten Tag, jeweils auf Windows, macOS und Linux, in Jobs mit einem Token, der nur lesen darf, und ohne Secret, und startet auf jedem die installierte App. Der Job, der das Release attestiert, nimmt sie dann, attestiert sie mit den SBOMs und der signierten Provenance nach SLSA Build Level 3 und hängt sie an, und *Verify the release* prüft, dass ein Installer jedes Systems da ist und jede `latest*.yml` die Version und Installer des Releases nennt. Eine installierte App liest sie mit [electron-updater](https://www.electron.build/docs/features/auto-update/) und aktualisiert sich selbst: auf Windows und Linux unsigniert, auf macOS erst, wenn die App signiert ist. Harden-Runner zeichnet den Verkehr der Builds auf Windows und macOS auf, wo es nicht blockieren kann. [Entscheidung 1180](../decisions/1180-an-electron-app-ships-its-installers-in-its-release.md) hält fest, warum.
+
+### Systeme, ohne die ein Release auskommen darf
+
+Das Release braucht die Installer jedes Systems, außer die Repository-Variable `INSTALLERS_REQUIRED` nennt einige von `windows`, `macos` und `linux`, durch Leerzeichen getrennt, unter `[variables]` von `.github/repository.project.toml`, die der Settings-Bot anwendet:
+
+```toml
+[variables]
+INSTALLERS_REQUIRED = "windows"
+```
+
+Die Installer eines anderen Systems werden weiter gebaut, im Release-Pull-Request und im Release, dürfen aber fehlschlagen oder keinen Runner finden, wie es die macOS-Runner eines Kontos oft nicht tun: Die Prüfung *installers* besteht mit einer Warnung, die das System und den Grund nennt, etwa *not acquired by Runner*, und das Release nimmt die Installer, die da sind, sagt in seinen Notizen, ohne welche Systeme es auskommt, und wird veröffentlicht. *Verify the release* prüft jedes System, dessen Installer das Release hat, und jedes, das es braucht. Eine App, die auf einem System installiert ist, ohne das ein Release auskommt, findet dort keine `latest*.yml` dafür und bleibt bei ihrer Version, bis ein Release sie wieder bringt. [Entscheidung 1364](../decisions/1364-a-release-may-go-without-the-installers-of-a-system.md) hält fest, warum.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/diagrams/how-an-electron-app-reaches-its-users.de.dark.svg">

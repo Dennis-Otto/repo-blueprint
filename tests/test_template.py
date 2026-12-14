@@ -20232,10 +20232,47 @@ def test_only_an_electron_app_builds_its_installers(
         started = step_named(parent, "Start the installed app")
         assert started["timeout-minutes"] == 15
         assert started["timeout-minutes"] < parent["timeout-minutes"]
-    # The job assets waits for the installers where there are some, and takes them.
+    # The legs of a system that the repository variable INSTALLERS_REQUIRED leaves
+    # out may fail, in the release pull request and in the release, without failing
+    # the run or cancelling the others; the required check reads each leg from the
+    # jobs of its run (decision 1364).
+    optional = (
+        "${{ !contains(vars.INSTALLERS_REQUIRED || 'windows macos linux',"
+        " matrix.system) }}"
+    )
+    assert job["continue-on-error"] == release["continue-on-error"] == optional
+    assert summary["permissions"] == {
+        "actions": "read",
+        "checks": "read",
+        "contents": "read",
+    }
+    required = step_named(
+        summary, "Require the installers of the systems that the release needs"
+    )
+    assert required["env"]["REQUIRED"] == "${{ vars.INSTALLERS_REQUIRED }}"
+    assert "/attempts/$GITHUB_RUN_ATTEMPT/jobs" in required["run"]
+    # The job assets waits for the installers where there are some, and takes those
+    # that are there, once the assets of the project are built; its step fails without
+    # those of a system that the release needs.
     assets = build["jobs"]["assets"]
     assert assets["needs"] == ["project-assets", "installers"]
-    assert assets["if"] == "${{ !cancelled() && !failure() }}"
+    assert assets["if"] == (
+        "${{ !cancelled() && needs.project-assets.result == 'success' }}"
+    )
+    taken = step_named(assets, "Check the installers of each system")
+    assert taken["env"]["REQUIRED"] == "${{ vars.INSTALLERS_REQUIRED }}"
+    # The release publishes once the job assets passed, also when such a leg failed
+    # the build as a whole, and its verification lets such a system go without.
+    assert build["on"]["workflow_call"]["outputs"]["attached"]["value"] == (
+        "${{ jobs.assets.result == 'success' }}"
+    )
+    publish = job_in(workflows(project)["release.yml"], "publish")
+    assert "needs.assets.outputs.attached == 'true'" in publish["if"]
+    checked = step_named(
+        (project / ".github/workflows/verify-release.yml").read_text(encoding="utf-8"),
+        "Verify the release as its users can",
+    )
+    assert checked["env"]["INSTALLERS_REQUIRED"] == "${{ vars.INSTALLERS_REQUIRED }}"
     # A private package on the tools of the stack of an Electron app, which keeps
     # those of a Node package at their locked versions.
     package = json.loads((project / "package.json").read_text(encoding="utf-8"))
@@ -32161,8 +32198,11 @@ def test_a_release_is_built_in_isolation() -> None:
     assets = job_in(release, "assets")
     assert assets["uses"] == "./.github/workflows/build-release.yml"
     # The build gets the tag, its commit and the version as inputs, nothing else of
-    # the caller.
-    assert "needs." not in build
+    # the caller: a job of the build reads only the results of its own jobs, as the
+    # job assets reads that of project-assets (decision 1364).
+    own = set(parse(build)["jobs"])
+    assert set(re.findall(r"\bneeds\.([\w-]+)", build)) <= own
+    assert "needs.release-please" not in build
     assert assets["with"] == {
         name: f"${{{{ needs.release-please.outputs.{name} }}}}"
         for name in ("tag", "sha", "version")
@@ -32346,7 +32386,9 @@ def test_the_assets_of_a_project_are_built_in_a_job_that_may_write_nothing() -> 
     # it after its own assets, before it attests them all.
     assets = parsed["jobs"]["assets"]
     assert assets["needs"] == ["project-assets", "installers"]
-    assert assets["if"] == "${{ !cancelled() && !failure() }}"
+    assert assets["if"] == (
+        "${{ !cancelled() && needs.project-assets.result == 'success' }}"
+    )
     # The installers of an Electron app come with a download of their own.
     download, installers = steps_using(assets, "actions/download-artifact")
     assert download["if"] == HOOK
