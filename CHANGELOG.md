@@ -9,16 +9,10 @@ requests when there is none.
 
 ## [1.31.3](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.31.2...v1.31.3) (2026-12-14)
 
-
 ### Bug fixes
 
-* **branches:** ask a maintainer on the pull request when GitHub refuses the bot a workflow change ([#1349](https://github.com/Dennis-Otto/repo-blueprint/issues/1349)) ([12d0c6e](https://github.com/Dennis-Otto/repo-blueprint/commit/12d0c6e24b2f1e6fa27cb707667150adb41c5583))
-* **deps:** lock file maintenance ([#1356](https://github.com/Dennis-Otto/repo-blueprint/issues/1356)) ([d4a8a06](https://github.com/Dennis-Otto/repo-blueprint/commit/d4a8a067bb1040f2b559529035e0ad1043af3f70))
-* **deps:** update dependency infection/infection to v0.35.15 ([#1324](https://github.com/Dennis-Otto/repo-blueprint/issues/1324)) ([4331af0](https://github.com/Dennis-Otto/repo-blueprint/commit/4331af0fdfbdac6b69011b95c616d1912a4bbf5b))
-* **deps:** update renovatebot/github-action action to v48.0.2 ([#1353](https://github.com/Dennis-Otto/repo-blueprint/issues/1353)) ([2c7f662](https://github.com/Dennis-Otto/repo-blueprint/commit/2c7f6623a4686af36efdfe22f29d7f59842413ce))
-* **deps:** update the images ([#1333](https://github.com/Dennis-Otto/repo-blueprint/issues/1333)) ([0e9a5b3](https://github.com/Dennis-Otto/repo-blueprint/commit/0e9a5b378ef15ac7acce61f5c2abf2213ce9ade0))
-* **deps:** update the tools of the cloudflare workers ([#1354](https://github.com/Dennis-Otto/repo-blueprint/issues/1354)) ([b908141](https://github.com/Dennis-Otto/repo-blueprint/commit/b90814147bdf232972be214f67355e032521427e))
-* **renovate:** an override of npm moves only when a version leaves its range ([#1346](https://github.com/Dennis-Otto/repo-blueprint/issues/1346)) ([698f02a](https://github.com/Dennis-Otto/repo-blueprint/commit/698f02af4e4eb8cd7c9ce995515ba590094808d0))
+- A pull request from a fork no longer waits silently when the branch bot can't bring it up to date because `main` changed a workflow, which GitHub lets no app write into a fork: the bot says so in one comment on the pull request, updated for each new head, and asks a maintainer to press *Update branch* or run `gh pr update-branch <number>`.
+- **Renovate updates an entry of `overrides` in `package.json` again:** a new version inside its range comes with the weekly refresh of the lock files, a week old, and one outside it replaces the range. Before, Renovate tried to move only the lock file, which npm refuses for a package that an override names (`EOVERRIDE`), so that such an update never got its branch.
 
 ## [1.31.2](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.31.1...v1.31.2) (2026-12-14)
 
