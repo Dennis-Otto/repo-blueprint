@@ -781,7 +781,9 @@ def test_the_workflows_are_the_blueprints_own(
 TRIGGERS: dict[str, dict[str, Any]] = {
     "action-test.yml": {"push": {"branches": ["main"]}, "pull_request": None},
     "blueprint-update.yml": {"schedule": [{"cron": "40 4 * * 2"}]},
-    "installers.yml": {"push": {"branches": ["main"]}, "pull_request": None},
+    # Only the release pull request and a run by hand build the installers, so a push
+    # to main starts none (decision 1336).
+    "installers.yml": {"pull_request": None},
     "newest-node.yml": {
         "push": {"branches": ["main"]},
         "schedule": [{"cron": "40 3 * * 2"}],
@@ -20180,19 +20182,28 @@ def test_only_an_electron_app_builds_its_installers(
     assert ('step "App"' in check) == electron
     if not electron:
         return
-    # The workflow of the pull requests builds on each system that the release
-    # builds on, with the same script, and starts the installed app there.
+    # The workflow of the release pull request builds on each system that the release
+    # builds on, with the same script, and starts the installed app there. The pull
+    # request of a change and a push to main build none, a run by hand does
+    # (decision 1336).
     workflow = parse(
         (project / ".github/workflows/installers.yml").read_text(encoding="utf-8")
     )
-    assert "pull_request" in workflow["on"]
+    assert set(workflow["on"]) == {"pull_request", "workflow_dispatch"}
     job = workflow["jobs"]["build"]
-    assert "if" not in job
-    # One required check sums up the legs, also when one of them fails.
+    by_release = (
+        "(github.event_name == 'workflow_dispatch' ||"
+        " (startsWith(github.head_ref, 'release-please--') &&"
+        " github.event.pull_request.head.repo.full_name == github.repository))"
+    )
+    assert job["if"] == by_release
+    assert "Dennis-Otto/repo-blueprint" not in str(job)
+    # One required check sums up the legs, also when one of them fails, and is
+    # skipped with them in the pull request of a change, which counts as passed.
     summary = workflow["jobs"]["installers"]
     assert (summary["name"], summary["if"], summary["needs"]) == (
         "installers",
-        "always()",
+        f"always() && {by_release}",
         "build",
     )
     assert job["name"] == "installers (${{ matrix.system }})"
@@ -20214,6 +20225,13 @@ def test_only_an_electron_app_builds_its_installers(
         assert 'bash scripts/build-installers.sh "$RUNNER_TEMP/installers"' in runs
         assert "node scripts/e2e-app.mjs --installed" in runs
         assert "npm ci --ignore-scripts" in runs
+    # The installed app passes the whole end-to-end test of the project, which grows
+    # with it: on macOS, Dennis-Otto/promptline needed 230 to 280 seconds, and once
+    # ran out of the 5 minutes at 313, so the step has 15 within the job's limit.
+    for parent in (job, release):
+        started = step_named(parent, "Start the installed app")
+        assert started["timeout-minutes"] == 15
+        assert started["timeout-minutes"] < parent["timeout-minutes"]
     # The job assets waits for the installers where there are some, and takes them.
     assets = build["jobs"]["assets"]
     assert assets["needs"] == ["project-assets", "installers"]
