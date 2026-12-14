@@ -99,6 +99,7 @@
         commands: ["python3 pins.py"],
         fileFilters: [".github/pins.toml", ".github/mkdocs-blueprint-pins.toml"],
         executionMode: "branch",
+        installTools: { python: {} },
       },
     },
     {
@@ -122,6 +123,10 @@
         commands: ["python3 pins.py"],
         fileFilters: [".github/pins.toml", ".github/sign-tag.sh", ".github/lychee.sh", ".github/gitleaks.sh", ".github/workflows/*.yml"],
         executionMode: "branch",
+        // The image of Renovate brings no Python, so the task installs it, as those
+        // of blueprint.py do: without it, Renovate stops with "spawn python3 ENOENT"
+        // and the update never merges.
+        installTools: { python: {} },
       },
     },
     {
