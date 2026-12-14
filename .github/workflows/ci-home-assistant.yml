@@ -53,7 +53,7 @@ jobs:
       # checks the hash of each package. Its cache keeps only the wheels that it built
       # from source, under a key of the lock file: pre-built ones download faster
       # than a cache restores them.
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         timeout-minutes: 5
         with:
           # renovate: datasource=pypi depName=uv
@@ -76,7 +76,7 @@ jobs:
           restore-keys: mypy-${{ runner.os }}-${{ hashFiles('requirements*.txt') }}-
       # The frontend of the integration, such as its cards, if it has one; its tests
       # belong in scripts/check-project.sh.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: hashFiles('package.json') != ''
         timeout-minutes: 5
         with:
