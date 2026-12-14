@@ -1522,9 +1522,9 @@ home-assistant-bluetooth==2.0.0 \
     --hash=sha256:3febd16b194812b156024d9bc8ce8ec7622cdd8d159047cac504cc77ca034ea1 \
     --hash=sha256:8d7c2ac48c303adacad73cb6cdfe7710f2fccd2a367d4c3106acf301b0d22b91
     # via homeassistant
-homeassistant==2026.12.0 \
-    --hash=sha256:6d43f624e72ece375d844c640a4f8e1a15869f29f65215f2b7503ba7043249df \
-    --hash=sha256:e7ed81f2a9e6176b7258ba1866291a6577a9dc1ae44ce191d6be512fe2dc232c
+homeassistant==2026.12.1 \
+    --hash=sha256:05dde7e9b32bf022b8d15046034fd0b62e8b452205667a07be8d1b1df0541b1c \
+    --hash=sha256:4400357b9aef67d2f62a9dd3fac6527eac250f831ee2dfbad6036b27cefaab4a
     # via pytest-homeassistant
 httpcore==1.0.9 \
     --hash=sha256:2d400746a40668fc9dec9810239072b40b4484b640a8c38fd654a024c7a1bf55 \
@@ -2804,9 +2804,9 @@ pytest-github-actions-annotate-failures==0.4.2 \
     --hash=sha256:02911cd3b55f235328a334f8ca6037a89944398b8e8b028c82de97111eff4071 \
     --hash=sha256:5dd18304512361788bc7b5c5c805db853f03f4950c6be09b088de6bab8e2e6c9
     # via -r requirements-test.in
-pytest-homeassistant==2026.12.0 \
-    --hash=sha256:29a6eb9b72a95b5e6b5ac13941194a44d27b283190ae904eb8ac2be5dacfb2ea \
-    --hash=sha256:308e6f8fa6efbbba1dcd4d6775db8b99b78e77abb56ee298645865bd022bfee6
+pytest-homeassistant==2026.12.1 \
+    --hash=sha256:253eaf3f68955cd613aafa8242cf8ff9e71003a58e74562a5d3e3b613d8ea3e9 \
+    --hash=sha256:aef10aef19c5e2418bd72e4e4a7d2f00ed68b760d79d4ee10d95b2ffdad8155d
     # via -r requirements-test.in
 pytest-socket==0.8.1 \
     --hash=sha256:2f57787914ad2e1308d09ce141b95c3e55741fbb4fb7b7556593a6b063e0c9c7 \
