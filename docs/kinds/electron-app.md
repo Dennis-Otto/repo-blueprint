@@ -1,10 +1,10 @@
 ---
-description: "A template for a desktop app of Electron in TypeScript: the app started in Electron in every check, its installers for Windows, macOS and Linux built in every pull request and attested in every release, from which the installed app updates itself."
+description: "A template for a desktop app of Electron in TypeScript: the app started in Electron in every check, its installers for Windows, macOS and Linux built in the release pull request and attested in every release, from which the installed app updates itself."
 ---
 
 # Electron app template with installers for Windows, macOS and Linux
 
-A desktop app of Electron in TypeScript on Node 24, with the defaults of Electron's security checklist. Every pull request builds its installers on Windows, macOS and Linux and starts the installed app there, and every release carries them, attested like every other asset, with the files from which the installed app updates itself.
+A desktop app of Electron in TypeScript on Node 24, with the defaults of Electron's security checklist. The release pull request builds its installers on Windows, macOS and Linux and starts the installed app there, and every release carries them, attested like every other asset, with the files from which the installed app updates itself.
 
 ## Start one
 
@@ -21,7 +21,7 @@ With [uv](https://docs.astral.sh/uv/) and the GitHub CLI, as [the quick start](.
 - **The example:** a window that greets, in three parts, as Electron runs them: the main process in `src/main/`, the preload script in `src/preload/index.cts` and the page in `src/renderer/`, with code for all of them in `src/shared/`. Every page runs in the sandbox of Chromium, with context isolation and without Node, and reaches the app only through the calls of `window.app` that the preload script gives it. The pages come from `app://bundle/` rather than `file://`, under a Content Security Policy without inline script, and the app blocks every navigation away, every new window and every permission. `npm start` runs it. Replace the greeting with the real app; its tests show how to test the main process with fakes of Electron.
 - **The steps of `scripts/check.sh` for this kind,** the same on your machine and in the CI: those of a Node package, the lock file, Biome, tsc and node:test with every line, branch and function covered, and then *App*. It builds the app and starts it in Electron with `scripts/e2e-app.mjs`, which fails when the page reaches `require`, `process` or anything else of Node, and then runs the end-to-end test of the project, `test/e2e.mjs`, against its window: the example's greets through it. The entries of the processes, `src/**/index.ts` and the preload script, which only Electron runs, are what this step covers. `npm ci --ignore-scripts` leaves out the download of Electron with the install script of its package, so `scripts/fetch-electron.mjs` runs that script on purpose, which checks the binary against the checksums of the locked package.
 - **The installers:** `scripts/build-installers.sh` builds those of the system that runs it with [electron-builder](https://www.electron.build/), by `electron-builder.yml`: an `.exe` of NSIS for Windows, a `.dmg` and the zip of the updates for macOS on Apple silicon and on Intel, and an AppImage for Linux, each with the `latest*.yml` from which an installed app learns of a release. They are unsigned until the secrets of a signature are set; `docs/releases.md` of the new repository says how to open them and what a signature needs.
-- **Workflows of this kind:** *Installers* (`installers.yml`), which builds the installers in every pull request on Windows, macOS and Linux, starts the installed app there and keeps them for a week as artifacts, and the newest Node on `main` (`newest-node.yml`).
+- **Workflows of this kind:** *Installers* (`installers.yml`), which builds the installers in the release pull request, and by hand for any branch, on Windows, macOS and Linux, starts the installed app there and keeps them for a week as artifacts, and the newest Node on `main` (`newest-node.yml`).
 - **The steps of every kind:** the text files, the diagrams, the pages in one column, the files of the project, the fragments of the changelog, the accepted advisories, the lock files, the version, the Git hooks, ShellCheck for the shell scripts and the strict build of the website.
 - **Everything that every repository gets:** the PR coach and the fix bot, the release bot, Renovate, the settings as code, the issue assistant, the website in English and German, the security checks and the blueprint bot, as [the guide](../guide.md#what-a-new-repository-gets) lists them.
 
@@ -30,7 +30,7 @@ With [uv](https://docs.astral.sh/uv/) and the GitHub CLI, as [the quick start](.
 The ruleset *Protect main* of `.github/repository.toml` lets a pull request merge once these checks pass:
 
 - `check (node)`: `scripts/check.sh` with the tools of Node, the app started in Electron on Linux included.
-- `installers`: the installers built on Windows, macOS and Linux, each in a job of its own, and the installed app started there.
+- `installers`: the installers built on Windows, macOS and Linux, each in a job of its own, and the installed app started there; in the release pull request only, and skipped, which counts as passed, in that of a change.
 - `lint`, `diagrams`, `docs`, `conventional title`, `codeql`, `dependency-review` and `gitleaks`, which every kind needs: every linter in one job, the pictures of the diagrams, the strict build of the website, the title of the pull request with its entry in the changelog, CodeQL, the review of new dependencies and the secret scan.
 
 ## Delivery
@@ -39,7 +39,7 @@ Merging the release pull request publishes the release. Its isolated build build
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/diagrams/how-an-electron-app-reaches-its-users.dark.svg">
-  <img src="../images/diagrams/how-an-electron-app-reaches-its-users.svg" alt="How an Electron app reaches its users: Every pull request builds the installers on Windows, macOS and Linux and starts the installed app on each. Merging the release pull request publishes the release, whose isolated build builds the installers from the signed tag on each system; the job that attests the release attests and attaches them with the files of the updates. Verify the release checks them, and the installed app updates itself from the latest release.">
+  <img src="../images/diagrams/how-an-electron-app-reaches-its-users.svg" alt="How an Electron app reaches its users: The release pull request builds the installers on Windows, macOS and Linux and starts the installed app on each. Merging it publishes the release, whose isolated build builds the installers from the signed tag on each system; the job that attests the release attests and attaches them with the files of the updates. Verify the release checks them, and the installed app updates itself from the latest release.">
 </picture>
 
 ## Once by hand
