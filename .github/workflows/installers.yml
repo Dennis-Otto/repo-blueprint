@@ -1,11 +1,15 @@
 name: Installers
 
-# The installers of an Electron app, built in every pull request on each system as
-# the release builds them, with scripts/build-installers.sh, and the installed app
-# started there, with the end-to-end test of the project: a change that breaks an installer
-# fails here, not in the build of the next release, which would stay a draft. What it
-# builds stays in the run as an artifact for a week, to try by hand; the installers
-# that users get come only from the release, which attests them.
+# The installers of an Electron app, built in the release pull request on each system
+# as the release builds them, with scripts/build-installers.sh, and the installed app
+# started there, with the end-to-end test of the project: a change that breaks an
+# installer fails here, before the release, not in the build of the release, which
+# would stay a draft. The pull request of a change doesn't build them: its check runs
+# the end-to-end test of the project already, and it waited longest for the installers
+# of three systems (decision 1336). A run by hand builds them for any branch, with
+# gh workflow run installers.yml --ref BRANCH. What it builds stays in the run as an
+# artifact for a week, to try by hand; the installers that users get come only from
+# the release, which attests them.
 # https://github.com/Dennis-Otto/repo-blueprint
 
 on:
@@ -16,11 +20,11 @@ on:
 permissions:
   contents: read
 
-# A newer run for the same pull request, or for a newer push to main, cancels the run
-# still going; a run by hand is in a group of its own.
+# A newer run for the same pull request cancels the run still going; a run by hand is
+# in a group of its own.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || (github.event_name == 'push' && github.ref) || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # The GitHub CLI of the jobs sends no telemetry to GitHub.
 env:
@@ -29,7 +33,8 @@ env:
 jobs:
   build:
     name: installers (${{ matrix.system }})
-    # Not in the blueprint itself; generated repositories don't have this line.
+    # Not in the blueprint itself; generated repositories have the condition of the
+    # job installers below here instead, the release pull request and a run by hand.
     if: github.repository != 'Dennis-Otto/repo-blueprint'
     strategy:
       # Each system on its own, so that one failure doesn't hide the others.
@@ -105,11 +110,17 @@ jobs:
           [[ -f "$script" ]] || { echo "No blueprint.py: the checkout failed, so the PR coach has nothing to explain."; exit 0; }
           python3 "$script" coach explain "$CHECK"
 
-  # The one required check, so that a pull request waits for the installers of every
-  # system; a leg that fails fails it.
+  # The one required check, so that the release pull request waits for the installers
+  # of every system; a leg that fails fails it. In the pull request of a change it is
+  # skipped with the legs, which GitHub counts as passed, as fuzz in the release pull
+  # request.
   installers:
     name: installers
-    if: always()
+    if: >-
+      always() &&
+      (github.event_name == 'workflow_dispatch' ||
+      (startsWith(github.head_ref, 'release-please--') &&
+      github.event.pull_request.head.repo.full_name == github.repository))
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 5
