@@ -13556,6 +13556,48 @@ def test_the_weekly_refresh_of_the_lock_files_merges_by_itself_from_versions_a_w
     assert checkout["with"]["fetch-depth"] == 2
 
 
+OVERRIDES_REPLACE = {
+    "matchManagers": ["npm"],
+    "matchDepTypes": ["overrides"],
+    "rangeStrategy": "replace",
+}
+
+
+@pytest.mark.parametrize("kind", [*KINDS, "blueprint"])
+def test_an_override_of_npm_moves_only_when_a_version_leaves_its_range(
+    projects: dict[str, Path], kind: str
+) -> None:
+    # Renovate updates the lock file alone with npm install <name>@<version>, which
+    # npm refuses with EOVERRIDE for a package that an override names, so that the
+    # branch never comes (Dennis-Otto/promptline, renovate/tar-8.x-lockfile, #1335).
+    # A version inside the range comes with the weekly refresh instead, a week old;
+    # one outside it replaces the range. Every kind has the rule, since a package.json
+    # with overrides can sit in any of them, such as that of a tool in a subfolder.
+    root = ROOT if kind == "blueprint" else projects[kind]
+    shared = renovate_rules(
+        (root / ".github/renovate-blueprint.json5").read_text(encoding="utf-8")
+    )
+    own = renovate_rules((root / ".github/renovate.json5").read_text(encoding="utf-8"))
+    rules = [*shared["packageRules"], *own.get("packageRules", [])]
+    assert rules.count(OVERRIDES_REPLACE) == 1
+    assert "rangeStrategy" not in shared
+    assert "rangeStrategy" not in own
+    # No later rule sets another strategy for npm.
+    later = rules[rules.index(OVERRIDES_REPLACE) + 1 :]
+    assert not [rule for rule in later if "rangeStrategy" in rule]
+    # So does the Renovate of every runner.
+    template = blueprint_environment().get_template(
+        "template/.github/renovate-blueprint.json5.jinja"
+    )
+    for runner in ("hub", "self", "mend"):
+        text = template.render(
+            renovate_runner=runner, owner="octo-org", project_slug="demo-project"
+        )
+        assert renovate_rules(text)["packageRules"].count(OVERRIDES_REPLACE) == 1
+        rule = text.split('      matchDepTypes: ["overrides"]')[0].rsplit("{", 1)[1]
+        assert "conflicts with direct dependency" in rule, runner
+
+
 @pytest.mark.parametrize("kind", [*KINDS, "blueprint"])
 def test_renovate_commits_no_file_that_composer_installs(
     projects: dict[str, Path], kind: str, tmp_path: Path
