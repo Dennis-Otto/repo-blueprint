@@ -160,7 +160,7 @@ The [guide](guide.md#what-a-new-repository-gets) lists every area, with the PR c
 
     ---
 
-    A desktop app in TypeScript, started in Electron in every check; its installers for Windows, macOS and Linux built in every pull request and attested in every release, from which the installed app updates.
+    A desktop app in TypeScript, started in Electron in every check; its installers for Windows, macOS and Linux built in the release pull request and attested in every release, from which the installed app updates.
 
     [:octicons-arrow-right-24: Electron app](kinds/electron-app.md)
 

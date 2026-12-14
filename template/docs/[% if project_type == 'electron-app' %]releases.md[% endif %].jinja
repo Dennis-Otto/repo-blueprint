@@ -25,7 +25,7 @@ A beta, such as `2.0.0-beta.1`, carries its installers as well; it is marked as 
 
 ## Try the installers once
 
-The check *installers* of every pull request builds the installers on Windows, macOS and Linux and starts the installed app there; its run keeps them for a week as artifacts. After the first release, install it once on each system that the app is for:
+The check *installers* of the release pull request builds the installers on Windows, macOS and Linux and starts the installed app there; the pull request of a change builds none, since its check runs the end-to-end test already. `gh workflow run installers.yml --ref BRANCH` builds them for any branch, and each run keeps them for a week as artifacts. After the first release, install it once on each system that the app is for:
 
 - **Windows** warns of an unsigned installer from an unknown publisher with *Windows protected your PC*: *More info*, then *Run anyway*.
 - **macOS** opens no unsigned app by a double-click: open it once with a right-click and *Open*, or allow it under *System Settings → Privacy & Security*. A disk image downloaded with a browser may be marked as damaged; `xattr -dr com.apple.quarantine "/Applications/{= project_name =}.app"` removes the mark.
@@ -42,4 +42,4 @@ The installers are unsigned until the secrets of a signature exist: electron-bui
 
 ## When the build of a release fails
 
-The release stays a draft with its signed tag until each installer is built and attested, and the PR coach explains the failed job *installers of the release*. Re-run the failed jobs when GitHub or npm had a hiccup; otherwise fix the build in a pull request with a `fix:` title, whose check *installers* builds them first, and delete the old draft once the fix is out with `gh release delete vX.Y.Z --yes`, which keeps the tag.
+The release stays a draft with its signed tag until each installer is built and attested, and the PR coach explains the failed job *installers of the release*. Re-run the failed jobs when GitHub or npm had a hiccup; otherwise fix the build in a pull request with a `fix:` title, build them first on its branch with `gh workflow run installers.yml --ref BRANCH`, and delete the old draft once the fix is out with `gh release delete vX.Y.Z --yes`, which keeps the tag.

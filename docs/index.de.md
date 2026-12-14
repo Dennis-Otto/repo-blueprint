@@ -160,7 +160,7 @@ Die [Anleitung](guide.md#was-ein-neues-repository-bekommt) nennt jeden Bereich, 
 
     ---
 
-    Eine Desktop-App in TypeScript, in jeder Prüfung in Electron gestartet; ihre Installer für Windows, macOS und Linux in jedem Pull Request gebaut und in jedem Release attestiert, aus dem sich die installierte App aktualisiert.
+    Eine Desktop-App in TypeScript, in jeder Prüfung in Electron gestartet; ihre Installer für Windows, macOS und Linux im Release-Pull-Request gebaut und in jedem Release attestiert, aus dem sich die installierte App aktualisiert.
 
     [:octicons-arrow-right-24: Electron-App](kinds/electron-app.md)
 
