@@ -105,7 +105,7 @@ Für eine Chrome-Erweiterung: jedes Release kommt in den Chrome Web Store, als d
 
 ## Installer
 
-Für eine Electron-App: Der isolierte Build baut ihre Installer aus dem signierten Tag auf Windows, macOS und Linux, jeden auf seinem eigenen System mit einem Token, der nur lesen darf, startet auf jedem die installierte App und attestiert sie mit dem Rest des Releases, mit den `latest*.yml`, aus denen sich die installierte App selbst aktualisiert. Jeder Pull Request baut sie vorher genauso, in der Pflichtprüfung *installers*.
+Für eine Electron-App: Der isolierte Build baut ihre Installer aus dem signierten Tag auf Windows, macOS und Linux, jeden auf seinem eigenen System mit einem Token, der nur lesen darf, startet auf jedem die installierte App und attestiert sie mit dem Rest des Releases, mit den `latest*.yml`, aus denen sich die installierte App selbst aktualisiert. Der Release-Pull-Request baut sie vorher genauso, in der Pflichtprüfung *installers*. Die Repository-Variable `INSTALLERS_REQUIRED`, etwa `windows`, nennt die Systeme, deren Installer ein Release braucht; die eines anderen Systems dürfen fehlschlagen oder keinen Runner finden, und das Release kommt ohne sie aus und sagt das in seinen Notizen.
 
 **Womit:** `installers.yml`, `scripts/build-installers.sh`, [die Seite der Art](../kinds/electron-app.md).
 

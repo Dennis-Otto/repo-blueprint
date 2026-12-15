@@ -105,7 +105,7 @@ For a Chrome extension: every release goes to the Chrome Web Store as the zip th
 
 ## Installers
 
-For an Electron app: the isolated build builds its installers from the signed tag on Windows, macOS and Linux, each on its own system with a token that may only read, starts the installed app on each, and attests them with the rest of the release, with the `latest*.yml` from which the installed app updates itself. Every pull request builds them the same way first, in the required check *installers*.
+For an Electron app: the isolated build builds its installers from the signed tag on Windows, macOS and Linux, each on its own system with a token that may only read, starts the installed app on each, and attests them with the rest of the release, with the `latest*.yml` from which the installed app updates itself. The release pull request builds them the same way first, in the required check *installers*. The repository variable `INSTALLERS_REQUIRED`, such as `windows`, names the systems whose installers a release needs; one of another system may fail or find no runner, and the release goes without it and says so in its notes.
 
 **How:** `installers.yml`, `scripts/build-installers.sh`, [the page of the kind](../kinds/electron-app.md).
 

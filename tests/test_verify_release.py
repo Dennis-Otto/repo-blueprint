@@ -169,6 +169,7 @@ def verify(
     tag_name: str | None = None,
     fetched: int = 0,
     npm_has: str | None = None,
+    installers_required: str = "",
 ) -> StepResult:
     """Runs the verification of a release that is complete but for what the test
     changes, with gh, curl, git and npm as stand-ins. The release is named by its tag or
@@ -177,7 +178,8 @@ def verify(
     what fails. A planned answer goes before those of a complete release. gitsign ends
     with signature, against the checksum pinned or its own, git cat-file names the type
     of the tag and the name inside it, tag_name or the tag's own, git fetch ends with
-    fetched, and npm has the integrity npm_has.
+    fetched, and npm has the integrity npm_has. installers_required is the repository
+    variable INSTALLERS_REQUIRED.
     The downloads of gitsign end with the codes of downloads, one after the other, the
     last for every one after; an error is GitHub's 504."""
     version = tag.removeprefix("v")
@@ -249,6 +251,7 @@ def verify(
             "GH_REPO": repository,
             "TAG": tag if named else "",
             "PUBLISH_TO": publish_to,
+            "INSTALLERS_REQUIRED": installers_required,
             "WEEKLY": "true" if weekly else "false",
             "GITSIGN_SHA256": pinned or hashlib.sha256(gitsign.encode()).hexdigest(),
         },
@@ -353,6 +356,18 @@ INSTALLER_FILES: dict[str, str | bytes | None] = {
     "latest-linux.yml": feed(VERSION, LINUX),
 }
 INSTALLERS: dict[str, Any] = {"publish_to": "installers", "assets": INSTALLER_FILES}
+# Those of Windows alone, which INSTALLERS_REQUIRED may make the only ones that a
+# release needs (decision 1364).
+WINDOWS_ONLY: dict[str, Any] = {
+    **INSTALLERS,
+    "installers_required": "windows",
+    "assets": {
+        **INSTALLER_FILES,
+        **dict.fromkeys(
+            (MAC_DMG, MAC_ZIP, LINUX, "latest-mac.yml", "latest-linux.yml"), None
+        ),
+    },
+}
 
 
 def info_xml_at(tag: str) -> str:
@@ -432,6 +447,14 @@ PASSES: dict[str, tuple[dict[str, Any], str]] = {
     ),
     "the installers of an Electron app": (
         INSTALLERS,
+        f"latest-mac.yml names the version {VERSION} and installers of the release.",
+    ),
+    "only the installers that INSTALLERS_REQUIRED names": (
+        WINDOWS_ONLY,
+        "The release has no installers for macos, which INSTALLERS_REQUIRED leaves out.",
+    ),
+    "the installers of every system, also those that may be missing": (
+        {**INSTALLERS, "installers_required": "Windows,linux"},
         f"latest-mac.yml names the version {VERSION} and installers of the release.",
     ),
     "the zip of the extension": (
@@ -649,6 +672,24 @@ PROBLEMS: dict[str, tuple[dict[str, Any], str]] = {
             },
         },
         "The release has no installer *.AppImage.",
+    ),
+    "an Electron app without the installer that INSTALLERS_REQUIRED names": (
+        {
+            **WINDOWS_ONLY,
+            "assets": {
+                **WINDOWS_ONLY["assets"],
+                WINDOWS: None,
+                "latest.yml": feed(VERSION, f"{WINDOWS}.blockmap"),
+            },
+        },
+        "The release has no installer *-win-*.exe.",
+    ),
+    "the installers of a system that may be missing, without their updates": (
+        {
+            **WINDOWS_ONLY,
+            "assets": {**WINDOWS_ONLY["assets"], MAC_DMG: "dmg", MAC_ZIP: "zip"},
+        },
+        "The release has no latest-mac.yml, so an installed app doesn't learn of it.",
     ),
     "the updates of an Electron app without their file": (
         {**INSTALLERS, "assets": {**INSTALLER_FILES, "latest-linux.yml": None}},

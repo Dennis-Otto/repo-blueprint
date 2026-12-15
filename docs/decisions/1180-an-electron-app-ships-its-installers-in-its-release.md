@@ -1,6 +1,6 @@
 # An Electron app ships its installers in its release
 
-- Status: accepted, amended by [1336](1336-only-the-release-pull-request-builds-the-installers.md), with which only the release pull request builds the installers, and the installed app has 15 minutes for the end-to-end test of the project
+- Status: accepted, amended by [1336](1336-only-the-release-pull-request-builds-the-installers.md), with which only the release pull request builds the installers, and the installed app has 15 minutes for the end-to-end test of the project, and by [1364](1364-a-release-may-go-without-the-installers-of-a-system.md), with which a release may go without the installers of a system that the repository variable `INSTALLERS_REQUIRED` leaves out
 - Date: 2026-11-29
 
 ## Context

@@ -19,6 +19,7 @@ The workflows read the variables of the repository as `vars.NAME` and its secret
 - [`CWS_SERVICE_ACCOUNT`](#cws_service_account): The address of the service account of Google, such as `chrome-web-store@PROJECT.iam.gserviceaccount.com`, which the Developer Dashboard admits to the item and as which the workflow *Chrome Web Store* signs in, with the OIDC token of GitHub and no stored secret.
 - [`CWS_WORKLOAD_IDENTITY_PROVIDER`](#cws_workload_identity_provider): The provider of the workload identity pool of Google that takes the OIDC token of GitHub, such as `projects/123456789/locations/global/workloadIdentityPools/github/providers/NAME` with the number of the project: set with `CWS_SERVICE_ACCOUNT`, the workflow *Chrome Web Store* signs in without a stored secret.
 - [`DEPENDENCY_REVIEW`](#dependency_review): `off` makes the check *dependency-review* leave the vulnerabilities to the check *osv-scanner (pull request)*, which compares the lock files of a pull request with those of its base; GitHub offers its dependency review to a private repository only with GitHub Code Security.
+- [`INSTALLERS_REQUIRED`](#installers_required): The systems whose installers each release of an Electron app needs, apart by spaces, of `windows`, `macos` and `linux`, such as `windows`; every one without it.
 - [`ISSUE_ASSISTANT_AI`](#issue_assistant_ai): `off` makes the issue assistant label the issues and answer the commands of their comments without an AI engine, which then needs no secret; `on` lets the engine analyze each new issue as well.
 - [`MUTATION_PARTS`](#mutation_parts): The number of parts in which the mutation tests run, one job each, in place of the estimate from the number of mutants: more parts for a project whose parts run out of the six hours of a job.
 - [`PUBLISH_TO`](#publish_to): Where the release delivers the package: `pypi`, `npm`, `ghcr`, `hacs`, `nextcloud-appstore`, `github-action`, `chrome-web-store`, `cloudflare-workers`, `installers` or `none`, by the kind of project and, for a package of npm or PyPI, the answer `publish_package`.
@@ -128,6 +129,26 @@ What the workflows say of it:
 What the workflows say of it:
 
 - `quick-checks.yml`: A private repository without GitHub Code Security has no dependency review: there the settings bot sets the variable `DEPENDENCY_REVIEW` to off, and the check leaves the vulnerabilities of the lock files to OSV-Scanner.
+
+### `INSTALLERS_REQUIRED`
+
+The systems whose installers each release of an Electron app needs, apart by spaces, of `windows`, `macos` and `linux`, such as `windows`; every one without it. The leg of another system may fail or find no runner, in the check *installers* of the release pull request and in the build of the release, which then only warn, and the release goes without its installers and says so in its notes; an app installed there stays on its version until a release brings them again. A project sets it under `[variables]` of `.github/repository.project.toml`.
+
+- **Set by:** you, where you want it: in `[variables]` of `.github/repository.project.toml`, which the settings bot applies, or under *Settings → Secrets and variables → Actions → Variables*
+- **Read by:** [`build-release.yml`](https://github.com/Dennis-Otto/repo-blueprint/blob/main/.github/workflows/build-release.yml) (Build the release, every repository); [`installers.yml`](https://github.com/Dennis-Otto/repo-blueprint/blob/main/.github/workflows/installers.yml) (Installers, where `publish_to == 'installers'`); [`verify-release.yml`](https://github.com/Dennis-Otto/repo-blueprint/blob/main/.github/workflows/verify-release.yml) (Release verification, every repository)
+
+What the workflows say of it:
+
+- `build-release.yml`: The run of this workflow may still fail by a leg of the installers that `INSTALLERS_REQUIRED` leaves out and that no runner took, which no continue-on-error covers: the release publishes all the same (decision 1364).
+- `build-release.yml`: The release needs those of the systems that the repository variable `INSTALLERS_REQUIRED` names, such as "windows", or of all three without it; the leg of another system may fail without failing the build, or cancelling the others, and the release goes without its installers (decision 1364).
+- `build-release.yml`: The installers of every system that the release needs, those of `INSTALLERS_REQUIRED` or of all three, each with the latest\*.yml of its system, which only a leg that passed keeps; the notes name a system whose installers the release goes without.
+- `build-release.yml`: The systems of `INSTALLERS_REQUIRED`, apart by spaces or commas, in any case, as the condition of the legs reads them; every one without it.
+- `build-release.yml`: The systems whose installers the release goes without, as `INSTALLERS_REQUIRED` allows: their users keep the version that they have.
+- `installers.yml`: The repository variable `INSTALLERS_REQUIRED` names the systems whose installers the release needs, such as "windows": those of the others may fail, or find no runner, and only warn (decision 1364).
+- `installers.yml`: The leg of a system that `INSTALLERS_REQUIRED` leaves out fails without failing the run, so that the flaky-test bot doesn't run it and the required check again; without the variable, every system is required.
+- `installers.yml`: The one required check, so that the release pull request waits for the installers of the systems that the release needs: those that the repository variable `INSTALLERS_REQUIRED` names, apart by spaces, such as "windows", or all three where it isn't set.
+- `installers.yml`: The systems of `INSTALLERS_REQUIRED`, apart by spaces or commas, in any case, as the condition of the legs reads them; every one without it.
+- `verify-release.yml`: A system that the repository variable `INSTALLERS_REQUIRED` leaves out may lack all of them, as the build of the release goes without them (decision 1364).
 
 ### `ISSUE_ASSISTANT_AI`
 
