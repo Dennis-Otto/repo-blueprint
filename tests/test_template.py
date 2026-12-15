@@ -20374,6 +20374,81 @@ def test_only_an_electron_app_builds_its_installers(
     assert "--pattern '*-win-x64.exe'" in security
 
 
+# Playwright as far as scripts/e2e-app.mjs uses it: it makes playwright-artifacts-XXXXXX
+# in the temp folder for each app that it starts, and removes it only once the
+# processes of the app have ended, after close() has answered.
+FAKE_PLAYWRIGHT = """\
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+export const _electron = {
+  async launch() {
+    const artifacts = mkdtempSync(path.join(tmpdir(), "playwright-artifacts-"));
+    const page = {
+      async waitForLoadState() {},
+      async evaluate() {
+        return { require: "undefined", process: "undefined" };
+      },
+    };
+    return {
+      async firstWindow() {
+        return page;
+      },
+      async close() {
+        setTimeout(() => rmSync(artifacts, { recursive: true }), 100);
+      },
+    };
+  },
+};
+"""
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="the script runs in Node")
+@pytest.mark.parametrize("fails", [False, True])
+def test_the_end_to_end_test_of_an_electron_app_leaves_no_temp_folder(
+    projects: dict[str, Path], tmp_path: Path, fails: bool
+) -> None:
+    for name in ("e2e-app.mjs", "fetch-electron.mjs"):
+        target = tmp_path / "scripts" / name
+        target.parent.mkdir(exist_ok=True)
+        shutil.copyfile(projects["electron-app"] / "scripts" / name, target)
+    # Electron is there, and Playwright the one above.
+    (tmp_path / "node_modules/electron").mkdir(parents=True)
+    (tmp_path / "node_modules/electron/path.txt").write_text("electron", "utf-8")
+    playwright = tmp_path / "node_modules/playwright-core"
+    playwright.mkdir()
+    (playwright / "package.json").write_text(
+        '{"name": "playwright-core", "type": "module", "exports": "./index.js"}',
+        "utf-8",
+    )
+    (playwright / "index.js").write_text(FAKE_PLAYWRIGHT, "utf-8")
+    (tmp_path / "test").mkdir()
+    (tmp_path / "test/e2e.mjs").write_text(
+        "export default async function test() {"
+        + (' throw new Error("The greeting is missing.");' if fails else "")
+        + " }\n",
+        "utf-8",
+    )
+    temp = tmp_path / "temp"
+    temp.mkdir()
+
+    result = subprocess.run(
+        ["node", "scripts/e2e-app.mjs"],
+        cwd=tmp_path,
+        env={**os.environ, "TMPDIR": str(temp), "TEMP": str(temp), "TMP": str(temp)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    # A test that fails fails the run, which still waits for Playwright to remove
+    # its folder, as one that passes does.
+    assert result.returncode == (1 if fails else 0), result.stderr
+    assert ("The greeting is missing." in result.stderr) == fails
+    assert list(temp.iterdir()) == []
+
+
 # The files that only a Cloudflare Worker renders.
 WORKER_FILES = [
     "wrangler.jsonc",
