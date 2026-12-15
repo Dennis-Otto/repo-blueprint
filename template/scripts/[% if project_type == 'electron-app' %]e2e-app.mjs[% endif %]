@@ -82,6 +82,12 @@ try {
   console.log(
     `The ${installed ? "installed " : ""}app opens its window, its page reaches nothing of Node${existsSync(own) ? ", and test/e2e.mjs passes" : ""}.`,
   );
+} catch (error) {
+  // Shown and counted, not thrown: a thrown error would end Node at once, before
+  // Playwright removes the folder playwright-artifacts-XXXXXX that it made in the
+  // system's temp folder, which it does only once the processes of the app have ended.
+  console.error(error);
+  process.exitCode = 1;
 } finally {
   await app.close();
 }
