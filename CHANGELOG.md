@@ -7,6 +7,12 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.32.0](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.31.3...v1.32.0) (2026-12-15)
+
+### Features
+
+- **An Electron app can make the installers of a system optional:** the repository variable `INSTALLERS_REQUIRED`, such as `INSTALLERS_REQUIRED = "windows"` under `[variables]` of `.github/repository.project.toml`, names the systems whose installers each release needs; without it, every system is needed, as before. The installers of another system are still built, but when their job fails or GitHub finds no runner for it, as with the macOS runners that left the release pull requests of Dennis-Otto/promptline waiting, the required check *installers* passes with a warning that names the system and why, and the release publishes without them and says so in its notes. *Verify the release* lets such a system go without its installers. The section *Systems that a release may go without* of `docs/releases.md` describes it in a new repository; that page belongs to the project, so an existing one takes the section from [the page of the kind](https://dennis-otto.github.io/repo-blueprint/kinds/electron-app/) by hand if it wants it, which no command does for it.
+
 ## [1.31.3](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.31.2...v1.31.3) (2026-12-14)
 
 ### Bug fixes
