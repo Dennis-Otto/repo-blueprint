@@ -30,12 +30,23 @@ With [uv](https://docs.astral.sh/uv/) and the GitHub CLI, as [the quick start](.
 The ruleset *Protect main* of `.github/repository.toml` lets a pull request merge once these checks pass:
 
 - `check (node)`: `scripts/check.sh` with the tools of Node, the app started in Electron on Linux included.
-- `installers`: the installers built on Windows, macOS and Linux, each in a job of its own, and the installed app started there; in the release pull request only, and skipped, which counts as passed, in that of a change.
+- `installers`: the installers built on Windows, macOS and Linux, each in a job of its own, and the installed app started there; in the release pull request only, and skipped, which counts as passed, in that of a change. It needs those of the systems that the release needs, and only warns of another one, as the next section says.
 - `lint`, `diagrams`, `docs`, `conventional title`, `codeql`, `dependency-review` and `gitleaks`, which every kind needs: every linter in one job, the pictures of the diagrams, the strict build of the website, the title of the pull request with its entry in the changelog, CodeQL, the review of new dependencies and the secret scan.
 
 ## Delivery
 
 Merging the release pull request publishes the release. Its isolated build builds the installers from the signed tag, each on Windows, macOS and Linux, in jobs with a token that may only read and no secret, and starts the installed app on each. The job that attests the release then takes them, attests them with the SBOMs and the signed provenance of SLSA Build Level 3 and attaches them, and *Verify the release* checks that an installer of each system is there and that each `latest*.yml` names the version and installers of the release. An installed app reads them with [electron-updater](https://www.electron.build/docs/features/auto-update/) and updates itself: on Windows and Linux unsigned, on macOS only once the app is signed. Harden-Runner records the traffic of the builds on Windows and macOS, where it can't block. [Decision 1180](../decisions/1180-an-electron-app-ships-its-installers-in-its-release.md) records why.
+
+### Systems that a release may go without
+
+The release needs the installers of every system, unless the repository variable `INSTALLERS_REQUIRED` names some of `windows`, `macos` and `linux`, apart by spaces, under `[variables]` of `.github/repository.project.toml`, which the settings bot applies:
+
+```toml
+[variables]
+INSTALLERS_REQUIRED = "windows"
+```
+
+The installers of another system are still built, in the release pull request and in the release, but may fail or find no runner, as the macOS runners of an account often don't: the check *installers* passes with a warning that names the system and why, such as *not acquired by Runner*, and the release takes the installers that are there, says in its notes which systems it goes without, and publishes. *Verify the release* checks each system whose installers the release has, and every system that it needs. An app installed on a system that a release goes without finds no `latest*.yml` for it there and stays on its version until a release brings them again. [Decision 1364](../decisions/1364-a-release-may-go-without-the-installers-of-a-system.md) records why.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/diagrams/how-an-electron-app-reaches-its-users.dark.svg">

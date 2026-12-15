@@ -9,7 +9,9 @@ name: Installers
 # of three systems (decision 1336). A run by hand builds them for any branch, with
 # gh workflow run installers.yml --ref BRANCH. What it builds stays in the run as an
 # artifact for a week, to try by hand; the installers that users get come only from
-# the release, which attests them.
+# the release, which attests them. The repository variable INSTALLERS_REQUIRED names
+# the systems whose installers the release needs, such as "windows": those of the
+# others may fail, or find no runner, and only warn (decision 1364).
 # https://github.com/Dennis-Otto/repo-blueprint
 
 on:
@@ -29,6 +31,9 @@ concurrency:
 # The GitHub CLI of the jobs sends no telemetry to GitHub.
 env:
   GH_TELEMETRY: "false"
+  # Each call of its API asks for the version of the REST API that the steps are
+  # written for (decision 0125).
+  API_VERSION_HEADER: "X-GitHub-Api-Version: 2022-11-28"
 
 jobs:
   build:
@@ -36,6 +41,10 @@ jobs:
     # Not in the blueprint itself; generated repositories have the condition of the
     # job installers below here instead, the release pull request and a run by hand.
     if: github.repository != 'Dennis-Otto/repo-blueprint'
+    # The leg of a system that INSTALLERS_REQUIRED leaves out fails without failing
+    # the run, so that the flaky-test bot doesn't run it and the required check again;
+    # without the variable, every system is required.
+    continue-on-error: ${{ !contains(vars.INSTALLERS_REQUIRED || 'windows macos linux', matrix.system) }}
     strategy:
       # Each system on its own, so that one failure doesn't hide the others.
       fail-fast: false
@@ -111,9 +120,12 @@ jobs:
           python3 "$script" coach explain "$CHECK"
 
   # The one required check, so that the release pull request waits for the installers
-  # of every system; a leg that fails fails it. In the pull request of a change it is
-  # skipped with the legs, which GitHub counts as passed, as fuzz in the release pull
-  # request.
+  # of the systems that the release needs: those that the repository variable
+  # INSTALLERS_REQUIRED names, apart by spaces, such as "windows", or all three where
+  # it isn't set. A leg of such a system that fails fails it; one of another system
+  # only warns, with its reason, also one that no runner took (decision 1364). In the
+  # pull request of a change it is skipped with the legs, which GitHub counts as
+  # passed, as fuzz in the release pull request.
   installers:
     name: installers
     if: >-
@@ -124,20 +136,116 @@ jobs:
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    # The jobs of the run, for the result of each leg, its checks, for the annotation
+    # that says why a leg ran no step, and the contents for the PR coach.
+    permissions:
+      actions: read
+      checks: read
+      contents: read
     steps:
       - name: Record the network traffic of the job
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: audit
-      # Its error says that the job only sums up the others, so that the flaky-test
-      # bot counts the job that failed, not this one as well.
-      - name: Require the installers of every system
+      # needs.build.result sums up the legs, and a leg that no runner took makes it
+      # "abandoned": only the job of each leg says which system ended how. Its error
+      # says that the job only sums up the others, so that the flaky-test bot counts
+      # the job that failed, not this one as well.
+      - name: Require the installers of the systems that the release needs
         env:
+          GH_TOKEN: ${{ github.token }}
           RESULT: ${{ needs.build.result }}
+          REQUIRED: ${{ vars.INSTALLERS_REQUIRED }}
         run: |
-          echo "The installers of every system: $RESULT"
-          if [[ "$RESULT" != success ]]; then
-            echo "::error title=Installers::The installers of a system ended with $RESULT; this job only sums up the jobs that it needs, and the errors of the job that failed say why."
+          sums_up="this job only sums up the jobs that it needs"
+          # The systems of INSTALLERS_REQUIRED, apart by spaces or commas, in any case,
+          # as the condition of the legs reads them; every one without it.
+          names="${REQUIRED,,}"
+          read -ra required <<<"${names//,/ }"
+          if [[ -z "$REQUIRED" ]]; then
+            required=(windows macos linux)
+          fi
+          if ((${#required[@]} == 0)); then
+            echo "::error title=Installers::INSTALLERS_REQUIRED names no system; leave it out for all three, or name some of windows, macos and linux."
+            exit 1
+          fi
+          for system in "${required[@]}"; do
+            case "$system" in
+              windows | macos | linux) ;;
+              *)
+                echo "::error title=Installers::INSTALLERS_REQUIRED names $system, which is no system of the installers: windows, macos or linux."
+                exit 1
+                ;;
+            esac
+          done
+          echo "The installers that the release needs: ${required[*]}"
+          # The legs of this attempt, which keeps those that passed in an earlier one:
+          # the name, the id, the conclusion, the number of steps and the first step
+          # that failed, three times, 10 and 20 seconds apart.
+          listed=false
+          for wait in 10 20 0; do
+            if jobs="$(gh api --header "$API_VERSION_HEADER" "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" --paginate \
+              --jq '.jobs[] | select(.name | startswith("installers (")) | [.name, .id, (.conclusion // .status), (.steps | length), ([.steps[] | select(.conclusion == "failure") | .name] | first // "")] | @tsv')"; then
+              listed=true
+              break
+            fi
+            sleep "$wait"
+          done
+          if [[ "$listed" == false ]]; then
+            # Without the legs, only their sum tells: a leg that may fail passes in it.
+            if [[ "$RESULT" == success ]]; then
+              echo "::warning title=Installers::GitHub didn't list the jobs of the run, so this job can't say which system failed; every system that the release needs passed."
+              exit 0
+            fi
+            echo "::error title=Installers::GitHub didn't list the jobs of the run, and the installers of a system ended with $RESULT; $sums_up, and the errors of the job that failed say why."
+            exit 1
+          fi
+          declare -A id_of conclusion_of steps_of failed_in
+          while IFS=$'\t' read -r name id conclusion steps step; do
+            [[ -n "$name" ]] || continue
+            id_of["$name"]="$id"
+            conclusion_of["$name"]="$conclusion"
+            steps_of["$name"]="$steps"
+            failed_in["$name"]="$step"
+          done <<<"$jobs"
+          printf '### The installers\n\n' >> "$GITHUB_STEP_SUMMARY"
+          missing=0
+          for system in windows macos linux; do
+            name="installers ($system)"
+            need=optional
+            if [[ " ${required[*]} " == *" $system "* ]]; then
+              need=required
+            fi
+            conclusion="${conclusion_of[$name]:-}"
+            if [[ "$conclusion" == success ]]; then
+              echo "- ✔ $system ($need): built, and the installed app started" >> "$GITHUB_STEP_SUMMARY"
+              continue
+            fi
+            if [[ -z "$conclusion" ]]; then
+              why="has no job in this run"
+            elif [[ -n "${failed_in[$name]}" ]]; then
+              why="failed in the step ${failed_in[$name]}"
+            else
+              # GitHub says why in an annotation of the job, such as "The job was not
+              # acquired by Runner of type hosted even after multiple attempts".
+              said="$(gh api --header "$API_VERSION_HEADER" "repos/$GITHUB_REPOSITORY/check-runs/${id_of[$name]}/annotations" \
+                --jq '[.[] | select(.annotation_level == "failure") | .message] | first // ""' || true)"
+              why="ended with $conclusion"
+              if [[ "${steps_of[$name]}" == 0 ]]; then
+                why+=" before its first step"
+              fi
+              why+="${said:+: $said}"
+            fi
+            if [[ "$need" == required ]]; then
+              echo "::error title=Installers::The installers of $system, which the release needs, $why; $sums_up, and the job $name says more."
+              echo "- ✘ $system (required): $why" >> "$GITHUB_STEP_SUMMARY"
+              missing=$((missing + 1))
+            else
+              echo "::warning title=Installers::The installers of $system, which INSTALLERS_REQUIRED leaves out, $why; the release goes on without them."
+              echo "- ⚠ $system (optional): $why" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
+          if ((missing > 0)); then
             exit 1
           fi
       # The PR coach needs blueprint.py and .github/checks.toml, nothing else.
