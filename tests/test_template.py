@@ -34002,6 +34002,8 @@ def verify_a_hacs_release(
             "TAG": tag,
             "PUBLISH_TO": publish_to,
             "WEEKLY": "false",
+            # Unset, as in a project of another kind: every system its installers.
+            "INSTALLERS_REQUIRED": "",
             "GITSIGN_SHA256": hashlib.sha256(GITSIGN).hexdigest(),
         },
         stubs={
