@@ -7,6 +7,13 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.31.3](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.31.2...v1.31.3) (2026-12-14)
+
+### Bug fixes
+
+- A pull request from a fork no longer waits silently when the branch bot can't bring it up to date because `main` changed a workflow, which GitHub lets no app write into a fork: the bot says so in one comment on the pull request, updated for each new head, and asks a maintainer to press *Update branch* or run `gh pr update-branch <number>`.
+- **Renovate updates an entry of `overrides` in `package.json` again:** a new version inside its range comes with the weekly refresh of the lock files, a week old, and one outside it replaces the range. Before, Renovate tried to move only the lock file, which npm refuses for a package that an override names (`EOVERRIDE`), so that such an update never got its branch.
+
 ## [1.31.2](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.31.1...v1.31.2) (2026-12-14)
 
 ### Bug fixes

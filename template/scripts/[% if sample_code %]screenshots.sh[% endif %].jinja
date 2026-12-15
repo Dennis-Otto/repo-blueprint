@@ -42,11 +42,11 @@ bash scripts/social-preview.sh
 pictures=docs/images/screenshots
 [%- if project_type == 'home-assistant' %]
 # The Home Assistant of the pictures; Renovate keeps it current.
-home_assistant="ghcr.io/home-assistant/home-assistant:2026.12.0@sha256:c9919da0a62f34530d1c640e15c4ec145e86360e22c30d6c55fb59304824f6b6"
+home_assistant="ghcr.io/home-assistant/home-assistant:2026.12.2@sha256:03c0f60f78b6957be16883a996aca11ba3b8bb9cdde4110e6f926a85cdcb2c6d"
 [%- elif stack == 'php' %]
 # The Nextcloud of the pictures, a version that appinfo/info.xml allows: Renovate
 # keeps it current, and a new major version needs the max-version there first.
-nextcloud="docker.io/library/nextcloud:35.0.3-apache@sha256:8b59ac6b521409e84ae084429f1cc9e4b381aa39d836ac38f7a03e9fb913fd9f"
+nextcloud="docker.io/library/nextcloud:35.0.4-apache@sha256:f5c16074b7ddf0b82f2a66083470067198480dfdf20eb3026b832cb0b70922f0"
 [%- endif %]
 
 work="$(mktemp -d)"
