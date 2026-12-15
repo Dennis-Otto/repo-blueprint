@@ -9,19 +9,9 @@ requests when there is none.
 
 ## [1.32.0](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.31.3...v1.32.0) (2026-12-15)
 
-
 ### Features
 
-* **installers:** a release may go without the installers of a system that INSTALLERS_REQUIRED leaves out ([#1364](https://github.com/Dennis-Otto/repo-blueprint/issues/1364)) ([5b72103](https://github.com/Dennis-Otto/repo-blueprint/commit/5b721034f131ac4d67e01ad28a574a82f08178ea))
-
-
-### Bug fixes
-
-* **deps:** lock file maintenance ([#1357](https://github.com/Dennis-Otto/repo-blueprint/issues/1357)) ([5663569](https://github.com/Dennis-Otto/repo-blueprint/commit/56635696b5ce87820284e500c8885fec1c58b95b))
-* **deps:** refresh pip-compile outputs ([#1359](https://github.com/Dennis-Otto/repo-blueprint/issues/1359)) ([54efa86](https://github.com/Dennis-Otto/repo-blueprint/commit/54efa861354d4f985524b9361146a1c6f23684b0))
-* **deps:** update dependency pytest-homeassistant to v2026.12.1 ([#1363](https://github.com/Dennis-Otto/repo-blueprint/issues/1363)) ([7ca507d](https://github.com/Dennis-Otto/repo-blueprint/commit/7ca507d3fd3fbc9fdddadb17827f6ffec300801c))
-* **deps:** update ghcr.io/renovatebot/renovate docker tag to v45.35.0 ([#1362](https://github.com/Dennis-Otto/repo-blueprint/issues/1362)) ([6fccb0d](https://github.com/Dennis-Otto/repo-blueprint/commit/6fccb0d9c954f8f013597e7c2331ef486117584a))
-* **deps:** update the issue assistant to v1.19.5 ([#1360](https://github.com/Dennis-Otto/repo-blueprint/issues/1360)) ([5c88b94](https://github.com/Dennis-Otto/repo-blueprint/commit/5c88b943d4d8d17e0c7ad89d6b1438f16850fe82))
+- **An Electron app can make the installers of a system optional:** the repository variable `INSTALLERS_REQUIRED`, such as `INSTALLERS_REQUIRED = "windows"` under `[variables]` of `.github/repository.project.toml`, names the systems whose installers each release needs; without it, every system is needed, as before. The installers of another system are still built, but when their job fails or GitHub finds no runner for it, as with the macOS runners that left the release pull requests of Dennis-Otto/promptline waiting, the required check *installers* passes with a warning that names the system and why, and the release publishes without them and says so in its notes. *Verify the release* lets such a system go without its installers. The section *Systems that a release may go without* of `docs/releases.md` describes it in a new repository; that page belongs to the project, so an existing one takes the section from [the page of the kind](https://dennis-otto.github.io/repo-blueprint/kinds/electron-app/) by hand if it wants it, which no command does for it.
 
 ## [1.31.3](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.31.2...v1.31.3) (2026-12-14)
 
