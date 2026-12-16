@@ -7,6 +7,12 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.32.1](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.32.0...v1.32.1) (2026-12-16)
+
+### Bug fixes
+
+- **The end-to-end test of an Electron app leaves no folder in the temp folder when it fails:** `scripts/e2e-app.mjs` shows the error and fails with exit code 1 once the app has closed, instead of ending Node at once, so that Playwright still removes the folder `playwright-artifacts-XXXXXX` that it made in the system's temp folder for the run. Before, each failed run left one behind.
+
 ## [1.32.0](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.31.3...v1.32.0) (2026-12-15)
 
 ### Features
