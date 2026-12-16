@@ -7,6 +7,14 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.32.1](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.32.0...v1.32.1) (2026-12-16)
+
+
+### Bug fixes
+
+* **deps:** update the issue assistant to v1.19.6 ([#1371](https://github.com/Dennis-Otto/repo-blueprint/issues/1371)) ([e690a51](https://github.com/Dennis-Otto/repo-blueprint/commit/e690a51df8ac392d2ba772fd03218bfcb0f301f1))
+* **electron:** a failed end-to-end test leaves no Playwright folder in the temp folder ([#1373](https://github.com/Dennis-Otto/repo-blueprint/issues/1373)) ([2f20368](https://github.com/Dennis-Otto/repo-blueprint/commit/2f20368baf881d58041863412e1d1b370a7ab4c6))
+
 ## [1.32.0](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.31.3...v1.32.0) (2026-12-15)
 
 ### Features
