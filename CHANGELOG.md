@@ -9,11 +9,9 @@ requests when there is none.
 
 ## [1.32.1](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.32.0...v1.32.1) (2026-12-16)
 
-
 ### Bug fixes
 
-* **deps:** update the issue assistant to v1.19.6 ([#1371](https://github.com/Dennis-Otto/repo-blueprint/issues/1371)) ([e690a51](https://github.com/Dennis-Otto/repo-blueprint/commit/e690a51df8ac392d2ba772fd03218bfcb0f301f1))
-* **electron:** a failed end-to-end test leaves no Playwright folder in the temp folder ([#1373](https://github.com/Dennis-Otto/repo-blueprint/issues/1373)) ([2f20368](https://github.com/Dennis-Otto/repo-blueprint/commit/2f20368baf881d58041863412e1d1b370a7ab4c6))
+- **The end-to-end test of an Electron app leaves no folder in the temp folder when it fails:** `scripts/e2e-app.mjs` shows the error and fails with exit code 1 once the app has closed, instead of ending Node at once, so that Playwright still removes the folder `playwright-artifacts-XXXXXX` that it made in the system's temp folder for the run. Before, each failed run left one behind.
 
 ## [1.32.0](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.31.3...v1.32.0) (2026-12-15)
 
