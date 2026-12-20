@@ -27077,6 +27077,7 @@ def test_the_app_gets_a_file_of_its_own_for_the_key_of_its_screen(
         "scripts/e2e-app.mjs",
     ]
     # The step removed the file, which mktemp made in the folder of temporary files.
+    assert BASH
     listed = subprocess.run(
         [BASH, "-c", 'test -e "$1" && echo kept || echo removed', "test", key],
         capture_output=True,
