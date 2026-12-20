@@ -20286,14 +20286,31 @@ def test_only_an_electron_app_builds_its_installers(
     assert package["dependencies"] == stack["dependencies"]
     assert list(stack["dependencies"]) == ["electron-updater"]
     assert package["devDependencies"] == stack["devDependencies"]
-    # The override of the stack raises only the versions of minimatch that an advisory
-    # names under the tools of electron-builder, which ask for none above it yet; the
-    # minimatch 3 of asar stays, as the advisory starts at 7.0.0.
+    # The overrides of the stack raise only the versions that an advisory names: those
+    # of minimatch under the tools of electron-builder, which ask for none above it
+    # yet, while the minimatch 3 of asar stays, as the advisory starts at 7.0.0; and
+    # the semver 7 that electron-updater and app-builder-lib pin to ~7.7.3, whose
+    # ReDoS only 7.8.6 fixes, while semver 5.7.3 and 6.3.2 already carry its fix.
     assert (
         package["overrides"]
         == stack["overrides"]
-        == {"minimatch@>=9.0.0 <11.0.1": "^11.0.1"}
+        == {
+            "minimatch@>=9.0.0 <11.0.1": "^11.0.1",
+            "semver@>=7.0.0 <7.8.6": "^7.8.6",
+        }
     )
+    # No copy of semver in the lock file of the stack keeps the ReDoS of range parsing
+    # (GHSA-rfgr-cjwv-66j6), which semver 5.7.3, 6.3.2 and 7.8.6 fix.
+    fixed = {5: (5, 7, 3), 6: (6, 3, 2), 7: (7, 8, 6)}
+    semvers = {
+        path: tuple(int(part) for part in entry["version"].split("."))
+        for path, entry in json.loads(
+            (ROOT / "stacks/electron/package-lock.json").read_text(encoding="utf-8")
+        )["packages"].items()
+        if path.endswith("node_modules/semver")
+    }
+    assert semvers
+    assert all(version >= fixed[version[0]] for version in semvers.values()), semvers
     assert {
         name: version
         for name, version in stack["devDependencies"].items()
