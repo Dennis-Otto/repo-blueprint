@@ -34,7 +34,7 @@ jobs:
     # grows with each feature: in Dennis-Otto/promptline the job took 3 minutes on
     # 5 December 2026, 7 on the 10th and 11 to 15 on the 20th, and a slower runner,
     # which takes half as long again for the same tests, ran out of 15 minutes in one
-    # run of four. 30 leaves room to grow and still end a hung run (decision 1380).
+    # run of four. 30 leaves room to grow and still end a hung run (decision 1383).
     timeout-minutes: 30
     steps:
       - name: Record the network traffic of the job

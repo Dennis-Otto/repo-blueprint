@@ -27048,7 +27048,7 @@ def test_the_checks_of_node_have_time_for_the_end_to_end_test_of_an_app(
 ) -> None:
     # The end-to-end test of an Electron app grows with each feature: green runs of
     # Promptline took up to 15 minutes, and a slow runner ran out of them (decision
-    # 1380).
+    # 1383).
     job = workflow_steps.job(name, job_id)
     assert job["timeout-minutes"] == 30
     # The step of the checks has the time of the job, no shorter limit of its own.
