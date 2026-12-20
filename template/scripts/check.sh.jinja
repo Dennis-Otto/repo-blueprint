@@ -770,11 +770,17 @@ step "App"
 # The build in dist/, then the app itself in Electron: scripts/e2e-app.mjs downloads
 # the Electron of the lock by its checksum, starts the app, fails when its page reaches
 # anything of Node, and runs the end-to-end test of the project, test/e2e.mjs. Linux without a screen,
-# such as the CI, gives it the virtual one of xvfb-run.
+# such as the CI, gives it the virtual one of xvfb-run, with a file of its own for the
+# key of the screen: in a folder of its own, xvfb-run sometimes failed to remove that
+# folder after the app had passed, and ended the step with exit code 5 (#1339).
 npm run --silent build
 if [[ "$(uname -s)" == Linux && -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]]; then
   if command -v xvfb-run >/dev/null 2>&1; then
-    xvfb-run --auto-servernum node scripts/e2e-app.mjs
+    screen_key="$(mktemp)"
+    started=0
+    xvfb-run --auto-servernum --auth-file="$screen_key" node scripts/e2e-app.mjs || started=$?
+    rm -f "$screen_key"
+    ((started == 0)) || exit "$started"
   elif [[ -n "${CI:-}" ]]; then
     echo "The app needs a screen, and xvfb-run, which gives it a virtual one, is not installed here."
     exit 1
