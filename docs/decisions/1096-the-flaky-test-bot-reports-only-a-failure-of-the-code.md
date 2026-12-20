@@ -1,6 +1,6 @@
 # The flaky-test bot reports only a failure of the code
 
-- Status: accepted, amends [0014](0014-recover-from-a-stalled-check-without-a-person.md), [0088](0088-jobs-that-block-wait-for-their-hosts-and-try-again-when-they-hang.md), [0134](0134-a-job-stops-when-harden-runner-doesnt-block.md), [0136](0136-an-outage-of-github-starts-no-bot-failure.md) and [0181](0181-the-flaky-test-bot-looks-at-the-step-that-failed.md)
+- Status: accepted, amends [0014](0014-recover-from-a-stalled-check-without-a-person.md), [0088](0088-jobs-that-block-wait-for-their-hosts-and-try-again-when-they-hang.md), [0134](0134-a-job-stops-when-harden-runner-doesnt-block.md), [0136](0136-an-outage-of-github-starts-no-bot-failure.md) and [0181](0181-the-flaky-test-bot-looks-at-the-step-that-failed.md); amended by [1381](1381-a-registry-or-a-host-of-the-network-that-failed-is-outside-the-code.md), with which a command whose section shows that a registry or a host of the network failed broke outside the code
 - Date: 2026-11-22
 
 ## Context

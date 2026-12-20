@@ -17,7 +17,7 @@ name: After the checks
 # such as the upload of an artifact, a post step, the set-up of the job or a runner
 # that hung after its work, as the runner's own lines of the log show, or in a command
 # whose log shows that a registry or a host of the network failed, such as a 502 of
-# Docker Hub (decision 1385), gets no row and opens no issue; the summary lists it
+# Docker Hub (decision 1381), gets no row and opens no issue; the summary lists it
 # under "Outside the code". So does a job that ran out of time after each of its
 # steps had passed, whose runner never reported that the job ended, a check that
 # GitHub kept failing, which says so, and a job that only sums up the jobs that it
@@ -829,7 +829,7 @@ jobs:
           # pulls an image from it, as in Dennis-Otto/paperless-sync#683, the limit of
           # Docker Hub, and curl that can't resolve or reach a host with a domain, as
           # in Dennis-Otto/paperless-unified-search#586. A host without a dot, such as
-          # localhost or a container of the job, is the code's own (decision 1385).
+          # localhost or a container of the job, is the code's own (decision 1381).
           NETWORK='unexpected status (code [0-9]+ )?from [A-Z]+ request to https?://[^ ]+: (429|5[0-9][0-9])'
           NETWORK+='|received unexpected HTTP status: (429|5[0-9][0-9])|toomanyrequests: |net/http: TLS handshake timeout'
           NETWORK+='|curl: \([0-9]+\) (Could not resolve host: |Failed to connect to )[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z][A-Za-z]+([ :]|$)'
@@ -863,7 +863,7 @@ jobs:
           # a post step, the set-up of the job and a runner that hung after the work of
           # the job are outside it, and so is a command whose section shows that a
           # registry or a host of the network failed, by the words of NETWORK, which
-          # its own code doesn't write (decision 1385). The sections of the PR coach
+          # its own code doesn't write (decision 1381). The sections of the PR coach
           # and of the steps that
           # said why they failed don't count, with their exits. A job without a log goes
           # by its steps that broke, and one that ran out of time without a step that
