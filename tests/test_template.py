@@ -20286,14 +20286,31 @@ def test_only_an_electron_app_builds_its_installers(
     assert package["dependencies"] == stack["dependencies"]
     assert list(stack["dependencies"]) == ["electron-updater"]
     assert package["devDependencies"] == stack["devDependencies"]
-    # The override of the stack raises only the versions of minimatch that an advisory
-    # names under the tools of electron-builder, which ask for none above it yet; the
-    # minimatch 3 of asar stays, as the advisory starts at 7.0.0.
+    # The overrides of the stack raise only the versions that an advisory names: those
+    # of minimatch under the tools of electron-builder, which ask for none above it
+    # yet, while the minimatch 3 of asar stays, as the advisory starts at 7.0.0; and
+    # the semver 7 that electron-updater and app-builder-lib pin to ~7.7.3, whose
+    # ReDoS only 7.8.6 fixes, while semver 5.7.3 and 6.3.2 already carry its fix.
     assert (
         package["overrides"]
         == stack["overrides"]
-        == {"minimatch@>=9.0.0 <11.0.1": "^11.0.1"}
+        == {
+            "minimatch@>=9.0.0 <11.0.1": "^11.0.1",
+            "semver@>=7.0.0 <7.8.6": "^7.8.6",
+        }
     )
+    # No copy of semver in the lock file of the stack keeps the ReDoS of range parsing
+    # (GHSA-rfgr-cjwv-66j6), which semver 5.7.3, 6.3.2 and 7.8.6 fix.
+    fixed = {5: (5, 7, 3), 6: (6, 3, 2), 7: (7, 8, 6)}
+    semvers = {
+        path: tuple(int(part) for part in entry["version"].split("."))
+        for path, entry in json.loads(
+            (ROOT / "stacks/electron/package-lock.json").read_text(encoding="utf-8")
+        )["packages"].items()
+        if path.endswith("node_modules/semver")
+    }
+    assert semvers
+    assert all(version >= fixed[version[0]] for version in semvers.values()), semvers
     assert {
         name: version
         for name, version in stack["devDependencies"].items()
@@ -27145,6 +27162,98 @@ def test_electron_gets_its_screen_and_sandbox_before_the_checks(
         in given["run"]
     )
     assert "xvfb-run" in given["run"]
+
+
+@pytest.mark.parametrize(
+    ("name", "job_id"), [("ci-node.yml", "check"), ("newest-node.yml", "newest-node")]
+)
+def test_the_checks_of_node_have_time_for_the_end_to_end_test_of_an_app(
+    name: str, job_id: str
+) -> None:
+    # The end-to-end test of an Electron app grows with each feature: green runs of
+    # Promptline took up to 15 minutes, and a slow runner ran out of them (decision
+    # 1383).
+    job = workflow_steps.job(name, job_id)
+    assert job["timeout-minutes"] == 30
+    # The step of the checks has the time of the job, no shorter limit of its own.
+    assert "timeout-minutes" not in workflow_steps.step_in(job, "Run the checks")
+
+
+@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+@pytest.mark.parametrize("status", [0, 3])
+def test_the_app_gets_a_file_of_its_own_for_the_key_of_its_screen(
+    projects: dict[str, Path], tmp_path: Path, status: int
+) -> None:
+    # #1339: xvfb-run keeps the key of its screen in a folder of its own, which it
+    # sometimes failed to remove after the app had passed, so that the step App of
+    # Variants / update (electron-app) ended with exit code 5. With a file of its own,
+    # xvfb-run makes and removes no folder, the step removes the file, and the step
+    # ends as the app did.
+    check = (projects["electron-app"] / "scripts/check.sh").read_text(encoding="utf-8")
+    start = check.index('step "App"')
+    script = (
+        check[: check.index('step "Text files"')]
+        + check[start : check.index('\nstep "', start)]
+        + "\n"
+    )
+    repository = tmp_path / "repository"
+    subprocess.run(["git", "init", "--quiet", str(repository)], check=True)
+    stubs = tmp_path / "stubs"
+    stubs.mkdir()
+    calls = tmp_path / "calls"
+    kept = tmp_path / "key"
+    # Only xvfb-run ends with the status of the app.
+    stub(stubs, "uname", calls, "echo Linux; exit 0")
+    stub(stubs, "npm", calls, "exit 0")
+    stub(
+        stubs,
+        "xvfb-run",
+        calls,
+        'for word in "$@"; do\n'
+        '  [[ "$word" != --auth-file=* ]] || key="${word#--auth-file=}"\n'
+        "done\n"
+        '[[ -n "${key:-}" && -f "$key" ]] || exit 9\n'
+        f"printf '%s\\n' \"$key\" > '{kept.as_posix()}'",
+    )
+
+    done = run_the_steps(
+        repository,
+        script,
+        path=f"{stubs}{os.pathsep}{os.environ['PATH']}",
+        variables={"STATUS": str(status), "DISPLAY": "", "WAYLAND_DISPLAY": ""},
+    )
+
+    assert done.returncode == status, done.stdout + done.stderr
+    key = kept.read_text(encoding="utf-8").strip()
+    xvfb = calls.read_text(encoding="utf-8").split("xvfb-run\n", 1)[1].splitlines()
+    assert xvfb == [
+        "--auto-servernum",
+        f"--auth-file={key}",
+        "node",
+        "scripts/e2e-app.mjs",
+    ]
+    # The step removed the file, which mktemp made in the folder of temporary files.
+    assert BASH
+    listed = subprocess.run(
+        [BASH, "-c", 'test -e "$1" && echo kept || echo removed', "test", key],
+        capture_output=True,
+        encoding="utf-8",
+        check=True,
+    )
+    assert listed.stdout == "removed\n"
+
+
+def test_the_installed_app_gets_a_file_of_its_own_for_the_key_of_its_screen() -> None:
+    # #1339, for the installed app of the release pull request and of the release.
+    for name in ("installers.yml", "build-release.yml"):
+        text = (ROOT / ".github/workflows" / name).read_text(encoding="utf-8")
+        calls = [line.strip() for line in text.splitlines() if "xvfb-run " in line]
+        assert calls == [
+            "command -v xvfb-run >/dev/null || sudo apt-get install --yes"
+            " --no-install-recommends xvfb",
+            'xvfb-run --auto-servernum --auth-file="$RUNNER_TEMP/screen-key"'
+            " node scripts/e2e-app.mjs --installed",
+        ], name
 
 
 @pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
