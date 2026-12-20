@@ -27040,6 +27040,20 @@ def test_electron_gets_its_screen_and_sandbox_before_the_checks(
     assert "xvfb-run" in given["run"]
 
 
+@pytest.mark.parametrize(
+    ("name", "job_id"), [("ci-node.yml", "check"), ("newest-node.yml", "newest-node")]
+)
+def test_the_checks_of_node_have_time_for_the_end_to_end_test_of_an_app(
+    name: str, job_id: str
+) -> None:
+    # The end-to-end test of an Electron app grows with each feature: green runs of
+    # Promptline took up to 15 minutes, and a slow runner ran out of them.
+    job = workflow_steps.job(name, job_id)
+    assert job["timeout-minutes"] == 30
+    # The step of the checks has the time of the job, no shorter limit of its own.
+    assert "timeout-minutes" not in workflow_steps.step_in(job, "Run the checks")
+
+
 @pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
 @pytest.mark.parametrize(
     ("result", "open_issue", "call"),
