@@ -24,7 +24,7 @@ The maintainer's rule since 2026-11-22 is that a failure outside the code that a
 
 Option 2. The variable `NETWORK` of the report of `after-checks.yml` holds these words:
 
-- a status of 429 or 5xx that a registry answers to the docker or containerd that pulls an image, as `unexpected status from GET request to https://…: 502 Bad Gateway` or `received unexpected HTTP status: 503`, and `toomanyrequests: `, the limit of Docker Hub;
+- a status of 429 or 5xx that a registry answers to the docker or containerd that pulls an image, as `unexpected status from GET request to https://…: 502 Bad Gateway` or `received unexpected HTTP status: 503`, and `toomanyrequests:`, the limit of Docker Hub;
 - `net/http: TLS handshake timeout`, which docker writes for a registry that doesn't answer;
 - curl that can't resolve or reach a host with a domain, `curl: (N) Could not resolve host: …` or `curl: (N) Failed to connect to …`, where the host ends in a dot and letters, such as nextcloud.com: a container of the job, such as `nextcloud`, `localhost` and an address such as `127.0.0.1` are the code's own.
 
