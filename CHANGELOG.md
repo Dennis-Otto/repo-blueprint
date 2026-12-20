@@ -7,6 +7,16 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.32.2](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.32.1...v1.32.2) (2026-12-20)
+
+
+### Bug fixes
+
+* **bots:** the flaky-test bot counts no registry or host of the network that failed ([#1381](https://github.com/Dennis-Otto/repo-blueprint/issues/1381)) ([e9f4e33](https://github.com/Dennis-Otto/repo-blueprint/commit/e9f4e33ff4136f580c6d38a171a9c0efdad50fa7))
+* **ci:** the checks of a Node project have 30 minutes ([#1383](https://github.com/Dennis-Otto/repo-blueprint/issues/1383)) ([d81cac4](https://github.com/Dennis-Otto/repo-blueprint/commit/d81cac4d6baa37f96cc7e48b41d9c83672e4d197))
+* **electron:** give xvfb-run a file of its own for the key of the screen ([#1384](https://github.com/Dennis-Otto/repo-blueprint/issues/1384)) ([cf6a581](https://github.com/Dennis-Otto/repo-blueprint/commit/cf6a581d3279986e3efbd825c9aa1858c89b771c))
+* **stacks:** override semver 7 to 7.8.6 in the Electron stack ([#1380](https://github.com/Dennis-Otto/repo-blueprint/issues/1380)) ([714b008](https://github.com/Dennis-Otto/repo-blueprint/commit/714b008e912f617550c16a23c98c9ec8bb0afc5d))
+
 ## [1.32.1](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.32.0...v1.32.1) (2026-12-16)
 
 ### Bug fixes
