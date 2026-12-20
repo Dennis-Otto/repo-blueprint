@@ -24338,6 +24338,16 @@ def failed(*text: str) -> list[dict[str, str]]:
 
 
 SETUP_UV = "astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2"
+# The pull of an image that Docker Hub answered with a 502, in the end-to-end tests of
+# job 155705718007 of Dennis-Otto/paperless-sync (#683 there).
+BAD_GATEWAY = (
+    "unknown: failed to copy: httpReadSeeker: failed open: unexpected status from GET"
+    " request to https://registry-1.docker.io/v2/library/nextcloud/blobs/sha256:8f20"
+    "68e16f5d3870b8256b9747b22d1b3fe982be961fc23d07280608a7c48d03: 502 Bad Gateway."
+)
+E2E = "bash tests/e2e/run-all.sh"
+# What the bot adds to the place of a command whose registry or host failed.
+NETWORKED = ", where a registry or a host of the network failed"
 CHECKOUT_ACTION = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
 
 
@@ -24433,6 +24443,70 @@ CHECKOUT_ACTION = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
             ),
             "Post job cleanup",
         ),
+        # #683 of paperless-sync: Docker Hub answered the pull of an image in the
+        # end-to-end tests with a 502, and a later step summed up their errors.
+        (
+            ("Run the end-to-end tests",),
+            failed(
+                "The end-to-end tests failed against Nextcloud 34.",
+                BAD_GATEWAY,
+                EXITED,
+            ),
+            logged(
+                *action(CHECKOUT_ACTION),
+                *command(
+                    E2E,
+                    printed=(
+                        "== Nextcloud 34",
+                        BAD_GATEWAY,
+                        "##[error]The end-to-end tests failed against Nextcloud 34.",
+                        f"##[error]{EXITED}",
+                    ),
+                ),
+                *command(
+                    'python3 tests/e2e/failure.py "$E2E_ARTIFACTS"',
+                    printed=(f"##[error]{BAD_GATEWAY}",),
+                ),
+                *COACHED,
+                CLEANUP,
+            ),
+            f"Run {E2E}{NETWORKED}",
+        ),
+        # #586 of paperless-unified-search: the canary couldn't reach nextcloud.com.
+        (
+            ("Run the end-to-end tests against the coming Nextcloud",),
+            failed("Process completed with exit code 28."),
+            logged(
+                *command(
+                    "bash tests/e2e/canary.sh",
+                    printed=(
+                        "curl: (28) Failed to connect to nextcloud.com port 443 after"
+                        " 133030 ms: Couldn't connect to server",
+                        "##[error]Process completed with exit code 28.",
+                    ),
+                ),
+                *COACHED,
+                CLEANUP,
+            ),
+            f"Run bash tests/e2e/canary.sh{NETWORKED}",
+        ),
+        # The rate limit of Docker Hub, in a command that ran out of time.
+        (
+            ("Pull the images",),
+            failed("The operation was canceled."),
+            logged(
+                *command(
+                    "docker compose pull",
+                    printed=(
+                        "Error response from daemon: toomanyrequests: You have"
+                        " reached your unauthenticated pull rate limit.",
+                        "##[error]The operation was canceled.",
+                    ),
+                ),
+                CLEANUP,
+            ),
+            f"Run docker compose pull{NETWORKED}",
+        ),
     ],
     ids=[
         "upload",
@@ -24443,6 +24517,9 @@ CHECKOUT_ACTION = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
         "setup-uv",
         "setup-uv without a log",
         "post step",
+        "registry",
+        "host",
+        "rate limit",
     ],
 )
 def test_the_flaky_test_bot_reports_no_job_that_failed_outside_the_code(
@@ -24596,6 +24673,50 @@ def test_the_flaky_test_bot_reports_no_job_that_failed_outside_the_code(
                 CLEANUP,
             ),
         ),
+        # A command that couldn't reach a host of its own, without a domain: the
+        # container of the job or localhost.
+        (
+            ("Run the end-to-end tests",),
+            failed(EXITED),
+            logged(
+                *command(
+                    E2E,
+                    printed=(
+                        "curl: (7) Failed to connect to nextcloud port 80 after 0 ms:"
+                        " Couldn't connect to server",
+                        "curl: (7) Failed to connect to localhost port 8080 after"
+                        " 2 ms: Couldn't connect to server",
+                        "curl: (7) Failed to connect to 127.0.0.1 port 8080 after"
+                        " 2 ms: Couldn't connect to server",
+                        f"##[error]{EXITED}",
+                    ),
+                ),
+                *COACHED,
+                CLEANUP,
+            ),
+        ),
+        # A registry that failed in a step before, which tried again and passed, and
+        # a command after it that exited.
+        (
+            ("Run the end-to-end tests",),
+            failed(EXITED),
+            logged(
+                *command("docker compose pull", printed=(BAD_GATEWAY, "Pulled")),
+                *command(E2E, printed=("== Nextcloud 34", f"##[error]{EXITED}")),
+                *COACHED,
+                CLEANUP,
+            ),
+        ),
+        # The words of a registry that the command itself echoes in its group.
+        (
+            ("Run the end-to-end tests",),
+            failed(EXITED),
+            logged(
+                *command(f"echo '{BAD_GATEWAY}'", printed=(f"##[error]{EXITED}",)),
+                *COACHED,
+                CLEANUP,
+            ),
+        ),
     ],
     ids=[
         "exited",
@@ -24609,6 +24730,9 @@ def test_the_flaky_test_bot_reports_no_job_that_failed_outside_the_code(
         "named step without a log",
         "lost runner",
         "end-to-end test",
+        "own host",
+        "registry before",
+        "registry in the command",
     ],
 )
 def test_the_flaky_test_bot_reports_a_job_that_failed_in_the_code(
