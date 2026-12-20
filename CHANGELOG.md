@@ -7,6 +7,15 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.32.2](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.32.1...v1.32.2) (2026-12-20)
+
+### Bug fixes
+
+- **A registry or a host that failed opens no issue of flaky tests:** a job whose command broke where Docker Hub answered the pull of an image with a 502 or its limit, or where curl couldn't resolve or reach a host such as nextcloud.com, and which passed when it ran again, now counts as a failure outside the code: the summary of the run lists it under *Outside the code*, and it gets its row only when it comes back for the third time in 7 days. A host without a domain, such as a container of the job or `localhost`, stays the code's own.
+- **The checks of a Node project have 30 minutes instead of 15:** the jobs *check (node)* and *check (newest Node)* run the whole end-to-end test of an Electron app in Electron, which grows with each feature. In Promptline green runs took up to 15 minutes, and about one run in four on a slower runner was cancelled at the limit and passed only when it ran again.
+- **OSV-Scanner passes again for an Electron app:** the stack of an Electron app overrides semver 7 to 7.8.6, which fixes the denial of service in its range parsing (GHSA-rfgr-cjwv-66j6), also in the semver that electron-updater ships with the app: electron-updater and electron-builder still ask for `~7.7.3`. Renovate takes the override out once they ask for a fixed version themselves.
+- **The step App of an Electron app no longer fails after the app passed:** `xvfb-run` kept the key of its virtual screen in a temporary folder of its own and sometimes failed to remove it once the app had passed, which ended `scripts/check.sh` with exit code 5. The step, and the start of the installed app in the release pull request and the release, now give `xvfb-run` a file of their own for the key, so that it makes and removes no folder.
+
 ## [1.32.1](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.32.0...v1.32.1) (2026-12-16)
 
 ### Bug fixes
