@@ -127,9 +127,9 @@ jobs:
             "$MARKDOWNLINT" "**/*.md" || status=$?
           echo "::remove-matcher owner=markdownlint::"
           exit "$status"
-      # The code of the blueprint in .github/, which the Ruff of the project leaves out,
-      # by .github/ruff.toml and .github/blueprint/ruff.toml: here with the Ruff with
-      # which the blueprint checks it before its release, from
+      # The code of the blueprint in .github/, which the Ruff of the project leaves out
+      # by .github/ruff.toml: here with the Ruff with which the blueprint checks it
+      # before its release, from
       # .github/ruff-requirements.txt, and with its settings, in every kind of project.
       # So a newer Ruff of the project, which Renovate brings, fails on no code that
       # the project can't change, and the update of the blueprint brings the Ruff with

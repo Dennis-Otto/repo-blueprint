@@ -3653,13 +3653,10 @@ def test_the_lint_takes_the_ruff_with_which_the_blueprint_checks_its_code(
     assert not LOCK_FILES.search(".github/ruff-requirements.txt")
     owned = (project / ".github/blueprint/owned.txt").read_text(encoding="utf-8")
     assert ".github/ruff-requirements.txt\n" in owned
-    # The settings of the code of the blueprint are those of the blueprint, which the
-    # Ruff of the project leaves out, also by the paths that pre-commit names.
-    own = tomllib.loads((ROOT / "blueprint/ruff.toml").read_text(encoding="utf-8"))
-    settings = tomllib.loads(
-        (project / ".github/blueprint/ruff.toml").read_text(encoding="utf-8")
-    )
-    assert settings == {"extend-exclude": ["*.py"], **own}
+    # The step takes the settings of .github/blueprint/, those of the blueprint.
+    assert (project / ".github/blueprint/ruff.toml").read_text(encoding="utf-8") == (
+        ROOT / "blueprint/ruff.toml"
+    ).read_text(encoding="utf-8")
     assert python_of_the_blueprint(project)[0] == ".github/blueprint.py"
     assert ".github/blueprint/cli.py" in python_of_the_blueprint(project)
     # Only a Python project has a Ruff of its own, with the settings of pyproject.toml.
@@ -3692,8 +3689,12 @@ def test_the_ruff_of_a_project_leaves_out_the_code_of_the_blueprint(
     assert not found & set(blueprint)
     assert any(path.startswith("tests/") for path in found) or kind == "github-action"
     assert ".github/ruff.toml" in found
-    # The hook of pre-commit, which names the files and enforces the exclusions.
-    assert checked("--force-exclude", *blueprint) == set()
+    # Those in .github/ itself also by the paths that a hook of pre-commit names; for
+    # a file in .github/blueprint/, Ruff takes the settings of the blueprint there, so
+    # a hook leaves the folder out by its own pattern.
+    assert checked("--force-exclude", *blueprint) == {
+        path for path in blueprint if path.startswith(".github/blueprint/")
+    }
     # A file of the project's own in .github/ keeps the settings of pyproject.toml,
     # with the root of the repository as the source of its first-party modules, and
     # the cache of Ruff stays at the root.
@@ -3707,7 +3708,14 @@ def test_the_ruff_of_a_project_leaves_out_the_code_of_the_blueprint(
         "import json\n\nimport yaml\n\nimport mine\n\nprint(json, yaml, mine)\n",
         encoding="utf-8",
     )
+    # Code of the blueprint that the Ruff of the blueprint would fail on: the Ruff of
+    # the project checks neither its format nor its rules.
+    planted = "import os\nx=1\n"
+    for path in blueprint:
+        (copy / path).write_text(planted, encoding="utf-8")
     done = ruff(copy, "check", ".")
+    assert done.returncode == 0, done.stdout + done.stderr
+    done = ruff(copy, "format", "--check", ".")
     assert done.returncode == 0, done.stdout + done.stderr
     (copy / ".github/scripts/own.py").write_text("import os\n", encoding="utf-8")
     done = ruff(copy, "check", "--output-format=concise", ".")
@@ -18821,6 +18829,7 @@ PARTS = {
         "allowed-actions",
         "reuse",
         "markdown",
+        "blueprint-code",
         "issue-assistant",
         "dco",
         "ownership",

@@ -1,7 +1,1 @@
-# The Ruff of the project leaves this code out, also where pre-commit names a file of it:
-# the check lint checks it in its step "Lint the code of the blueprint" with the Ruff
-# that the blueprint checks it with, from .github/ruff-requirements.txt, and with the
-# settings below, so that a newer Ruff of the project fails on no code that the
-# project can't change.
-extend-exclude = ["*.py"]
 [% include "blueprint/ruff.toml" -%]
