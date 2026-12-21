@@ -13685,9 +13685,12 @@ def test_the_weekly_refresh_of_the_lock_files_merges_by_itself_from_versions_a_w
     # that what merges is what the checks saw; the branch bot keeps it up to date
     # with main, as Renovate does in its window.
     blueprint = "blueprint.py" if kind == "blueprint" else ".github/blueprint.py"
-    # After the refresh of npm, as after every update of npm, blueprint.py removes an
-    # override that npm no longer needs; Renovate runs each distinct task of the
-    # updates of a branch once, so a branch with both runs both commands.
+    # After the refresh of npm, blueprint.py builds each of its lock files again from
+    # that of main, so that it takes back no version of main and moves no package
+    # that a package.json names (decision 1399), and then, as after every update of
+    # npm, removes an override that npm no longer needs, in that order: the tasks of
+    # the last rule replace those of the others, as Renovate merges postUpgradeTasks,
+    # and Renovate runs each distinct task of the updates of a branch once.
     for manager in ("npm", "pip-compile"):
         refresh = refresh_of(shared, own, manager)
         tasks = refresh.pop("postUpgradeTasks", None)
@@ -13701,10 +13704,25 @@ def test_the_weekly_refresh_of_the_lock_files_merges_by_itself_from_versions_a_w
             }
             if manager == "pip-compile"
             else NPM_OVERRIDES_TASKS
-            | {"commands": [f"python3 {blueprint} npm-overrides --fix"]}
+            | {
+                "commands": [
+                    f"python3 {blueprint} locks --refresh",
+                    f"python3 {blueprint} npm-overrides --fix",
+                ]
+            }
         )
     assert shared["rebaseWhen"] == "behind-base-branch"
-    assert refresh_of(shared, own, "composer") == COMPOSER
+    # After the refresh of Composer, blueprint.py builds each composer.lock again from
+    # that of main, so that each package that composer.json names waits for its own
+    # update, such as a new Psalm (decision 1399).
+    composer = refresh_of(shared, own, "composer")
+    assert composer.pop("postUpgradeTasks") == {
+        "commands": [f"python3 {blueprint} locks --refresh"],
+        "fileFilters": ["**/composer.lock"],
+        "executionMode": "branch",
+        "installTools": {"php": {}, "composer": {}, "python": {}},
+    }
+    assert composer == COMPOSER
     for manager in ("poetry", "bundler", "gomod"):
         assert refresh_of(shared, own, manager) == WAITS, manager
     # The age of a refresh, and the command after it, are for the refresh alone: the
@@ -13743,7 +13761,7 @@ def test_the_weekly_refresh_of_the_lock_files_merges_by_itself_from_versions_a_w
         assert ("of pip-compile waits with its refresh" in rule) == (runner == "mend")
     # The command after an update of npm changes no version but what an override
     # held, and keeps the lock file to the versions that it had, so it is the one
-    # task of every update.
+    # task of every update, and the last one of the refresh.
     rules = [*shared["packageRules"], *own.get("packageRules", [])]
     overrides = {
         "matchManagers": ["npm"],
