@@ -604,10 +604,13 @@ takes without them, and the check dates those (decision 1297). The refresh of
 Composer passes with versions of any age:
 whoever publishes a version sets its time in `composer.lock`, so nothing dates it, and
 the summary of the check names each one (decision 0174)."""
-fix = """Nothing to do. For a young version that the refresh adds: run the check again
-once each version is a week old. A refresh that takes back a version of `main` holds
-however old that version is: Renovate builds it anew in its next weekly window, the
-next Monday, from the versions a week old by then, which keep the version of `main`.
+fix = """Nothing to do. The notice *When the refresh may pass* of the check names the
+minute from which each version that holds the refresh is a week old: the nightly look
+of the bot-health bot then ticks the box for a rebase, and Renovate builds the refresh
+anew from `main`, from the versions a week old by then, which keep a version of `main`
+that it took back. The look ticks it as well once `main` has moved on since a build
+at least 20 hours old, at most once a day (decision 1398); tick it yourself to be
+quicker. Running the check again helps only a young version that the refresh adds.
 The fix of a vulnerability of a package that a manifest such as `package.json`
 names comes at once anyway, in a pull request of its own; that of an indirect one
 comes with the refresh, or with an override while the packages that ask for it allow

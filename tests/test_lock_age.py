@@ -10,7 +10,7 @@ import subprocess
 import urllib.error
 import urllib.request
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from email.message import Message
 from pathlib import Path
 from typing import Any
@@ -567,6 +567,114 @@ def test_the_check_of_a_refresh_names_each_young_version(
         "at least a week old"
     )
     assert 'additionalBranchPrefix "review-"' in lines[2]
+    # Nothing dates the yarn.lock: no notice says when the refresh may pass.
+    assert len(lines) == 3
+
+
+def test_the_check_says_from_when_each_version_that_holds_the_refresh_is_old(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = refresh(
+        tmp_path,
+        {
+            "requirements.in": "alpha\nbeta\n",
+            "requirements.txt": HEADER + "alpha==1.0\nbeta==1.0\n",
+        },
+        {"requirements.txt": HEADER + "alpha==1.5\nbeta==2.0\n"},
+    )
+    youngest = (datetime.now(UTC) - timedelta(days=2)).replace(microsecond=0)
+    opened_by_urllib(
+        monkeypatch,
+        Registries(
+            {
+                "https://pypi.org/pypi/alpha/1.5/json": pypi(youngest.isoformat()),
+                "https://pypi.org/pypi/beta/2.0/json": pypi(
+                    (youngest - timedelta(days=1)).isoformat()
+                ),
+                "https://pypi.org/pypi/alpha/1.0/json": pypi(OLD),
+                "https://pypi.org/pypi/beta/1.0/json": pypi(OLD),
+            }
+        ),
+    )
+
+    assert main(["locks", "--age", "HEAD~1"], root=root) == 1
+
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0].startswith("requirements.txt: alpha 1.5: released ")
+    assert lines[1].startswith("requirements.txt: beta 2.0: released ")
+    # The youngest of them counts, which the bot-health bot reads (decision 1398).
+    assert lines[-1] == lock_age.ready_note(youngest + timedelta(days=7))
+    assert lines[-1].startswith(
+        "::notice title=When the refresh may pass::Each version that holds the "
+        "refresh is a week old from "
+    )
+
+
+@pytest.mark.parametrize(
+    ("when", "shown"),
+    [
+        (datetime(2026, 11, 14, 8, 15, tzinfo=UTC), "2026-11-14 08:15"),
+        (datetime(2026, 11, 14, 8, 15, 0, 1, tzinfo=UTC), "2026-11-14 08:16"),
+        (
+            datetime(2026, 11, 14, 9, 15, 30, tzinfo=timezone(timedelta(hours=1))),
+            "2026-11-14 08:16",
+        ),
+    ],
+    ids=["on the minute", "after it", "in another zone"],
+)
+def test_the_notice_names_the_minute_from_which_each_version_is_old(
+    when: datetime, shown: str
+) -> None:
+    note = lock_age.ready_note(when)
+
+    assert f" is a week old from {shown} UTC: " in note
+    # As GitHub keeps it, as an annotation of the check: never before the moment.
+    title, _, message = note.removeprefix("::notice title=").partition("::")
+    found = lock_age.ready_of({"title": title, "message": message})
+    assert found is not None
+    assert timedelta(0) <= found - when < timedelta(minutes=1)
+
+
+def test_only_the_notice_of_the_check_says_when_the_refresh_may_pass() -> None:
+    message = (
+        "Each version that holds the refresh is a week old from 2026-11-14 08:15 UTC: "
+        "a new build of the refresh may pass from then."
+    )
+
+    assert lock_age.ready_of({"title": lock_age.READY, "message": message}) == (
+        datetime(2026, 11, 14, 8, 15, tzinfo=UTC)
+    )
+    assert lock_age.ready_of({"title": "PR coach", "message": message}) is None
+    assert lock_age.ready_of({"title": lock_age.READY, "message": "Other."}) is None
+    assert lock_age.ready_of({"title": lock_age.READY}) is None
+
+
+def test_a_version_that_nothing_dates_leaves_the_moment_of_the_refresh_open(
+    tmp_path: Path,
+) -> None:
+    root = refresh(
+        tmp_path,
+        {
+            "requirements.in": "alpha\nbeta\n",
+            "requirements.txt": HEADER + "alpha==1.0\nbeta==1.0\n",
+        },
+        {"requirements.txt": HEADER + "alpha==1.5\nbeta==2.0\n"},
+    )
+    answers = Registries(
+        {
+            "https://pypi.org/pypi/alpha/1.5/json": pypi(YOUNG),
+            "https://pypi.org/pypi/beta/2.0/json": pypi(),
+            "https://pypi.org/pypi/alpha/1.0/json": pypi(OLD),
+            "https://pypi.org/pypi/beta/1.0/json": pypi(OLD),
+        }
+    )
+
+    found = lock_age.check(root, "HEAD~1", NOW, answers)
+
+    assert len(found.problems) == 2
+    assert found.ready is None
 
 
 @pytest.mark.parametrize(
@@ -622,6 +730,8 @@ def test_a_refresh_that_takes_back_a_young_version_of_main_waits(
         "would take back what main got, such as the fix of a vulnerability; the "
         "refresh holds until Renovate builds it anew."
     ]
+    # A new build keeps the version of main once it is a week old.
+    assert found.ready == datetime(2026, 11, 14, 8, 15, tzinfo=UTC)
 
 
 # A version of main that came out three weeks before the run of the check, long
