@@ -17,9 +17,8 @@ name: Downstream
 # of each repository for the fix bot, which brings them to main in its pull request of
 # the fixes of main. A push to main that changes tests/answers/, such as the merge of
 # that pull request, runs it on main again: main turns green within minutes once the new
-# answers hold, and fails again when they don't, since this is no required check and its
-# run in the pull request proves nothing by the merge (decision 1061).
-#
+# answers hold, and fails again when they don't, since the run of the pull request only
+# warns of such answers and so proves nothing of them by the merge (decision 1061).
 #
 # Then a job downstream (<name>) for each repository runs its own checks on its update:
 # it clones the repository again without a token, updates it to the pull request, sets
@@ -29,43 +28,30 @@ name: Downstream
 # update to main in a pull request, the repository without the update in the weekly run
 # and the run of a push. Only a failure that the update brings fails the job, with the
 # repository, the step and what failed; one that the other tree has as well warns
-# (decision 1166). A pull request runs the job only for the repositories whose update
-# or answers it changes, or for every one when it changes this workflow, downstream.py
-# or the Copier; a run without a pull request runs every one. The job pushes nothing,
-# keeps nothing in a cache and reads only public repositories: one that can't be cloned
-# without credentials is left out with a notice.
+# (decision 1166). Where the fixes change a file that the fix bot leaves to a person on
+# the update pull request, such as a workflow, the job takes that fix back first. A pull
+# request runs the job only for the repositories whose update or answers it changes, or
+# for every one when it changes this workflow, downstream.py or the Copier; a run
+# without a pull request runs every one. The job pushes nothing, keeps nothing in a
+# cache and reads only public repositories: one that can't be cloned without
+# credentials is left out with a notice.
 #
-# No required check: a conflict can be the right change, with a line in the changelog
-# that says how a repository resolves it, and a repository whose main is red on its own
-# would block every pull request; the red run of its pull request tells the maintainer
-# which repository will need that commit. The Variants workflow makes a repository with
-# the answers of each one as well.
+# The job downstream gate sums up the others, and the rules of main require it: a pull
+# request whose update stops one of these repositories doesn't merge, and so no release
+# brings it there, until the template keeps what the repository changed, a migration of
+# blueprint/migrate.py moves a file of the project, or the repository changes first
+# (decision 1404). A failure that a repository has without the update as well, such as a
+# main that is red on its own, only warns. The workflow runs on every pull request,
+# for the required check, and downstream.py ends the run in a minute when the pull
+# request changes nothing that a repository gets (GETS of downstream.py), as the release
+# pull request. The Variants workflow makes a repository with the answers of each one as
+# well.
 # https://github.com/Dennis-Otto/repo-blueprint
 
 on:
+  # Every pull request, for the required check downstream gate: downstream.py decides
+  # whether it changes what a repository gets.
   pull_request:
-    paths:
-      - copier.yml
-      - template/**
-      - includes/**
-      - stacks/**
-      - blueprint.py
-      - blueprint/**
-      - .github/**
-      - .devcontainer/**
-      - .githooks/**
-      - scripts/**
-      - LICENSES/**
-      - lychee.toml
-      - .vale.ini
-      # The Ruff of the blueprint, which every repository gets in
-      # .github/ruff-requirements.txt.
-      - requirements-dev.txt
-      # The pictures of the page of the automation, which every repository gets.
-      - docs/images/diagrams/how-a-repository-looks-after-itself*.svg
-      - docs/images/diagrams/from-a-change-to-a-release*.svg
-      - downstream.py
-      - tests/answers/**
   # Only the answers: a push of anything else waits for the weekly run.
   push:
     branches: [main]
@@ -373,6 +359,56 @@ jobs:
         if: failure()
         env:
           CHECK: downstream (${{ matrix.name }})
+        run: |
+          script=.github/blueprint.py
+          [[ -f "$script" ]] || script=blueprint.py
+          [[ -f "$script" ]] || { echo "No blueprint.py: the checkout failed, so the PR coach has nothing to explain."; exit 0; }
+          python3 "$script" coach explain "$CHECK"
+
+  # The rules of main require this one check, not each repository: a matrix that its
+  # condition skips reports none of its jobs, and the names of the repositories change.
+  gate:
+    name: downstream gate
+    if: always()
+    needs: [downstream, checks]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Record the network traffic of the job
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      # The update of every repository too: one that fails, or a conflict, skips no
+      # job, but a job downstream that fails before its plan skips them all, which
+      # would look like none had to run. Its error says that the job only sums up the
+      # others, so that the flaky-test bot counts the job that failed, not this one as
+      # well.
+      - name: Require the update of every repository to pass
+        env:
+          RESULT: ${{ needs.downstream.result }} ${{ needs.checks.result }}
+        run: |
+          echo "The update of every repository and the checks of each: $RESULT"
+          read -ra results <<<"$RESULT"
+          for result in "${results[@]}"; do
+            if [[ "$result" != success && "$result" != skipped ]]; then
+              echo "::error title=Downstream::A job that this one needs ended with $result (the update of every repository and the checks of each: $RESULT); this job only sums up the jobs that it needs, and the errors of the job that failed say why."
+              exit 1
+            fi
+          done
+      # The PR coach needs blueprint.py and .github/checks.toml, nothing else.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: failure()
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github
+            blueprint
+      # The PR coach: what failed, why it matters and how to fix it, in the summary
+      # of the check and as its annotation, from .github/checks.toml.
+      - name: Explain the failure
+        if: failure()
+        env:
+          CHECK: downstream gate
         run: |
           script=.github/blueprint.py
           [[ -f "$script" ]] || script=blueprint.py

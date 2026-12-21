@@ -31818,7 +31818,7 @@ def test_the_pr_coach_passes_without_blueprint_py(tmp_path: Path) -> None:
                     if 'coach explain "' in line
                 ), f"{path.name}: {job_id}"
                 explained.append(path.name)
-    assert len(explained) == 38
+    assert len(explained) == 39
     done = workflow_steps.run_step(
         tmp_path,
         "ci-python.yml",
@@ -32413,8 +32413,11 @@ def test_the_downstream_workflow_updates_each_repository_read_only() -> None:
     assert paths_of(workflow, "push") == ["tests/answers/**"]
     # No newer push cancels the run of a push, which tells whether its answers hold.
     assert parse(workflow)["concurrency"] == ONE_GROUP_PER_PULL_REQUEST
-    # In the pull requests that change what a repository gets from the blueprint.
-    paths = paths_of(workflow, "pull_request")
+    # In every pull request, for the required check downstream gate, which a filter of
+    # paths would leave waiting; downstream.py updates the repositories only when the
+    # pull request changes what a repository gets from the blueprint.
+    assert events["pull_request"] == []
+    paths = list(downstream.GETS)
     for pattern in (
         "copier.yml",
         "template/**",
@@ -32505,11 +32508,30 @@ def test_the_downstream_workflow_updates_each_repository_read_only() -> None:
     assert again["with"] == {**keep["with"], "overwrite": True}
     assert job["steps"][-1] == explain_step("downstream")
     explained_under_their_comments(workflow)
-    # No required check: a conflict can be the right change.
+    # The rules of main require the one check that sums up the update of every
+    # repository and the checks of each, so that no release brings a change that
+    # stops the update pull request of one (decision 1404); the jobs that it sums up
+    # are no required checks of their own, as a matrix that its condition skips
+    # reports none of its jobs.
     settings = tomllib.loads(
         (ROOT / ".github/repository.toml").read_text(encoding="utf-8")
     )
-    assert "downstream" not in settings["branch"]["required_checks"]
+    required = settings["branch"]["required_checks"]
+    assert "downstream gate" in required
+    assert not {"downstream", "downstream (${{ matrix.name }})"} & set(required)
+    gate = job_in(parsed, "gate")
+    assert gate["name"] == "downstream gate"
+    assert gate["needs"] == ["downstream", "checks"]
+    assert gate["if"] == "always()"
+    assert "permissions" not in gate
+    summed = script_of(gate, "Require the update of every repository to pass")
+    assert step_in(gate, "Require the update of every repository to pass")["env"] == {
+        "RESULT": "${{ needs.downstream.result }} ${{ needs.checks.result }}"
+    }
+    assert '"$result" != success && "$result" != skipped' in summed
+    # The flaky-test bot counts the job that failed, not the one that sums it up.
+    assert "this job only sums up the jobs that it needs" in summed
+    assert gate["steps"][-1] == explain_step("downstream gate")
 
 
 def website_step(check: str) -> str:
