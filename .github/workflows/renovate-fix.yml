@@ -24,7 +24,7 @@ name: Renovate fix
 # - apply runs no code of the pull request and checks out main alone: blueprint.py
 #   takes the files as data, and only when each is a plain text file that decides
 #   nothing of what a workflow runs, runs with no rights and belongs to the project,
-#   not to the blueprint, and the fix stays under its limits of files and lines. The
+#   not to the blueprint, and the fix weakens no check and stays under its limits. The
 #   release app then commits the fix onto bot/renovate-fix/<name>, a branch from the
 #   head of Renovate's, so that it holds the update and the fix, and opens its pull
 #   request, titled fix(deps): let <package> <version> pass, which merges itself once

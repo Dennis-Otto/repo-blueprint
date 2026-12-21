@@ -1156,6 +1156,243 @@ def test_the_guard_refuses_a_fix_with_too_many_files_or_lines() -> None:
     }
 
 
+# ---------------------------------------------------------------- what weakens a check
+
+
+def guarded(path: str, before: str | None, after: str | None) -> Any:
+    """The guard of a change of one file of the head, from before to after; None is a
+    file that the head lacks, or one that the change deletes."""
+    github = TreeGitHub({} if before is None else {path: before.encode()})
+    change = (
+        Change(deleted=[path])
+        if after is None
+        else Change(files={path: after.encode()})
+    )
+    return guard(api_of(github), REPO, SHA, change, frozenset())
+
+
+SKIPS = "which switches off a check or skips a test"
+
+
+@pytest.mark.parametrize(
+    ("path", "line", "name"),
+    [
+        (
+            "tests/test_a.py",
+            "@pytest.mark.skipif(True, reason='later')",
+            "a skip or an expected failure of pytest",
+        ),
+        (
+            "tests/test_a.py",
+            "    pytest.importorskip('numpy')",
+            "a skip or an expected failure of pytest",
+        ),
+        ("tests/test_a.py", "@unittest.expectedFailure", "a skip of unittest"),
+        ("tests/test_a.py", "        self.skipTest('later')", "a skip of unittest"),
+        ("src/a.py", "x = f()  # pragma: no cover", "`# pragma: no cover`"),
+        ("src/a.py", "import os  # noqa: F401", "`# noqa`"),
+        ("src/a.py", "# ruff: noqa", "`# noqa`"),
+        ("src/a.py", "x: int = f()  # type: ignore[assignment]", "`# type: ignore`"),
+        ("src/a.py", "# mypy: ignore-errors", "`# mypy:`"),
+        ("src/a.py", "x = f()  # pyright: ignore[reportAny]", "`# pyright:`"),
+        ("src/a.py", "# fmt: off", "`# fmt: off`"),
+        ("lib/A.php", "/** @psalm-suppress MixedAssignment */", "`@psalm-suppress`"),
+        ("lib/A.php", "// @phpstan-ignore-next-line", "`@phpstan-ignore`"),
+        ("lib/A.php", "/** @codeCoverageIgnore */", "`@codeCoverageIgnore`"),
+        ("lib/A.php", "/** @infection-ignore-all */", "`@infection-ignore-all`"),
+        ("tests/ATest.php", "$this->markTestSkipped('later');", "a skip of PHPUnit"),
+        ("src/a.ts", "// eslint-disable-next-line no-console", "`eslint-disable`"),
+        (
+            "src/a.ts",
+            "// biome-ignore lint/suspicious/noExplicitAny: x",
+            "`biome-ignore`",
+        ),
+        ("src/a.ts", "// @ts-expect-error", "`@ts-ignore`"),
+        (
+            "test/a.test.ts",
+            "test.skip('a', () => {});",
+            "a skip or an only of a test of Node",
+        ),
+        (
+            "test/a.test.ts",
+            "test('a', { skip: true }, () => {});",
+            "a skip or an only of a test of Node",
+        ),
+        (
+            "test/a.test.ts",
+            "suite.only('a', () => {});",
+            "a skip or an only of a test of Node",
+        ),
+        ("test/a.test.ts", "context.only('a');", "`.only(`"),
+        ("src/a.ts", "/* c8 ignore next */", "an ignore of the coverage of Node"),
+        (
+            "src/a.ts",
+            "/* node:coverage disable */",
+            "an ignore of the coverage of Node",
+        ),
+        ("tools/run.sh", "# shellcheck disable=SC2086", "`# shellcheck disable`"),
+        ("Containerfile", "# hadolint ignore=DL3008", "`# hadolint ignore`"),
+        ("docs/a.md", "<!-- markdownlint-disable MD013 -->", "`markdownlint-disable`"),
+        ("docs/a.md", "<!-- vale Vale.Spelling = NO -->", "`vale off`"),
+        ("docs/a.md", "<!-- cspell:disable -->", "`cspell:disable`"),
+        ("docs/a.yml", "# zizmor: ignore[unpinned-uses]", "`# zizmor: ignore`"),
+        ("tools/run.sh", "npm test || true", "`|| true`"),
+        ("tools/run.sh", "set +e", "`set +e`"),
+        ("tools/run.sh", "git commit --no-verify", "`--no-verify`"),
+        ("docs/a.yml", "continue-on-error: true", "`continue-on-error`"),
+    ],
+)
+def test_the_guard_refuses_a_fix_that_adds_a_suppression_or_a_skip(
+    path: str, line: str, name: str
+) -> None:
+    before = "x = 1\n"
+    fix = guarded(path, before, f"{line}\n{before}")
+    assert fix.refused == {path: f"it adds {name}, {SKIPS}"}
+    assert fix.files == {}
+    # A new file with one counts too.
+    assert guarded(path, None, f"{line}\n").refused == {
+        path: f"it adds {name}, {SKIPS}"
+    }
+
+
+def test_the_guard_takes_a_suppression_that_moves_or_goes() -> None:
+    before = "x = f()  # noqa: E501\ny = 2\n"
+    fix = guarded("src/a.py", before, "y = 2\nx = f()  # noqa: E501\n")
+    assert fix.refused == {}
+    assert guarded("src/a.py", before, "y = 2\n").refused == {}
+
+
+SETTINGS = "it changes the settings of a check, which decide what the check finds"
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        ".coveragerc",
+        "ruff.toml",
+        "sub/mypy.ini",
+        "setup.cfg",
+        "psalm.xml",
+        "psalm-baseline.xml",
+        "phpunit.xml.dist",
+        "infection.json5",
+        "biome.jsonc",
+        "tsconfig.json",
+        "tsconfig.build.json",
+        "eslint.config.mjs",
+        "vitest.config.ts",
+        ".c8rc.json",
+        ".markdownlint.jsonc",
+        "lychee.toml",
+        "osv-scanner.toml",
+        "REUSE.toml",
+    ],
+)
+def test_the_guard_refuses_a_change_of_the_settings_of_a_check(path: str) -> None:
+    assert guarded(path, "a = 1\n", "a = 2\n").refused == {path: SETTINGS}
+    assert guarded(path, None, "a = 2\n").refused == {path: SETTINGS}
+    assert guarded(path, "a = 1\n", None).refused == {path: SETTINGS}
+
+
+@pytest.mark.parametrize(
+    "path", ["pyproject.toml", "sub/package.json", "composer.json"]
+)
+def test_the_files_that_hold_settings_of_checks_and_more_stay_out(path: str) -> None:
+    # Their settings of the checks, such as [tool.coverage] or "c8", and the rest:
+    # each decides what a workflow runs.
+    assert guarded(path, "a\n", "b\n").refused == {
+        path: "it decides what a workflow runs, or runs with its rights"
+    }
+
+
+@pytest.mark.parametrize(
+    ("path", "before", "after", "why"),
+    [
+        (
+            "tests/test_a.py",
+            "def test_a():\n    assert f() == 1\n    assert g()\n",
+            "def test_a():\n    assert f() == 1\n",
+            "it takes an assertion out of a test",
+        ),
+        (
+            "test/a.test.ts",
+            "test('a', () => {\n  expect(f()).toBe(1);\n  expect(g()).toBe(2);\n});\n",
+            "test('a', () => {\n  expect(f()).toBe(1);\n  void g();\n});\n",
+            "it takes an assertion out of a test",
+        ),
+        (
+            "lib/ATest.php",
+            "$this->assertSame(1, f());\n",
+            "f();\n",
+            "it takes an assertion out of a test",
+        ),
+        (
+            "tests/test_a.py",
+            "def test_a():\n    assert f()\n",
+            "def check_a():\n    assert f()\n",
+            "it takes a test out",
+        ),
+        (
+            "src/a.spec.ts",
+            "it('a', () => {\n  ok(f());\n});\n",
+            "const a = () => {\n  ok(f());\n};\n",
+            "it takes a test out",
+        ),
+        (
+            "tests/conftest.py",
+            "def a():\n    x = f()\n    return x\n",
+            "def a():\n    return f()\n",
+            "",
+        ),
+        (
+            "tests/test_a.py",
+            "def test_a():\n    x = f()\n    g(x)\n",
+            "def test_a():\n    x = f()\n",
+            "it takes lines out of a test without lines in their place",
+        ),
+    ],
+)
+def test_the_guard_refuses_a_fix_that_takes_something_out_of_a_test(
+    path: str, before: str, after: str, why: str
+) -> None:
+    assert guarded(path, before, after).refused == ({path: why} if why else {})
+
+
+def test_the_guard_takes_a_test_that_changes_in_place_or_drops_an_import() -> None:
+    before = (
+        "import os\n\nfrom a import old\n\n\ndef test_a():\n    assert old() == 1\n"
+    )
+    after = (
+        "from a import new\n\ndef test_a():\n    assert new() == 2\n    assert new()\n"
+    )
+    fix = guarded("tests/test_a.py", before, after)
+    assert fix.refused == {}
+    assert fix.files == {"tests/test_a.py": after.encode()}
+
+
+def test_the_guard_refuses_the_deletion_of_a_test() -> None:
+    with_assertion = guarded("tests/test_a.py", "def test_a():\n    assert f()\n", None)
+    assert with_assertion.refused == {
+        "tests/test_a.py": "it takes an assertion out of a test"
+    }
+    helper = guarded("__tests__/helper.js", "export const a = 1;\n", None)
+    assert helper.refused == {
+        "__tests__/helper.js": "it takes lines out of a test without lines in their place"
+    }
+    assert guarded("tests/__init__.py", "", None).deleted == ["tests/__init__.py"]
+
+
+def test_a_fix_that_skips_a_test_opens_nothing(tmp_path: Path) -> None:
+    github, folder = ready(tmp_path)
+    write(folder, "files/src/a.py", "x = 2  # type: ignore[assignment]\n")
+
+    said = applied(github, tmp_path, folder)
+
+    assert said.startswith("The bot opens no pull request: the guard takes none")
+    assert f"- `src/a.py`: it adds `# type: ignore`, {SKIPS}" in said
+    assert github.writes() == []
+
+
 # ---------------------------------------------------------------- the pull request
 
 

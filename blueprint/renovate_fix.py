@@ -18,7 +18,9 @@ untrusted text from what may write:
 - apply, in the environment release, which runs no code of the pull request and
   checks out main alone: `renovate-fix apply` takes the files as data, and only when
   they are plain text files, none of them decides what a workflow runs or runs with
-  its rights, none belongs to the blueprint, and they stay under a limit of size. Then
+  its rights, none belongs to the blueprint, none weakens a check, by a suppression,
+  a skip, a setting of a check or a test with fewer assertions or tests, and they
+  stay under a limit of size. Then
   the release app commits them onto bot/renovate-fix/<name>, a branch from the head of
   Renovate's pull request, so that it holds the update and the fix, and opens the pull
   request, which merges itself once every required check passes. Renovate then closes
@@ -27,14 +29,16 @@ untrusted text from what may write:
 
 One try for each head of Renovate, none while a fix of the same update is open, and a
 daily cap for the repository, counted by the runs of the workflow whose engine ran. The
-checks of the fix are those of any pull request; a fix that is wrong and still passes
-them is the risk that the maintainer accepted (decision 1409).
+checks of the fix are those of any pull request; a fix that is wrong in its meaning
+and still passes them, such as an assertion changed into a weaker one in its place, is
+the risk that the maintainer accepted (decision 1409).
 """
 
 from __future__ import annotations
 
 import base64
 import difflib
+import fnmatch
 import json
 import re
 import tomllib
@@ -695,7 +699,10 @@ def task(pull: Json, failures: Sequence[Failure]) -> str:
             "- Keep every check as strong as it is: never skip, delete, weaken or "
             "loosen a test, an assertion, a rule of a linter or of a type checker or a "
             "limit of coverage, never add a comment or an attribute that switches one "
-            "off, and never pin the dependency back or undo the update.",
+            "off, and never pin the dependency back or undo the update. The bot drops "
+            "your whole change when it adds such a comment or a skip, changes the "
+            "settings of a check, or takes an assertion, a test or a line other than "
+            "an import out of a test; change a line of a test in its place instead.",
             "- Change as little as the fix needs, in the style of the code around it, "
             "and add or change a test where the behaviour changes.",
             f"- Leave these files alone, or the bot drops your whole change: "
@@ -857,6 +864,172 @@ def is_text(data: bytes) -> bool:
     return True
 
 
+# What switches a check off or skips a test in the stacks of the blueprint, Python,
+# PHP, Node and TypeScript, the shell, Docker and the prose, each with its name for the
+# summary: a fix that adds one more of any of them weakens a check (decision 1409).
+SUPPRESSIONS = tuple(
+    (name, re.compile(pattern))
+    for name, pattern in (
+        (
+            "a skip or an expected failure of pytest",
+            r"\bpytest\.mark\.(?:skip|skipif|xfail)\b"
+            r"|\bpytest\.(?:skip|xfail|importorskip)\(",
+        ),
+        (
+            "a skip of unittest",
+            r"\bunittest\.(?:skip|skipIf|skipUnless|expectedFailure)\b|\.skipTest\(",
+        ),
+        ("`# pragma: no cover`", r"#\s*pragma:\s*no\s*(?:cover|branch)\b"),
+        ("`# noqa`", r"#.*\bnoqa\b"),
+        ("`# type: ignore`", r"#\s*type:\s*ignore\b"),
+        ("`# mypy:`", r"#\s*mypy:"),
+        ("`# pyright:`", r"#\s*pyright:\s*(?:ignore|basic)\b"),
+        ("`# fmt: off`", r"#\s*fmt:\s*(?:off|skip)\b"),
+        ("`@psalm-suppress`", r"@psalm-(?:suppress|ignore)"),
+        ("`@phpstan-ignore`", r"@phpstan-ignore"),
+        ("`@codeCoverageIgnore`", r"@codeCoverageIgnore"),
+        ("`@infection-ignore-all`", r"@infection-ignore-all"),
+        ("a skip of PHPUnit", r"\bmarkTest(?:Skipped|Incomplete)\("),
+        ("`eslint-disable`", r"eslint-disable"),
+        ("`biome-ignore`", r"biome-ignore"),
+        ("`@ts-ignore`", r"@ts-(?:ignore|expect-error|nocheck)\b"),
+        (
+            "a skip or an only of a test of Node",
+            r"\b(?:it|test|describe|suite|t)\.(?:skip|skipIf|only)\b"
+            r"|\b(?:skip|only)\s*:\s*(?:true\b|['\"`])",
+        ),
+        ("`.only(`", r"\.only\("),
+        (
+            "an ignore of the coverage of Node",
+            r"\b(?:istanbul|c8|v8)\s+ignore\b|node:coverage\s+(?:ignore|disable)\b",
+        ),
+        ("`# shellcheck disable`", r"#\s*shellcheck\s+disable"),
+        ("`# hadolint ignore`", r"#\s*hadolint\s+ignore"),
+        ("`markdownlint-disable`", r"markdownlint-(?:disable|capture)"),
+        ("`vale off`", r"<!--\s*vale\s+(?:off\b|\S+\s*=\s*NO\b)"),
+        ("`cspell:disable`", r"cspell:\s*(?:disable|ignore)"),
+        ("`# zizmor: ignore`", r"#\s*zizmor:\s*ignore"),
+        ("`|| true`", r"\|\|\s*true\b"),
+        ("`set +e`", r"\bset\s+\+e\b"),
+        ("`--no-verify`", r"--no-verify\b"),
+        ("`continue-on-error`", r"\bcontinue-on-error\b"),
+    )
+)
+# The files that decide what a check finds, by their names in any folder, in small
+# letters: the limits of the coverage and the rules of the linters, the type checkers,
+# the tests and the scanners. pyproject.toml, package.json and composer.json, which
+# also hold such settings, decide what a workflow runs and stay out anyway.
+CHECK_SETTINGS = (
+    ".coveragerc",
+    "setup.cfg",
+    "pytest.ini",
+    "mypy.ini",
+    ".mypy.ini",
+    "ruff.toml",
+    ".ruff.toml",
+    "pyrightconfig.json",
+    "psalm.xml",
+    "psalm.xml.dist",
+    "*baseline*.xml",
+    "*baseline*.neon",
+    "phpstan.neon",
+    "phpstan.neon.dist",
+    "phpunit.xml",
+    "phpunit.xml.dist",
+    ".php-cs-fixer.php",
+    ".php-cs-fixer.dist.php",
+    "rector.php",
+    "infection.json",
+    "infection.json5",
+    "infection.json.dist",
+    "biome.json",
+    "biome.jsonc",
+    ".eslintrc",
+    ".eslintrc.*",
+    "eslint.config.*",
+    "tsconfig*.json",
+    "vitest.config.*",
+    "vitest.workspace.*",
+    "jest.config.*",
+    ".mocharc*",
+    ".c8rc*",
+    ".nycrc*",
+    ".shellcheckrc",
+    ".hadolint.yaml",
+    ".hadolint.yml",
+    ".markdownlint*",
+    ".vale.ini",
+    "cspell*",
+    ".cspell*",
+    "lychee.toml",
+    ".lycheeignore",
+    "osv-scanner.toml",
+    ".gitleaks.toml",
+    ".gitleaksignore",
+    "zizmor.yml",
+    ".zizmor.yml",
+    "reuse.toml",
+)
+# The tests, by a folder or by the name of the file, and the lines of a test that hold
+# an assertion or define a test, in Python, PHP and Node. Only an import, or a blank
+# line, leaves a test without a line in its place.
+TEST_FOLDERS = frozenset({"tests", "test", "__tests__"})
+TEST_NAMES = (
+    "test_*.py",
+    "*_test.*",
+    "*.test.*",
+    "*.spec.*",
+    "*Test.php",
+    "conftest.py",
+)
+ASSERTION = re.compile(r"\bassert|\bexpect\w*\(|\bpytest\.(?:raises|warns)\(")
+TEST = re.compile(
+    r"^\s*(?:async\s+)?def\s+test|^\s*(?:it|test)\s*\(|\bfunction\s+test\w*\s*\("
+)
+UNNEEDED = re.compile(r"^\s*(?:$|import\s|from\s+\S+\s+import\s|use\s+[\\\w]+.*;\s*$)")
+
+
+def is_test(path: str) -> bool:
+    *folders, name = path.split("/")
+    return not TEST_FOLDERS.isdisjoint(folders) or any(
+        fnmatch.fnmatchcase(name, pattern) for pattern in TEST_NAMES
+    )
+
+
+def settles_a_check(path: str) -> bool:
+    name = path.rsplit("/", 1)[-1].lower()
+    return any(fnmatch.fnmatchcase(name, pattern) for pattern in CHECK_SETTINGS)
+
+
+def lines_with(pattern: re.Pattern[str], lines: Sequence[str]) -> int:
+    return sum(1 for line in lines if pattern.search(line))
+
+
+def weakens(path: str, before: str, after: str) -> str:
+    """Why the change of the file at path from before to after weakens a check or a
+    test, or nothing: it adds a suppression or a skip, changes the settings of a check,
+    or takes an assertion, a test or another line out of a test."""
+    for name, pattern in SUPPRESSIONS:
+        if len(pattern.findall(after)) > len(pattern.findall(before)):
+            return f"it adds {name}, which switches off a check or skips a test"
+    if settles_a_check(path):
+        return "it changes the settings of a check, which decide what the check finds"
+    if not is_test(path):
+        return ""
+    old, new = before.splitlines(), after.splitlines()
+    if lines_with(ASSERTION, new) < lines_with(ASSERTION, old):
+        return "it takes an assertion out of a test"
+    if lines_with(TEST, new) < lines_with(TEST, old):
+        return "it takes a test out"
+    matcher = difflib.SequenceMatcher(None, old, new, autojunk=False)
+    for tag, first, last, _, _ in matcher.get_opcodes():
+        if tag == "delete" and not all(
+            UNNEEDED.match(line) for line in old[first:last]
+        ):
+            return "it takes lines out of a test without lines in their place"
+    return ""
+
+
 @dataclass
 class Fix:
     """What the bot commits of a change, the lines that it adds or removes, and why it
@@ -905,18 +1078,23 @@ def guard(api: Api, repo: str, head: str, change: Change, owned: frozenset[str])
             fix.refused[path] = why
         elif blob != blob_sha(data):
             before = blob_text(api, repo, blob) if blob else ""
+            after = data.decode("utf-8")
+            if why := weakens(path, before, after):
+                fix.refused[path] = why
+                continue
             fix.files[path] = data
-            fix.counts[path] = counted(before, data.decode("utf-8"))
+            fix.counts[path] = counted(before, after)
     for path in change.deleted:
         mode, blob = tree.get(path, ("", ""))
         why = refusal(path, owned) or (
             "" if mode in FILE_MODES else "no plain file of the head"
         )
-        if why:
+        before = "" if why else blob_text(api, repo, blob)
+        if why := why or weakens(path, before, ""):
             fix.refused[path] = why
             continue
         fix.deleted.append(path)
-        fix.counts[path] = (0, len(blob_text(api, repo, blob).splitlines()))
+        fix.counts[path] = (0, len(before.splitlines()))
     changed = len(fix.files) + len(fix.deleted)
     lines = sum(added + removed for added, removed in fix.counts.values())
     if changed > MOST_FILES:
