@@ -136,6 +136,7 @@ from blueprint.dependency_release import DAILY
 from blueprint.dependency_review import BLUEPRINT_ACTIONS, project_entries
 from blueprint.fixes import fixers, signed_off, watched
 from blueprint.github import Api, GitHubError
+from blueprint.locks import PATTERN as LOCK_FILES
 from blueprint.locks import why_renovate_skips
 from blueprint.migrate import (
     ISSUE_ASSISTANT,
@@ -3606,6 +3607,187 @@ def test_the_settings_tool_keeps_the_ruff_settings_of_the_blueprint() -> None:
 
     assert own.pop("src") == [".."]
     assert own == pyproject["tool"]["ruff"]
+
+
+def python_of_the_blueprint(project: Path) -> list[str]:
+    """The Python files of the blueprint in a project, as its owned.txt lists them."""
+    owned = (project / ".github/blueprint/owned.txt").read_text(encoding="utf-8")
+    return [
+        path
+        for path in owned.splitlines()
+        if path.endswith(".py") and (project / path).is_file()
+    ]
+
+
+def ruff(project: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
+    """The Ruff of the blueprint in the project, as its own check runs it."""
+    return subprocess.run(
+        [sys.executable, "-m", "ruff", *arguments],
+        cwd=project,
+        capture_output=True,
+        encoding="utf-8",
+        check=False,
+    )
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_the_lint_takes_the_ruff_with_which_the_blueprint_checks_its_code(
+    projects: dict[str, Path], kind: str
+) -> None:
+    project = projects[kind]
+    lock = (project / ".github/ruff-requirements.txt").read_text(encoding="utf-8")
+    development = (ROOT / "requirements-dev.txt").read_text(encoding="utf-8")
+    # The entry of Ruff of requirements-dev.txt, with each of its hashes, and nothing
+    # else: Ruff needs no other package.
+    entry = re.search(
+        r"^ruff==\S+ \\\n(?:    --hash=\S+ \\\n)*    --hash=\S+\n", development, re.M
+    )
+    assert entry
+    assert lock.endswith(f"/repo-blueprint\n{entry[0]}")
+    assert [line for line in lock.splitlines() if not line.startswith("#")] == entry[
+        0
+    ].splitlines()
+    assert lock.count("--hash=sha256:") > 10
+    # Renovate of the project leaves it alone: it is no lock file of pip-compile,
+    # whose name begins with requirements, and pip_requirements is off.
+    assert not LOCK_FILES.search(".github/ruff-requirements.txt")
+    owned = (project / ".github/blueprint/owned.txt").read_text(encoding="utf-8")
+    assert ".github/ruff-requirements.txt\n" in owned
+    # The step takes the settings of .github/blueprint/, those of the blueprint.
+    assert (project / ".github/blueprint/ruff.toml").read_text(encoding="utf-8") == (
+        ROOT / "blueprint/ruff.toml"
+    ).read_text(encoding="utf-8")
+    assert python_of_the_blueprint(project)[0] == ".github/blueprint.py"
+    assert ".github/blueprint/cli.py" in python_of_the_blueprint(project)
+    # Only a Python project has a Ruff of its own, with the settings of pyproject.toml.
+    python = kind in {"home-assistant", "github-action", "python-package"}
+    assert (project / ".github/ruff.toml").is_file() == python
+    assert (".github/ruff.toml\n" in owned) == python
+
+
+@pytest.mark.parametrize("kind", ["home-assistant", "github-action", "python-package"])
+def test_the_ruff_of_a_project_leaves_out_the_code_of_the_blueprint(
+    projects: dict[str, Path], tmp_path: Path, kind: str
+) -> None:
+    project = projects[kind]
+    blueprint = python_of_the_blueprint(project)
+    assert len(blueprint) > 40
+
+    def checked(*arguments: str) -> set[str]:
+        done = ruff(project, "check", "--no-cache", "--show-files", *arguments)
+        assert done.returncode == 0, done.stdout + done.stderr
+        root = project.resolve()
+        return {
+            Path(line).resolve().relative_to(root).as_posix()
+            for line in done.stdout.splitlines()
+            if line.strip()
+        }
+
+    # The Ruff of check.sh, on every file of the project, which the code of its kind
+    # needs, and none of the blueprint.
+    found = checked(".")
+    assert not found & set(blueprint)
+    assert any(path.startswith("tests/") for path in found) or kind == "github-action"
+    assert ".github/ruff.toml" in found
+    # Those in .github/ itself also by the paths that a hook of pre-commit names; for
+    # a file in .github/blueprint/, Ruff takes the settings of the blueprint there, so
+    # a hook leaves the folder out by its own pattern.
+    assert checked("--force-exclude", *blueprint) == {
+        path for path in blueprint if path.startswith(".github/blueprint/")
+    }
+    # A file of the project's own in .github/ keeps the settings of pyproject.toml,
+    # with the root of the repository as the source of its first-party modules, and
+    # the cache of Ruff stays at the root.
+    copy = tmp_path / "project"
+    shutil.copytree(project / ".github", copy / ".github")
+    shutil.copy(project / "pyproject.toml", copy)
+    (copy / "mine").mkdir()
+    (copy / "mine/__init__.py").write_text("", encoding="utf-8")
+    (copy / ".github/scripts").mkdir()
+    (copy / ".github/scripts/own.py").write_text(
+        "import json\n\nimport yaml\n\nimport mine\n\nprint(json, yaml, mine)\n",
+        encoding="utf-8",
+    )
+    # Code of the blueprint that the Ruff of the blueprint would fail on: the Ruff of
+    # the project checks neither its format nor its rules.
+    planted = "import os\nx=1\n"
+    for path in blueprint:
+        (copy / path).write_text(planted, encoding="utf-8")
+    done = ruff(copy, "check", ".")
+    assert done.returncode == 0, done.stdout + done.stderr
+    done = ruff(copy, "format", "--check", ".")
+    assert done.returncode == 0, done.stdout + done.stderr
+    (copy / ".github/scripts/own.py").write_text("import os\n", encoding="utf-8")
+    done = ruff(copy, "check", "--output-format=concise", ".")
+    assert done.returncode == 1
+    assert "own.py:1:8: F401" in done.stdout
+    assert (copy / ".ruff_cache").is_dir()
+    assert not (copy / ".github/.ruff_cache").exists()
+
+
+@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+@pytest.mark.parametrize("finding", [False, True])
+def test_the_lint_checks_the_code_of_the_blueprint_with_its_ruff(
+    projects: dict[str, Path], tmp_path: Path, finding: bool
+) -> None:
+    name = "Lint the code of the blueprint"
+    found = workflow_steps.step("lint.yml", "lint", name)
+    condition = (
+        "${{ !cancelled() && steps.checkout.outcome == 'success' &&"
+        " hashFiles('.github/ruff-requirements.txt') != '' }}"
+    )
+    assert found["if"] == condition
+    assert found["id"] == "blueprint-code"
+    steps = workflow_steps.job("lint.yml", "lint")["steps"]
+    uv = steps[steps.index(found) - 1]
+    assert uv["uses"].startswith("astral-sh/setup-uv@")
+    assert uv["if"] == condition
+    # Every kind of project, which each has the code of the blueprint: a Nextcloud app
+    # without a Ruff of its own as well.
+    workspace = tmp_path / "workspace"
+    shutil.copytree(projects["nextcloud-app"] / ".github", workspace / ".github")
+    if finding:
+        cli = workspace / ".github/blueprint/cli.py"
+        code = cli.read_text(encoding="utf-8")
+        line = code.count("\n") + 4
+        cli.write_text(
+            f"{code}\n\ndef planted() -> None:\n    unused = 1\n", encoding="utf-8"
+        )
+    calls = tmp_path / "calls"
+    calls.touch()
+    # uv makes a folder of a virtual environment whose Ruff is the one of this run.
+    stub = f"""echo "uv $*" >> "{calls.as_posix()}"
+if [[ "$1" == venv ]]; then
+  mkdir -p "$3/bin"
+  printf '#!/usr/bin/env bash\\nexec "%s" -m ruff "$@"\\n' "{Path(sys.executable).as_posix()}" > "$3/bin/ruff"
+  chmod +x "$3/bin/ruff"
+fi
+"""
+
+    done = workflow_steps.run_step(
+        tmp_path, "lint.yml", "lint", name, stubs={"uv": stub}, workspace=workspace
+    )
+
+    runner = (tmp_path / "runner").as_posix()
+    assert calls.read_text(encoding="utf-8").splitlines() == [
+        f"uv venv --quiet {runner}/ruff",
+        f"uv pip install --quiet --python {runner}/ruff --require-hashes"
+        " -r .github/ruff-requirements.txt",
+    ]
+    if finding:
+        assert done.returncode == 1
+        log = done.stdout.replace("\\", "/")
+        assert "::error title=ruff (F841),file=" in log
+        assert f".github/blueprint/cli.py,line={line}," in log
+        # The format of the code is the blueprint's, so only the rule fails.
+        assert "+++ " not in log
+        return
+    assert done.returncode == 0, done.stdout + done.stderr
+    count = len(python_of_the_blueprint(workspace))
+    assert done.stdout.endswith(
+        f", with which the blueprint checks its code, finds nothing in its {count}"
+        " Python files.\n"
+    )
 
 
 def settings_code() -> list[str]:
@@ -18688,6 +18870,7 @@ PARTS = {
         "allowed-actions",
         "reuse",
         "markdown",
+        "blueprint-code",
         "issue-assistant",
         "dco",
         "ownership",

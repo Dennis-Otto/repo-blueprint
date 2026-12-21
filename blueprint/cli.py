@@ -2280,8 +2280,8 @@ def actions_command(api: Api, root: Path, path: Path) -> int:
             "GitHub blocks these workflows in a public repository from 2 December"
             f" 2026, as {TARGET} of [actions] of {config} lacks them:"
         )
-        for annotation in blocked:
-            print(f"- {annotation.message}")
+        for stopped in blocked:
+            print(f"- {stopped.message}")
     if os.environ.get("GITHUB_ACTIONS") == "true":
         print("\n".join(annotate.commands(annotations + blocked)))
     return 1

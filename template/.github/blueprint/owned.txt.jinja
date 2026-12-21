@@ -125,6 +125,10 @@
 .github/renovate-global.json5
 [%- endif %]
 .github/repository.toml
+.github/ruff-requirements.txt
+[%- if stack in ['python', 'home-assistant'] %]
+.github/ruff.toml
+[%- endif %]
 .github/screenshots-browser-requirements.txt
 .github/screenshots-requirements.txt
 .github/sign-tag.sh
