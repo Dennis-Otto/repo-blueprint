@@ -101,7 +101,8 @@ pull_request_target = [
 github_owned_allowed = true
 verified_allowed = false
 patterns_allowed = [
-  # Run by the reusable workflow of the issue assistant.
+  # Run by the reusable workflow of the issue assistant, and by the fix of Renovate
+  # updates in renovate-fix.yml.
   "anthropics/claude-code-action@*",
   "astral-sh/setup-uv@*",
   "Dennis-Otto/issue-assistant/.github/workflows/reusable-findings.yml@*",
@@ -140,6 +141,9 @@ required_checks = [
   # Every variant and every update of the Variants workflow, which the release pull
   # request skips.
   "variants",
+  # The update of every repository that takes the blueprint, with its own checks,
+  # which passes in a minute when the pull request changes nothing that they get.
+  "downstream gate",
   # The fuzzing of every target, which passes in seconds when the pull request
   # changes nothing that the targets read.
   "fuzz",

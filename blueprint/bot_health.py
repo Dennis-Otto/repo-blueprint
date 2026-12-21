@@ -45,8 +45,8 @@ bring it yet, the look starts the blueprint bot, so that a repository that the R
 doesn't start, such as one of another owner, gets it within a day (decision 0052). In
 the blueprint, it also keeps one issue with the warnings and errors in the log of
 Renovate. Only the warnings of NEEDLESS stay out of it, which the summary names
-instead: the empty commit of a weekly refresh of pip-compile that has no version a
-week old left to bring, while no other line of the repository has its branch and no
+instead: the empty commit of a weekly refresh of pip-compile, npm or Composer that has
+nothing left to bring, while no other line of the repository has its branch and no
 pull request of the branch is open (decision 1130).
 """
 
@@ -2295,10 +2295,11 @@ class Needless:
 # The warnings that need nothing, when no other warning or error of the repository has
 # the same branch and GitHub answers that no pull request of the branch is open
 # (decision 1130). Each is the empty commit of a weekly refresh after which
-# `locks --refresh` took every version back to that of main: no version is both newer
-# and a week old. Never by the message alone, as logLevelRemap would: on the branch of
-# a security update, the empty commit is a fix that can't land, and on a refresh while
-# its pull request is open, a commit that Renovate couldn't make.
+# `locks --refresh` took every version back to that of main: for pip-compile and npm,
+# no version is both newer and a week old; for Composer, which has no week (decision
+# 0174), no version is newer. Never by the message alone, as logLevelRemap would: on
+# the branch of a security update, the empty commit is a fix that can't land, and on a
+# refresh while its pull request is open, a commit that Renovate couldn't make.
 NEEDLESS = (
     # Renovate's branch of the refresh of pip-compile, its branchTopic
     # pip-compile-refresh (lib/modules/manager/pip-compile/index.ts), on which
@@ -2312,10 +2313,45 @@ NEEDLESS = (
     ),
     # The group of the blueprint's own .github/renovate.json5 that refreshes
     # requirements-dev.txt, a lock file of pip-compile, alone. Not every branch of a
-    # group: one of npm, such as that of .github/a11y, runs no `locks --refresh`.
+    # group: the group of a project may hold a refresh that runs no `locks --refresh`.
     Needless(
         EMPTY_COMMIT,
         "renovate/lock-file-maintenance-the-tools-of-the-blueprint's-tests",
+        "Dennis-Otto/repo-blueprint",
+        "an empty commit",
+        "the weekly refresh has no version a week old to bring",
+    ),
+    # Renovate's branch of the refresh of npm, with the additionalBranchPrefix "" of
+    # .github/renovate-blueprint.json5, on which `locks --refresh` builds each
+    # package-lock.json again from that of main in every repository (decision 1399).
+    Needless(
+        EMPTY_COMMIT,
+        "renovate/lock-file-maintenance",
+        "",
+        "an empty commit",
+        "the weekly refresh has no version a week old to bring",
+    ),
+    # That of Composer, with the additionalBranchPrefix composer- of the same file, on
+    # which `locks --refresh` builds each composer.lock again from that of main.
+    Needless(
+        EMPTY_COMMIT,
+        "renovate/composer-lock-file-maintenance",
+        "",
+        "an empty commit",
+        "the weekly refresh has no new version to bring",
+    ),
+    # The groups of the blueprint's own .github/renovate.json5 that refresh the
+    # package-lock.json of .github/a11y and that of .github/prose, each alone.
+    Needless(
+        EMPTY_COMMIT,
+        "renovate/lock-file-maintenance-the-tools-of-the-accessibility-check",
+        "Dennis-Otto/repo-blueprint",
+        "an empty commit",
+        "the weekly refresh has no version a week old to bring",
+    ),
+    Needless(
+        EMPTY_COMMIT,
+        "renovate/lock-file-maintenance-the-tools-of-the-prose-check",
         "Dennis-Otto/repo-blueprint",
         "an empty commit",
         "the weekly refresh has no version a week old to bring",

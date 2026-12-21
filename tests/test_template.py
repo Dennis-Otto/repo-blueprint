@@ -107,6 +107,7 @@ from blueprint.bot_health import (
     LABEL,
     LABELS,
     LAST_JOB,
+    NEEDLESS,
     ONE_TRY,
     OWN_ISSUE,
     RENOVATE_LABEL,
@@ -14317,6 +14318,52 @@ def test_the_weekly_refresh_of_the_lock_files_merges_by_itself_from_versions_a_w
     assert checkout["with"]["fetch-depth"] == 2
 
 
+def test_the_bot_health_bot_knows_each_refresh_whose_empty_commit_needs_nothing() -> (
+    None
+):
+    # The empty commit of a weekly refresh after which locks --refresh took every
+    # version back to that of main needs nothing (decision 1130): on the branch of
+    # the refresh of pip-compile, npm and Composer, in every repository, and on each
+    # group of the blueprint's own rules that refreshes the lock files of its files
+    # alone. The rules of every repository are those of the blueprint; the test of the
+    # weekly refresh above checks the command after each.
+    shared = renovate_rules(
+        (ROOT / ".github/renovate-blueprint.json5").read_text(encoding="utf-8")
+    )
+    own = renovate_rules((ROOT / ".github/renovate.json5").read_text(encoding="utf-8"))
+    branches = {
+        # Renovate's branchTopic of the refresh of pip-compile.
+        "pip-compile": "renovate/pip-compile-refresh",
+        **{
+            manager: f"renovate/{refresh_of(shared, own, manager)['additionalBranchPrefix']}"
+            "lock-file-maintenance"
+            for manager in ("npm", "composer")
+        },
+    }
+    assert [needless.branch for needless in NEEDLESS if not needless.repository] == [
+        branches["pip-compile"],
+        branches["npm"],
+        branches["composer"],
+    ]
+    # A group takes the refresh of the files that it matches, as Renovate names its
+    # branch from the slug of its name, when the rule asks for no kind of update and
+    # names no dependency; in the blueprint, those of pip-compile and npm alone.
+    groups = [
+        f"renovate/lock-file-maintenance-{rule['groupName'].replace(' ', '-')}"
+        for rule in own["packageRules"]
+        if "groupName" in rule
+        and {key for key in rule if key.startswith("match")} == {"matchFileNames"}
+    ]
+    assert sorted(
+        needless.branch
+        for needless in NEEDLESS
+        if needless.repository == "Dennis-Otto/repo-blueprint"
+    ) == sorted(groups)
+    assert {needless.message for needless in NEEDLESS} == {
+        "Detected empty commit - aborting git push"
+    }
+
+
 OVERRIDES_REPLACE = {
     "matchManagers": ["npm"],
     "matchDepTypes": ["overrides"],
@@ -16119,6 +16166,7 @@ RELEASE_APP_BOTS = {
     ("docs-pictures.yml", "pull-request"): ("the picture bot", False),
     ("release.yml", "dependabot"): ("the Dependabot alert bot", False),
     ("release.yml", "release-please"): ("the release bot", False),
+    ("renovate-fix.yml", "apply"): ("the fix bot of Renovate updates", False),
     ("renovate.yml", "renovate"): ("Renovate", True),
     ("renovate.yml", "repositories"): ("Renovate", True),
     ("rollout.yml", "plan"): ("the Rollout", True),
@@ -16214,6 +16262,7 @@ def test_every_token_of_the_release_app_comes_after_its_check(
             ("diagrams.yml", "pull-request"),
             ("release.yml", "dependabot"),
             ("release.yml", "release-please"),
+            ("renovate-fix.yml", "apply"),
             ("screenshot-bot.yml", "pull-request"),
             ("settings.yml", "check"),
             ("update-branches.yml", "update"),
@@ -32136,7 +32185,7 @@ def test_the_pr_coach_passes_without_blueprint_py(tmp_path: Path) -> None:
                     if 'coach explain "' in line
                 ), f"{path.name}: {job_id}"
                 explained.append(path.name)
-    assert len(explained) == 38
+    assert len(explained) == 39
     done = workflow_steps.run_step(
         tmp_path,
         "ci-python.yml",
@@ -32731,8 +32780,11 @@ def test_the_downstream_workflow_updates_each_repository_read_only() -> None:
     assert paths_of(workflow, "push") == ["tests/answers/**"]
     # No newer push cancels the run of a push, which tells whether its answers hold.
     assert parse(workflow)["concurrency"] == ONE_GROUP_PER_PULL_REQUEST
-    # In the pull requests that change what a repository gets from the blueprint.
-    paths = paths_of(workflow, "pull_request")
+    # In every pull request, for the required check downstream gate, which a filter of
+    # paths would leave waiting; downstream.py updates the repositories only when the
+    # pull request changes what a repository gets from the blueprint.
+    assert events["pull_request"] == []
+    paths = list(downstream.GETS)
     for pattern in (
         "copier.yml",
         "template/**",
@@ -32823,11 +32875,30 @@ def test_the_downstream_workflow_updates_each_repository_read_only() -> None:
     assert again["with"] == {**keep["with"], "overwrite": True}
     assert job["steps"][-1] == explain_step("downstream")
     explained_under_their_comments(workflow)
-    # No required check: a conflict can be the right change.
+    # The rules of main require the one check that sums up the update of every
+    # repository and the checks of each, so that no release brings a change that
+    # stops the update pull request of one (decision 1410); the jobs that it sums up
+    # are no required checks of their own, as a matrix that its condition skips
+    # reports none of its jobs.
     settings = tomllib.loads(
         (ROOT / ".github/repository.toml").read_text(encoding="utf-8")
     )
-    assert "downstream" not in settings["branch"]["required_checks"]
+    required = settings["branch"]["required_checks"]
+    assert "downstream gate" in required
+    assert not {"downstream", "downstream (${{ matrix.name }})"} & set(required)
+    gate = job_in(parsed, "gate")
+    assert gate["name"] == "downstream gate"
+    assert gate["needs"] == ["downstream", "checks"]
+    assert gate["if"] == "always()"
+    assert "permissions" not in gate
+    summed = script_of(gate, "Require the update of every repository to pass")
+    assert step_in(gate, "Require the update of every repository to pass")["env"] == {
+        "RESULT": "${{ needs.downstream.result }} ${{ needs.checks.result }}"
+    }
+    assert '"$result" != success && "$result" != skipped' in summed
+    # The flaky-test bot counts the job that failed, not the one that sums it up.
+    assert "this job only sums up the jobs that it needs" in summed
+    assert gate["steps"][-1] == explain_step("downstream gate")
 
 
 def website_step(check: str) -> str:
