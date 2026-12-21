@@ -3768,11 +3768,11 @@ fi
     ]
     if finding:
         assert done.returncode == 1
-        found = done.stdout.replace("\\", "/")
-        assert "::error title=ruff (F841),file=" in found
-        assert f".github/blueprint/cli.py,line={line}," in found
+        log = done.stdout.replace("\\", "/")
+        assert "::error title=ruff (F841),file=" in log
+        assert f".github/blueprint/cli.py,line={line}," in log
         # The format of the code is the blueprint's, so only the rule fails.
-        assert "+++ " not in found
+        assert "+++ " not in log
         return
     assert done.returncode == 0, done.stdout + done.stderr
     count = len(python_of_the_blueprint(workspace))
