@@ -94,7 +94,7 @@ gh pr create --fill
 
 **Was du siehst:** Der Pull Request des Blueprint-Bots vom Branch `blueprint/update` hat das Label `merge-conflict`, und sein Auto-Merge ist aus. Seine Beschreibung enthält eine Checkliste der Dateien, die zu lösen sind.
 
-**Warum:** Das Repository hat Zeilen einer Datei des Blueprints geändert, die auch das neue Release ändert. `copier update` führt beides Zeile für Zeile zusammen und hinterlässt Konfliktmarker (`<<<<<<<`, `=======`, `>>>>>>>`), wo es das nicht kann.
+**Warum:** Das Repository hat Zeilen einer Datei des Blueprints geändert, die auch das neue Release ändert. `copier update` führt beides Zeile für Zeile zusammen und hinterlässt Konfliktmarker (`<<<<<<<`, `=======`, `>>>>>>>`), wo es das nicht kann. Ein Konflikt nur um die Version eines Pins, etwa einer Action, die das eigene Renovate des Repositorys über das Release hinaus bewegt hat, landet nicht hier: Der Bot behält selbst die höhere Version ([Entscheidung 1430](decisions/1430-the-blueprint-bot-keeps-the-higher-version-of-a-pin-that-conflicts.md), englisch). Ein Pin, der ein Konflikt bleibt, nennt auf beiden Seiten dieselbe Version an zwei Commits, oder Git hat ihn mit einer anderen Änderung zusammengefasst, die weniger als drei Zeilen entfernt liegt; behalte die Seite, deren Commit du vertraust, oder die höhere Version und die Zeilen um sie herum, wie das Repository sie braucht.
 
 **Was zu tun ist:** Löse die Marker auf dem Branch des Pull Requests und pushe:
 

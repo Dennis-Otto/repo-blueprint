@@ -94,7 +94,7 @@ gh pr create --fill
 
 **What you see:** the pull request of the blueprint bot, from the branch `blueprint/update`, has the label `merge-conflict` and its auto-merge is off. Its description has a checklist of the files to resolve.
 
-**Why:** the repository changed lines of a file of the blueprint that the new release changes too. `copier update` merges both line by line and leaves conflict markers (`<<<<<<<`, `=======`, `>>>>>>>`) where it can't.
+**Why:** the repository changed lines of a file of the blueprint that the new release changes too. `copier update` merges both line by line and leaves conflict markers (`<<<<<<<`, `=======`, `>>>>>>>`) where it can't. A conflict only about the version of a pin, such as an action that the repository's own Renovate moved past the release, doesn't come here: the bot keeps the higher version itself ([decision 1430](decisions/1430-the-blueprint-bot-keeps-the-higher-version-of-a-pin-that-conflicts.md)). A pin that stays a conflict names the same version at two commits on its two sides, or Git joined it with another change fewer than three lines away; keep the side whose commit you trust, or the higher version and the lines around it as the repository needs them.
 
 **What to do:** resolve the markers on the branch of the pull request and push:
 

@@ -209,6 +209,33 @@ def test_a_conflict_in_a_workflow_that_the_commit_brings_fails(
     assert "- `README.md` (M)\n" in run.summary
 
 
+def test_a_conflict_of_a_pin_resolves_to_the_higher_version_as_the_bot_does(
+    blueprint: Path, remote: Path, run: Run, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # As the update to v1.33.0 met the repositories whose own Renovate had moved the
+    # actions past the release: the blueprint bot keeps the higher version, and so
+    # does the update here, so the check agrees with the bot.
+    pin = "    - uses: github/codeql-action/init@{} # {}\n"
+    ours = pin.format("a" * 40, "v4.39.7")
+    commit(remote / "Dennis-Otto" / "demo", {"README.md": f"# Readme\n\n{ours}"})
+    base = git(blueprint, "rev-parse", "HEAD")
+    head = commit(
+        blueprint,
+        {"template/README.md": "# Readme\n\n" + pin.format("b" * 40, "v4.39.6")},
+    )
+
+    assert run("--head", head, "--base", base) == 0
+    out = capsys.readouterr().out
+    assert "::error" not in out
+    assert "| none |" in run.summary
+    assert (
+        "The pins that the update keeps at the higher version, as the blueprint bot"
+        " does, since the repository moved them as well:\n\n"
+        "- `README.md`: `github/codeql-action/init` v4.39.7 (repository) vs v4.39.6"
+        " (blueprint) -> kept v4.39.7\n"
+    ) in run.summary
+
+
 def test_a_conflict_in_a_page_fails(
     blueprint: Path, run: Run, capsys: pytest.CaptureFixture[str]
 ) -> None:

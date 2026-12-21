@@ -43,6 +43,8 @@ from blueprint.update import (
     lost_modes,
     mode_command,
     releases_between,
+    resolve_pins,
+    settle_pins,
     update_pull_request,
     version_key,
 )
@@ -70,6 +72,8 @@ def plain_git(
     config.write_text("", encoding="utf-8")
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    # The command line writes into the summary of the job, which a test has its own.
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     for role in ("AUTHOR", "COMMITTER"):
         monkeypatch.setenv(f"GIT_{role}_NAME", "Test")
         monkeypatch.setenv(f"GIT_{role}_EMAIL", "test@example.com")
@@ -1186,6 +1190,351 @@ def test_dropped_changes_hold_the_open_pull_request(github: FakeGitHub) -> None:
     ) < github.calls.index(("PATCH", f"repos/{REPO}/git/refs/heads/{BRANCH}"))
 
 
+# --------------------------------------------------------------------------- pins
+
+# Two commits and two digests, as the blueprint and Renovate pin them.
+SHA_OURS, SHA_THEIRS = "a" * 40, "b" * 40
+DIGEST_OURS, DIGEST_THEIRS = "c" * 64, "d" * 64
+
+
+def hunk(ours: str, theirs: str) -> str:
+    """A conflict of one line on each side, as `copier update --conflict inline`
+    writes it: this repository's line first, the blueprint's after the divider."""
+    return (
+        f"<<<<<<< before updating\n{ours}\n=======\n{theirs}\n>>>>>>> after updating\n"
+    )
+
+
+def action(name: str, sha: str, version: str, indent: str = "      ") -> str:
+    return f"{indent}- uses: {name}@{sha} # {version}"
+
+
+@pytest.mark.parametrize(
+    ("ours", "theirs", "name", "kept"),
+    [
+        # The night of v1.33.0: each repository's Renovate had moved past the release.
+        (
+            action("github/codeql-action/init", SHA_OURS, "v4.39.7"),
+            action("github/codeql-action/init", SHA_THEIRS, "v4.39.6"),
+            "github/codeql-action/init",
+            "ours",
+        ),
+        # The blueprint is ahead.
+        (
+            action("googleapis/release-please-action", SHA_OURS, "v5.0.2"),
+            action("googleapis/release-please-action", SHA_THEIRS, "v5.0.3"),
+            "googleapis/release-please-action",
+            "theirs",
+        ),
+        # Versions compare as numbers, not as text.
+        (
+            action("actions/checkout", SHA_OURS, "v4.39.9"),
+            action("actions/checkout", SHA_THEIRS, "v4.39.10"),
+            "actions/checkout",
+            "theirs",
+        ),
+        (
+            action("actions/checkout", SHA_OURS, "v5"),
+            action("actions/checkout", SHA_THEIRS, "v4.9.9"),
+            "actions/checkout",
+            "ours",
+        ),
+        # A version without its v, as shivammathur/setup-php writes it.
+        (
+            action("shivammathur/setup-php", SHA_OURS, "2.40.0"),
+            action("shivammathur/setup-php", SHA_THEIRS, "2.41.0"),
+            "shivammathur/setup-php",
+            "theirs",
+        ),
+        # An image pinned to its digest, with its version as its tag.
+        (
+            f"          ACTIONLINT: rhysd/actionlint:1.7.13@sha256:{DIGEST_OURS}",
+            f"          ACTIONLINT: rhysd/actionlint:1.7.12@sha256:{DIGEST_THEIRS}",
+            "rhysd/actionlint",
+            "ours",
+        ),
+        (
+            f"            ghcr.io/hadolint/hadolint:v2.17.0@sha256:{DIGEST_OURS} \\",
+            f"            ghcr.io/hadolint/hadolint:v2.18.0@sha256:{DIGEST_THEIRS} \\",
+            "ghcr.io/hadolint/hadolint",
+            "theirs",
+        ),
+        (
+            f'nextcloud="docker.io/library/nextcloud:35.0.5-apache@sha256:{DIGEST_OURS}"',
+            f'nextcloud="docker.io/library/nextcloud:35.0.4-apache@sha256:{DIGEST_THEIRS}"',
+            "docker.io/library/nextcloud",
+            "ours",
+        ),
+        # The version of an image alone, behind its key.
+        (
+            f"          renovate-version: 45.47.0@sha256:{DIGEST_OURS}",
+            f"          renovate-version: 45.48.1@sha256:{DIGEST_THEIRS}",
+            "renovate-version",
+            "theirs",
+        ),
+    ],
+)
+def test_a_conflict_of_a_pin_keeps_the_higher_version(
+    ours: str, theirs: str, name: str, kept: str
+) -> None:
+    content = f"jobs:\n{hunk(ours, theirs)}end\n".encode()
+
+    settled, pins = settle_pins(".github/workflows/ci.yml", content)
+
+    line = ours if kept == "ours" else theirs
+    assert settled == f"jobs:\n{line}\nend\n".encode()
+    [pin] = pins
+    assert pin.path == ".github/workflows/ci.yml"
+    assert pin.name == name
+    assert pin.ours_kept is (kept == "ours")
+    assert pin.kept == (pin.ours if kept == "ours" else pin.theirs)
+
+
+@pytest.mark.parametrize(
+    ("ours", "theirs"),
+    [
+        # The same version at two commits: which one is right, only a person knows.
+        (
+            action("github/codeql-action/init", SHA_OURS, "v4.39.7"),
+            action("github/codeql-action/init", SHA_THEIRS, "v4.39.7"),
+        ),
+        (
+            action("actions/checkout", SHA_OURS, "v4"),
+            action("actions/checkout", SHA_THEIRS, "v4.0.0"),
+        ),
+        (
+            f"          IMAGE: alpine:3.25@sha256:{DIGEST_OURS}",
+            f"          IMAGE: alpine:3.25@sha256:{DIGEST_THEIRS}",
+        ),
+        # Another action, another indentation, another way to write the version.
+        (
+            action("github/codeql-action/init", SHA_OURS, "v4.39.7"),
+            action("github/codeql-action/analyze", SHA_THEIRS, "v4.39.6"),
+        ),
+        (
+            action("actions/checkout", SHA_OURS, "v7.0.2"),
+            action("actions/checkout", SHA_THEIRS, "v7.0.1", indent="        "),
+        ),
+        (
+            action("actions/checkout", SHA_OURS, "v7.0.2"),
+            action("actions/checkout", SHA_THEIRS, "7.0.1"),
+        ),
+        # More than the pin on the line, or no version to read.
+        (
+            action("actions/checkout", SHA_OURS, "v7.0.2") + " (ours)",
+            action("actions/checkout", SHA_THEIRS, "v7.0.1"),
+        ),
+        (
+            action("actions/checkout", SHA_OURS, "main"),
+            action("actions/checkout", SHA_THEIRS, "v7.0.1"),
+        ),
+        (
+            "FROM mcr.microsoft.com/devcontainers/base:ubuntu-26.04"
+            f"@sha256:{DIGEST_OURS}",
+            "FROM mcr.microsoft.com/devcontainers/base:ubuntu-24.04"
+            f"@sha256:{DIGEST_THEIRS}",
+        ),
+        (
+            f"nextcloud=docker.io/library/nextcloud:35.0.5-fpm@sha256:{DIGEST_OURS}",
+            f"nextcloud=docker.io/library/nextcloud:35.0.4-apache@sha256:{DIGEST_THEIRS}",
+        ),
+        # Lines that pin nothing.
+        ("# Demo", "# Demo 2"),
+    ],
+)
+def test_any_other_conflict_of_one_line_stays(ours: str, theirs: str) -> None:
+    content = hunk(ours, theirs).encode()
+
+    assert settle_pins("ci.yml", content) == (content, [])
+
+
+def test_a_conflict_of_more_lines_or_of_bytes_that_are_no_text_stays() -> None:
+    ours = action("actions/checkout", SHA_OURS, "v7.0.2")
+    theirs = action("actions/checkout", SHA_THEIRS, "v7.0.1")
+    longer = (
+        f"<<<<<<< before updating\n{ours}\n{ours}\n=======\n{theirs}\n"
+        ">>>>>>> after updating\n"
+    ).encode()
+    binary = hunk("\udcff", theirs).encode("utf-8", "surrogateescape")
+    # A pin beside a line that differs in more, and two sides without a pin.
+    beside = (
+        f"<<<<<<< before updating\n{ours}\n  name: ours\n=======\n{theirs}\n"
+        "  name: theirs\n>>>>>>> after updating\n"
+    ).encode()
+    alike = hunk(ours, ours).encode()
+    # Markers of another merge, and markers that end no conflict.
+    other = f"<<<<<<< ours\n{ours}\n=======\n{theirs}\n>>>>>>> theirs\n".encode()
+    cut = hunk(ours, theirs).encode()[:-24]
+    turned = (
+        f"<<<<<<< before updating\n{ours}\n>>>>>>> after updating\n{theirs}\n=======\n"
+    ).encode()
+
+    for content in (longer, binary, beside, alike, other, cut, turned):
+        assert settle_pins("ci.yml", content) == (content, [])
+
+
+def test_a_conflict_that_git_joined_resolves_when_only_pins_differ() -> None:
+    # Git joins two conflicts fewer than three lines apart, as the pins of
+    # Harden-Runner and of the checkout at the start of every job.
+    harden = "step-security/harden-runner"
+    checkout = "actions/checkout"
+    ours = [
+        action(harden, SHA_OURS, "v2.24.1", indent="      "),
+        "        with:",
+        "          egress-policy: audit",
+        action(checkout, SHA_OURS, "v7.0.1"),
+    ]
+    theirs = [
+        action(harden, SHA_THEIRS, "v2.24.0", indent="      "),
+        "        with:",
+        "          egress-policy: audit",
+        action(checkout, SHA_THEIRS, "v7.0.2"),
+    ]
+    content = hunk("\n".join(ours), "\n".join(theirs)).encode()
+
+    settled, pins = settle_pins("ci.yml", content)
+
+    assert settled.decode() == "\n".join([ours[0], *ours[1:3], theirs[3]]) + "\n"
+    assert [(pin.name, pin.kept) for pin in pins] == [
+        (harden, "v2.24.1"),
+        (checkout, "v7.0.2"),
+    ]
+
+
+def test_a_file_keeps_the_conflicts_that_are_no_pins_and_its_line_endings() -> None:
+    pinned = hunk(
+        action("github/codeql-action/init", SHA_OURS, "v4.39.7"),
+        action("github/codeql-action/init", SHA_THEIRS, "v4.39.6"),
+    )
+    text = hunk("  name: ours", "  name: theirs")
+    content = f"a\n{pinned}b\n{text}c\n".replace("\n", "\r\n").encode()
+
+    settled, pins = settle_pins("ci.yml", content)
+
+    assert (
+        settled
+        == (
+            "a\r\n" + action("github/codeql-action/init", SHA_OURS, "v4.39.7") + "\r\n"
+            "b\r\n" + text.replace("\n", "\r\n") + "c\r\n"
+        ).encode()
+    )
+    assert [pin.describe() for pin in pins] == [
+        "`ci.yml`: `github/codeql-action/init` v4.39.7 (repository) vs v4.39.6"
+        " (blueprint) -> kept v4.39.7"
+    ]
+
+
+CODEQL = ".github/workflows/codeql.yml"
+
+
+def codeql(init: str, analyze: str, between: int = 4) -> str:
+    """A workflow with two pins and as many lines between them."""
+    settings = [
+        "          languages: python",
+        "          queries: security-extended",
+        "          build-mode: none",
+        "          config-file: .github/codeql.yml",
+    ]
+    lines = ["jobs:", "  analyze:", "    steps:", init, "        with:"]
+    return "\n".join([*lines, *settings[: between - 1], analyze]) + "\n"
+
+
+def test_an_update_that_conflicts_only_in_pins_merges_itself(
+    github: FakeGitHub, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    init = "github/codeql-action/init"
+    analyze = "github/codeql-action/analyze"
+    resolved = codeql(
+        action(init, SHA_OURS, "v4.39.7"), action(analyze, SHA_THEIRS, "v4.39.8")
+    )
+    stage(
+        github.root,
+        "v1.1.0",
+        {
+            CODEQL: codeql(
+                hunk(
+                    action(init, SHA_OURS, "v4.39.7"),
+                    action(init, SHA_THEIRS, "v4.39.6"),
+                ).rstrip("\n"),
+                hunk(
+                    action(analyze, SHA_OURS, "v4.39.7"),
+                    action(analyze, SHA_THEIRS, "v4.39.8"),
+                ).rstrip("\n"),
+            )
+        },
+    )
+    summary = tmp_path / "summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    arguments = ["--repo", REPO, "update-commit", "--app", APP]
+    arguments += ["--rendered", str(rendered(github.root))]
+
+    assert cli.main(arguments, api=Api(github), root=github.root) == 0
+
+    done = (
+        "Opened #1: the blueprint's v1.0.0 to v1.1.0.\n"
+        "The update kept the higher version of each pin that this repository and the"
+        " blueprint had moved apart:\n"
+        f"- `{CODEQL}`: `{init}` v4.39.7 (repository) vs v4.39.6 (blueprint) -> kept"
+        " v4.39.7\n"
+        f"- `{CODEQL}`: `{analyze}` v4.39.7 (repository) vs v4.39.8 (blueprint) -> kept"
+        " v4.39.8"
+    )
+    assert summary.read_text(encoding="utf-8") == done + "\n"
+    pull = github.pulls[1]
+    assert pull["auto_merge"] is not None
+    assert pull["labels"] == []
+    assert "### Conflicts" not in pull["body"]
+    assert (
+        "\n### Pins kept at the higher version\n\nThis repository moved these pins as"
+        " well, such as by its own Renovate, so the update conflicted only in their"
+        " versions: the bot kept the higher version of each, and the checks of this"
+        " pull request check it like every other change.\n\n"
+        + "\n".join(done.splitlines()[2:])
+        + "\n"
+    ) in pull["body"]
+    # The commit and the checkout hold the resolved file.
+    assert git(github.root, "show", f"{github.refs[BRANCH]}:{CODEQL}") + "\n" == (
+        resolved
+    )
+    assert (github.root / CODEQL).read_text(encoding="utf-8") == resolved
+
+
+def test_a_conflict_beside_a_pin_still_waits(github: FakeGitHub) -> None:
+    init = "github/codeql-action/init"
+    stage(
+        github.root,
+        "v1.1.0",
+        {
+            CODEQL: hunk(
+                action(init, SHA_OURS, "v4.39.7"), action(init, SHA_THEIRS, "v4.39.6")
+            )
+            + hunk("  name: ours", "  name: theirs"),
+            "README.md": CONFLICT,
+        },
+    )
+
+    assert run(github) == (
+        "Opened #1: the blueprint's v1.0.0 to v1.1.0, with conflicts in 2 file(s),"
+        " auto-merge off.\n"
+        "The update kept the higher version of each pin that this repository and the"
+        " blueprint had moved apart:\n"
+        f"- `{CODEQL}`: `{init}` v4.39.7 (repository) vs v4.39.6 (blueprint) -> kept"
+        " v4.39.7"
+    )
+    body = github.pulls[1]["body"]
+    assert f"\n- [ ] `{CODEQL}`\n- [ ] `README.md`\n" in body
+    assert body.index("### Conflicts") < body.index("### Pins kept")
+    assert github.pulls[1]["auto_merge"] is None
+
+
+def test_the_pins_of_files_without_markers_stay_as_they_are(root: Path) -> None:
+    # The project's own lines like markers, in a file that the update doesn't touch,
+    # and a deleted file.
+    stage(root, "v1.1.0", {"old.txt": None})
+
+    assert resolve_pins(root) == ()
+
+
 def copier(cwd: Path, *arguments: str) -> None:
     subprocess.run(
         [sys.executable, "-m", "copier", *arguments, "--defaults", "--quiet"],
@@ -1257,6 +1606,78 @@ def test_copier_takes_these_files_from_the_release_and_the_bot_tells(
         assert update.conflicts == ()
         assert update.dropped == ()
     assert update.waits is changed
+
+
+@pytest.mark.parametrize("between", [4, 2])
+def test_copier_leaves_a_conflict_of_a_pin_that_the_bot_resolves(
+    tmp_path: Path, between: int
+) -> None:
+    # The template moves two actions, and the project's Renovate moved them further,
+    # with the version of Copier that the workflow runs. Its git merge-file joins two
+    # conflicts fewer than three lines apart into one, which resolves as well.
+    init = "github/codeql-action/init"
+    analyze = "github/codeql-action/analyze"
+    template = tmp_path / "template"
+    git(template.parent, "init", "--quiet", "--initial-branch=main", template.name)
+    start = codeql(
+        action(init, "1" * 40, "v4.39.5"),
+        action(analyze, "1" * 40, "v4.39.5"),
+        between,
+    )
+    write(
+        template,
+        {
+            "copier.yml": "_answers_file: .copier-answers.yml\n",
+            "{{ _copier_conf.answers_file }}.jinja": (
+                "{{ _copier_answers|to_nice_yaml }}"
+            ),
+            CODEQL: start,
+            "README.md": "# Demo\n",
+        },
+    )
+    git(template, "add", "--all")
+    git(template, "commit", "--quiet", "-m", "1")
+    git(template, "tag", "v1.0.0")
+    write(
+        template,
+        {
+            CODEQL: codeql(
+                action(init, SHA_THEIRS, "v4.39.6"),
+                action(analyze, SHA_THEIRS, "v4.39.6"),
+                between,
+            ),
+            "README.md": "# Demo of the blueprint\n",
+        },
+    )
+    git(template, "commit", "--quiet", "--all", "-m", "2")
+    git(template, "tag", "v2.0.0")
+    project = tmp_path / "project"
+    copier(tmp_path, "copy", "--vcs-ref", "v1.0.0", template.as_posix(), project.name)
+    git(project, "init", "--quiet", "--initial-branch=main")
+    git(project, "add", "--all")
+    git(project, "commit", "--quiet", "-m", "The start")
+    ours = codeql(
+        action(init, SHA_OURS, "v4.39.7"), action(analyze, SHA_OURS, "v4.39.7"), between
+    )
+    write(project, {CODEQL: ours, "README.md": "# Demo of the project\n"})
+    git(project, "commit", "--quiet", "--all", "-m", "Renovate")
+    copier(project, "update", "--conflict", "inline", "--vcs-ref", "v2.0.0", ".")
+    git(project, "add", "--all")
+
+    pins = resolve_pins(project)
+    update = Update.read(project, pins=pins)
+
+    assert [pin.describe() for pin in pins] == [
+        f"`{CODEQL}`: `{init}` v4.39.7 (repository) vs v4.39.6 (blueprint) -> kept"
+        " v4.39.7",
+        f"`{CODEQL}`: `{analyze}` v4.39.7 (repository) vs v4.39.6 (blueprint) -> kept"
+        " v4.39.7",
+    ]
+    assert update.pins == pins
+    # The page conflicts as before, the workflow no longer.
+    assert update.conflicts == ("README.md",)
+    assert (project / CODEQL).read_text(encoding="utf-8") == ours
+    assert git(project, "diff", "--cached", "--name-only", "HEAD", "--", CODEQL) == ""
 
 
 # --------------------------------------------------------------------------- modes
