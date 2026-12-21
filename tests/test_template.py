@@ -107,6 +107,7 @@ from blueprint.bot_health import (
     LABEL,
     LABELS,
     LAST_JOB,
+    NEEDLESS,
     ONE_TRY,
     OWN_ISSUE,
     RENOVATE_LABEL,
@@ -13808,6 +13809,52 @@ def test_the_weekly_refresh_of_the_lock_files_merges_by_itself_from_versions_a_w
     # The merge of the pull request with its parents, the first of which is its base.
     [checkout] = steps_using(review, "actions/checkout")
     assert checkout["with"]["fetch-depth"] == 2
+
+
+def test_the_bot_health_bot_knows_each_refresh_whose_empty_commit_needs_nothing() -> (
+    None
+):
+    # The empty commit of a weekly refresh after which locks --refresh took every
+    # version back to that of main needs nothing (decision 1130): on the branch of
+    # the refresh of pip-compile, npm and Composer, in every repository, and on each
+    # group of the blueprint's own rules that refreshes the lock files of its files
+    # alone. The rules of every repository are those of the blueprint; the test of the
+    # weekly refresh above checks the command after each.
+    shared = renovate_rules(
+        (ROOT / ".github/renovate-blueprint.json5").read_text(encoding="utf-8")
+    )
+    own = renovate_rules((ROOT / ".github/renovate.json5").read_text(encoding="utf-8"))
+    branches = {
+        # Renovate's branchTopic of the refresh of pip-compile.
+        "pip-compile": "renovate/pip-compile-refresh",
+        **{
+            manager: f"renovate/{refresh_of(shared, own, manager)['additionalBranchPrefix']}"
+            "lock-file-maintenance"
+            for manager in ("npm", "composer")
+        },
+    }
+    assert [needless.branch for needless in NEEDLESS if not needless.repository] == [
+        branches["pip-compile"],
+        branches["npm"],
+        branches["composer"],
+    ]
+    # A group takes the refresh of the files that it matches, as Renovate names its
+    # branch from the slug of its name, when the rule asks for no kind of update and
+    # names no dependency; in the blueprint, those of pip-compile and npm alone.
+    groups = [
+        f"renovate/lock-file-maintenance-{rule['groupName'].replace(' ', '-')}"
+        for rule in own["packageRules"]
+        if "groupName" in rule
+        and {key for key in rule if key.startswith("match")} == {"matchFileNames"}
+    ]
+    assert sorted(
+        needless.branch
+        for needless in NEEDLESS
+        if needless.repository == "Dennis-Otto/repo-blueprint"
+    ) == sorted(groups)
+    assert {needless.message for needless in NEEDLESS} == {
+        "Detected empty commit - aborting git push"
+    }
 
 
 OVERRIDES_REPLACE = {
