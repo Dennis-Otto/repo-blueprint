@@ -3725,23 +3725,56 @@ def test_the_ruff_of_a_project_leaves_out_the_code_of_the_blueprint(
     assert not (copy / ".github/.ruff_cache").exists()
 
 
+# The step that checks the code of the blueprint with the tools of the blueprint, each
+# part where its lock is: Ruff in every kind of project, Biome in a Node project.
+BLUEPRINT_CODE = "Lint the code of the blueprint"
+
+
+def after_the_checkout_with(*locks: str) -> str:
+    """The condition of a step of lint that runs once the checkout has the locks."""
+    files = ", ".join(f"'{lock}'" for lock in locks)
+    return (
+        "${{ !cancelled() && steps.checkout.outcome == 'success' &&"
+        f" hashFiles({files}) != '' }}}}"
+    )
+
+
+def ruff_of_this_run(calls: Path) -> str:
+    """A uv that makes the folder of a virtual environment whose Ruff is the one of
+    this run, and writes each call into calls."""
+    return f"""echo "uv $*" >> "{calls.as_posix()}"
+if [[ "$1" == venv ]]; then
+  mkdir -p "$3/bin"
+  printf '#!/usr/bin/env bash\\nexec "%s" -m ruff "$@"\\n' "{Path(sys.executable).as_posix()}" > "$3/bin/ruff"
+  chmod +x "$3/bin/ruff"
+fi
+"""
+
+
+def test_the_lint_checks_the_code_of_the_blueprint_where_it_has_a_lock() -> None:
+    found = workflow_steps.step("lint.yml", "lint", BLUEPRINT_CODE)
+    ruff = ".github/ruff-requirements.txt"
+    biome = ".github/biome-package-lock.json"
+    assert found["if"] == after_the_checkout_with(ruff, biome)
+    assert found["id"] == "blueprint-code"
+    # The tools of each part come only where its lock is, before the step.
+    steps = workflow_steps.job("lint.yml", "lint")["steps"]
+    uv, node = steps[steps.index(found) - 2 : steps.index(found)]
+    assert uv["uses"].startswith("astral-sh/setup-uv@")
+    assert uv["if"] == after_the_checkout_with(ruff)
+    assert node["uses"].startswith("actions/setup-node@")
+    assert node["if"] == after_the_checkout_with(biome)
+    assert node["with"] == {"node-version": 24}
+    # Each part runs only where its lock is.
+    assert f"if [[ -f {ruff} ]]; then" in found["run"]
+    assert f"if [[ -f {biome} ]]; then" in found["run"]
+
+
 @pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
 @pytest.mark.parametrize("finding", [False, True])
 def test_the_lint_checks_the_code_of_the_blueprint_with_its_ruff(
     projects: dict[str, Path], tmp_path: Path, finding: bool
 ) -> None:
-    name = "Lint the code of the blueprint"
-    found = workflow_steps.step("lint.yml", "lint", name)
-    condition = (
-        "${{ !cancelled() && steps.checkout.outcome == 'success' &&"
-        " hashFiles('.github/ruff-requirements.txt') != '' }}"
-    )
-    assert found["if"] == condition
-    assert found["id"] == "blueprint-code"
-    steps = workflow_steps.job("lint.yml", "lint")["steps"]
-    uv = steps[steps.index(found) - 1]
-    assert uv["uses"].startswith("astral-sh/setup-uv@")
-    assert uv["if"] == condition
     # Every kind of project, which each has the code of the blueprint: a Nextcloud app
     # without a Ruff of its own as well.
     workspace = tmp_path / "workspace"
@@ -3755,17 +3788,16 @@ def test_the_lint_checks_the_code_of_the_blueprint_with_its_ruff(
         )
     calls = tmp_path / "calls"
     calls.touch()
-    # uv makes a folder of a virtual environment whose Ruff is the one of this run.
-    stub = f"""echo "uv $*" >> "{calls.as_posix()}"
-if [[ "$1" == venv ]]; then
-  mkdir -p "$3/bin"
-  printf '#!/usr/bin/env bash\\nexec "%s" -m ruff "$@"\\n' "{Path(sys.executable).as_posix()}" > "$3/bin/ruff"
-  chmod +x "$3/bin/ruff"
-fi
-"""
+    # A Nextcloud app has no Biome of the blueprint, so only Ruff runs.
+    assert not (workspace / ".github/biome-package-lock.json").exists()
 
     done = workflow_steps.run_step(
-        tmp_path, "lint.yml", "lint", name, stubs={"uv": stub}, workspace=workspace
+        tmp_path,
+        "lint.yml",
+        "lint",
+        BLUEPRINT_CODE,
+        stubs={"uv": ruff_of_this_run(calls)},
+        workspace=workspace,
     )
 
     runner = (tmp_path / "runner").as_posix()
@@ -4437,6 +4469,35 @@ def test_npx_never_fetches_a_package_in_place_of_biome(
             assert "--ignore-scripts" in line, f"{where}: {line}"
 
 
+def biome_settings(path: Path) -> dict[str, Any]:
+    """The settings of Biome in a file of JSONC whose comments are whole lines."""
+    text = path.read_text(encoding="utf-8")
+    settings: dict[str, Any] = json.loads(re.sub(r"^//.*\n", "", text, flags=re.M))
+    return settings
+
+
+def outside_github(project: Path) -> list[str]:
+    """The files of the blueprint outside .github/ in a project, as its owned.txt lists
+    them."""
+    owned = (project / ".github/blueprint/owned.txt").read_text(encoding="utf-8")
+    return [
+        path
+        for path in owned.splitlines()
+        if path and not path.startswith(("#", ".github/"))
+    ]
+
+
+def left_to_the_blueprint(project: Path) -> list[str]:
+    """The files of the blueprint that the Biome of a Node package leaves out by name:
+    those outside .github/, other than its Markdown and YAML, which it leaves out by
+    their kind, and biome.jsonc, which it reads in any case."""
+    return [
+        path
+        for path in outside_github(project)
+        if not path.endswith((".md", ".yml", ".yaml")) and path != "biome.jsonc"
+    ]
+
+
 @pytest.mark.parametrize("kind", KINDS)
 def test_a_node_package_lints_and_formats_its_code_with_biome(
     projects: dict[str, Path], kind: str
@@ -4462,8 +4523,9 @@ def test_a_node_package_lints_and_formats_its_code_with_biome(
     # stays out of the Markdown and the YAML that the blueprint renders and out of the
     # pictures that Mermaid draws, and the indentation comes from .editorconfig, which
     # has it for JSONC, and for the stylesheets beside the scripts, too.
-    settings = (project / "biome.jsonc").read_text(encoding="utf-8")
-    config = json.loads(re.sub(r"^//.*\n", "", settings, flags=re.MULTILINE))
+    # And every other file of the blueprint, which the check lint checks with the
+    # Biome of the blueprint.
+    config = biome_settings(project / "biome.jsonc")
     assert config["files"]["includes"] == [
         "**",
         "!.github",
@@ -4471,6 +4533,7 @@ def test_a_node_package_lints_and_formats_its_code_with_biome(
         "!**/*.yml",
         "!**/*.yaml",
         "!docs/images/diagrams",
+        *(f"!{path}" for path in left_to_the_blueprint(project)),
     ]
     assert config["formatter"]["useEditorconfig"] is True
     assert config["linter"]["rules"]["preset"] == "recommended"
@@ -4556,6 +4619,14 @@ def test_biome_passes_what_the_tools_of_a_node_package_write(
         lint, cwd=project, capture_output=True, encoding="utf-8", check=False
     )
     assert done.returncode == 0, done.stdout + done.stderr
+    # It reads none of the files of the blueprint, not even biome.jsonc for more than its
+    # settings: those that the Biome of the blueprint fails on pass, so a newer Biome of
+    # the project can't fail on them either.
+    assert "biome.jsonc" in plant_blank_lines(project)
+    done = subprocess.run(
+        lint, cwd=project, capture_output=True, encoding="utf-8", check=False
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
     if kind == "chrome-extension":
         # The manifest as an update of the blueprint keeps it, which is the project's:
         # a release of the blueprint wrote a short array on one line.
@@ -4575,6 +4646,241 @@ def test_biome_passes_what_the_tools_of_a_node_package_write(
     )
     assert done.returncode != 0
     assert "style.css" in done.stdout + done.stderr
+
+
+# The files that Biome reads, by their extensions: those of JSON and of the scripts.
+BIOME_FILES = (".json", ".jsonc", ".js", ".mjs", ".cjs", ".ts", ".mts", ".cts")
+
+
+def plant_blank_lines(project: Path) -> list[str]:
+    """Blank lines at the end of each file of the blueprint outside .github/ that Biome
+    reads, which its format takes away; the files, by their paths."""
+    planted = [path for path in outside_github(project) if path.endswith(BIOME_FILES)]
+    for path in planted:
+        with (project / path).open("a", encoding="utf-8", newline="\n") as file:
+            file.write("\n\n")
+    return planted
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_the_blueprint_checks_its_files_with_the_biome_of_its_node_stack(
+    projects: dict[str, Path], kind: str
+) -> None:
+    project = projects[kind]
+    github = project / ".github"
+    names = ["biome-package.json", "biome-package-lock.json", "biome-blueprint.jsonc"]
+    owned = (github / "blueprint/owned.txt").read_text(encoding="utf-8").splitlines()
+    for name in names:
+        assert (github / name).is_file() == (kind in NODE), name
+        assert (f".github/{name}" in owned) == (kind in NODE), name
+        # Renovate, the lock refresh and the dependency graph of GitHub leave it alone,
+        # so only the update of the blueprint moves it: npm reads package.json alone,
+        # by the default pattern of Renovate, and pip-compile requirements*.txt.
+        assert not re.search(r"(^|/)package\.json$", f".github/{name}")
+        assert not LOCK_FILES.search(f".github/{name}")
+        assert name not in {"package.json", "package-lock.json"}
+    if kind not in NODE:
+        return
+    # The Biome of the blueprint's Node stack, with which the blueprint checks the
+    # files before its release, each package of it with its hash.
+    stack = json.loads((ROOT / "stacks/node/package.json").read_text(encoding="utf-8"))
+    wanted = {"@biomejs/biome": stack["devDependencies"]["@biomejs/biome"]}
+    manifest = json.loads((github / "biome-package.json").read_text(encoding="utf-8"))
+    assert manifest["devDependencies"] == wanted
+    assert manifest["private"] is True
+    locked = json.loads(
+        (ROOT / "stacks/node/package-lock.json").read_text(encoding="utf-8")
+    )
+    lock = json.loads((github / "biome-package-lock.json").read_text(encoding="utf-8"))
+    assert lock["name"] == manifest["name"] == "blueprint-biome"
+    assert lock["lockfileVersion"] == locked["lockfileVersion"] == 3
+    packages = lock["packages"]
+    assert packages.pop("") == {"name": "blueprint-biome", "devDependencies": wanted}
+    assert packages == {
+        key: entry
+        for key, entry in locked["packages"].items()
+        if key.startswith("node_modules/@biomejs/")
+    }
+    biome = packages["node_modules/@biomejs/biome"]
+    assert {f"node_modules/{name}" for name in biome["optionalDependencies"]} == (
+        set(packages) - {"node_modules/@biomejs/biome"}
+    )
+    assert all(entry["integrity"].startswith("sha512-") for entry in packages.values())
+    # The rules of biome.jsonc, and the indentation of .editorconfig, which Biome finds
+    # only beside its settings, for the files that Biome reads; Markdown and YAML stay
+    # out, as in biome.jsonc.
+    project_settings = biome_settings(project / "biome.jsonc")
+    settings = biome_settings(github / "biome-blueprint.jsonc")
+    assert settings["linter"] == project_settings["linter"]
+    assert settings["assist"] == project_settings["assist"]
+    assert settings["vcs"] == {"enabled": False}
+    assert settings["files"] == {
+        "ignoreUnknown": True,
+        "includes": ["**", "!**/*.md", "!**/*.yml", "!**/*.yaml"],
+    }
+    assert set(settings["files"]["includes"][1:]) < set(
+        project_settings["files"]["includes"]
+    )
+    assert project_settings["formatter"] == {"useEditorconfig": True}
+    editorconfig = configparser.ConfigParser()
+    editorconfig.read_string(
+        "[top]\n" + (project / ".editorconfig").read_text(encoding="utf-8")
+    )
+    scripts = editorconfig["*.{json,jsonc,toml,yml,yaml,ts,js,mjs,css,html}"]
+    assert settings["formatter"] == {
+        "indentStyle": editorconfig["*"]["indent_style"],
+        "indentWidth": int(scripts["indent_size"]),
+        "lineEnding": editorconfig["*"]["end_of_line"],
+    }
+    # The Biome of the project reads biome.jsonc only for its settings, and leaves out
+    # every other file of the blueprint, such as its scripts and tsconfig.json.
+    assert project_settings["overrides"][0] == {
+        "includes": ["biome.jsonc"],
+        "formatter": {"enabled": False},
+        "linter": {"enabled": False},
+        "assist": {"enabled": False},
+    }
+    left = left_to_the_blueprint(project)
+    assert {"tsconfig.json", ".devcontainer/devcontainer.json"} < set(left)
+    assert "scripts/check.sh" in left
+    assert ("vitest.config.ts" in left) == (kind == "cloudflare-worker")
+    assert ("scripts/check-manifest.mjs" in left) == (kind == "chrome-extension")
+    assert ("scripts/e2e-app.mjs" in left) == (kind == "electron-app")
+    assert all((project / path).is_file() for path in outside_github(project))
+
+
+@pytest.fixture(scope="session")
+def blueprint_biome(
+    projects: Mapping[str, Path], tmp_path_factory: pytest.TempPathFactory
+) -> Path:
+    """The program of the Biome of the blueprint, installed as the step Lint the code
+    of the blueprint installs it: by npm ci from its lock, without scripts."""
+    assert NPM
+    folder = tmp_path_factory.mktemp("blueprint-biome")
+    github = projects["node-package"] / ".github"
+    shutil.copy(github / "biome-package.json", folder / "package.json")
+    shutil.copy(github / "biome-package-lock.json", folder / "package-lock.json")
+    subprocess.run(
+        [NPM, "ci", "--ignore-scripts", "--no-audit", "--no-fund", "--silent"],
+        cwd=folder,
+        check=True,
+    )
+    (program,) = (
+        path
+        for path in folder.glob("node_modules/@biomejs/cli-*/biome*")
+        if path.suffix in {"", ".exe"}
+    )
+    return program
+
+
+@pytest.mark.mutation_unsafe
+@pytest.mark.skipif(NPM is None, reason="the Biome of the blueprint installs with npm")
+@pytest.mark.parametrize("kind", NODE)
+def test_the_biome_of_the_blueprint_passes_its_files(
+    projects: dict[str, Path], tmp_path: Path, blueprint_biome: Path, kind: str
+) -> None:
+    # As the step Lint the code of the blueprint runs it, on every file of the blueprint
+    # outside .github/: what a release brings passes the Biome that checks it.
+    project = shutil.copytree(projects[kind], tmp_path / kind)
+    lint = [
+        str(blueprint_biome),
+        "ci",
+        "--error-on-warnings",
+        "--verbose",
+        "--colors=off",
+        "--config-path=.github/biome-blueprint.jsonc",
+        *outside_github(project),
+    ]
+
+    done = subprocess.run(
+        lint, cwd=project, capture_output=True, encoding="utf-8", check=False
+    )
+
+    log = (done.stdout + done.stderr).replace("\\", "/")
+    assert done.returncode == 0, log
+    # Each one that Biome reads, the scripts, the settings and the JSON of the
+    # blueprint, biome.jsonc as well, and no other.
+    files = set(re.findall(r"^  - (\S+)$", log, re.M))
+    readable = {path for path in outside_github(project) if path.endswith(BIOME_FILES)}
+    assert files == readable
+    assert "biome.jsonc" in files
+    # And it fails on what the Biome of the project now passes.
+    planted = plant_blank_lines(project)
+    done = subprocess.run(
+        lint, cwd=project, capture_output=True, encoding="utf-8", check=False
+    )
+    log = (done.stdout + done.stderr).replace("\\", "/")
+    assert done.returncode == 1
+    for path in planted:
+        assert f"{path} format" in log, path
+
+
+@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+@pytest.mark.skipif(NPM is None, reason="the Biome of the blueprint installs with npm")
+@pytest.mark.parametrize("finding", [False, True])
+def test_the_lint_checks_the_files_of_the_blueprint_with_its_biome(
+    projects: dict[str, Path], tmp_path: Path, blueprint_biome: Path, finding: bool
+) -> None:
+    # An Electron app, which has scripts of the blueprint as well, and the Python code
+    # of the blueprint, which Ruff checks first.
+    workspace = shutil.copytree(projects["electron-app"], tmp_path / "workspace")
+    if finding:
+        with (workspace / "scripts/e2e-app.mjs").open("a", encoding="utf-8") as file:
+            file.write("\nlet planted = 1;\n")
+    calls = tmp_path / "calls"
+    calls.touch()
+    # npm installs the Biome of this run into the folder of the prefix.
+    stub = f"""echo "npm $*" >> "{calls.as_posix()}"
+mkdir -p "$3/node_modules/.bin"
+printf '#!/usr/bin/env bash\\nexec "%s" "$@"\\n' "{blueprint_biome.as_posix()}" > "$3/node_modules/.bin/biome"
+chmod +x "$3/node_modules/.bin/biome"
+"""
+
+    done = workflow_steps.run_step(
+        tmp_path,
+        "lint.yml",
+        "lint",
+        BLUEPRINT_CODE,
+        stubs={"npm": stub, "uv": ruff_of_this_run(calls)},
+        workspace=workspace,
+    )
+
+    runner = tmp_path / "runner"
+    assert calls.read_text(encoding="utf-8").splitlines() == [
+        f"uv venv --quiet {runner.as_posix()}/ruff",
+        f"uv pip install --quiet --python {runner.as_posix()}/ruff --require-hashes"
+        " -r .github/ruff-requirements.txt",
+        f"npm ci --prefix {runner.as_posix()}/biome --ignore-scripts --no-audit"
+        " --no-fund",
+    ]
+    # Ruff passes the Python code of the blueprint in either case.
+    count = len(python_of_the_blueprint(workspace))
+    assert (
+        f", with which the blueprint checks its code, finds nothing in its {count}"
+        " Python files.\n"
+    ) in done.stdout
+    for source, target in {
+        "biome-package.json": "package.json",
+        "biome-package-lock.json": "package-lock.json",
+    }.items():
+        assert (runner / "biome" / target).read_bytes() == (
+            workspace / ".github" / source
+        ).read_bytes()
+    log = (done.stdout + done.stderr).replace("\\", "/")
+    if finding:
+        assert done.returncode == 1
+        assert "scripts/e2e-app.mjs" in log
+        assert "finds nothing in them" not in log
+        return
+    assert done.returncode == 0, log
+    locked = json.loads(
+        (ROOT / "stacks/node/package-lock.json").read_text(encoding="utf-8")
+    )
+    version = locked["packages"]["node_modules/@biomejs/biome"]["version"]
+    assert done.stdout.endswith(
+        f"Biome {version}, with which the blueprint checks its files, finds nothing"
+        " in them.\n"
+    )
 
 
 @pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
@@ -7957,10 +8263,11 @@ def test_the_prose_hints_install_their_tools_from_the_cache_of_npm(
     prose = job_in(
         (folder / ".github/workflows/lint.yml").read_text(encoding="utf-8"), "lint"
     )
-    [setup] = steps_using(prose, "actions/setup-node")
     hints = step_in(
         prose, "Hint at the spelling and the style of the changed documents"
     )
+    setup = prose["steps"][prose["steps"].index(hints) - 1]
+    assert setup["uses"].startswith("actions/setup-node@")
     assert setup["with"]["cache"] == "npm"
     lock = setup["with"]["cache-dependency-path"]
     assert (folder / lock).is_file()
@@ -19018,6 +19325,7 @@ def test_one_job_runs_every_linter_and_reports_each_one() -> None:
         "Check that the allowed actions let every action start",
         "Check that every file names its license",
         "Lint the Markdown of every document",
+        "Lint the code of the blueprint",
         "Check the issue assistant's set-up",
         "Check the sign-off of every commit",
     ):
@@ -19032,8 +19340,18 @@ def test_one_job_runs_every_linter_and_reports_each_one() -> None:
     hints = "Hint at the spelling and the style of the changed documents"
     for name in ("Find the changed documents", hints):
         assert step_in(lint, name)["continue-on-error"] is True, name
-    [setup] = steps_using(lint, "actions/setup-node")
+    steps = lint["steps"]
+    setup = steps[steps.index(step_in(lint, hints)) - 1]
+    assert setup["uses"].startswith("actions/setup-node@")
     assert setup["continue-on-error"] is True
+    # The Node of the Biome of the blueprint, whose step fails the check.
+    [blueprint] = [
+        step for step in steps_using(lint, "actions/setup-node") if step != setup
+    ]
+    assert "continue-on-error" not in blueprint
+    assert steps.index(blueprint) + 1 == steps.index(
+        step_in(lint, "Lint the code of the blueprint")
+    )
     # Markdownlint fixes the head of the pull request after every other linter, as
     # the fixes of lint, and the PR coach explains last.
     names = names_of(lint)

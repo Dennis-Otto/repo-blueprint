@@ -1,0 +1,33 @@
+// The settings with which the step "Lint the code of the blueprint" of the check lint
+// checks the files of the blueprint outside .github/, which biome.jsonc leaves out,
+// with the Biome of the blueprint from .github/biome-package-lock.json: the rules of
+// biome.jsonc and the indentation of .editorconfig, which Biome finds only beside its
+// settings, and nothing else of the project.
+//
+// The blueprint keeps this file current: https://github.com/Dennis-Otto/repo-blueprint
+{
+  "vcs": {
+    "enabled": false
+  },
+  "files": {
+    "ignoreUnknown": true,
+    "includes": ["**", "!**/*.md", "!**/*.yml", "!**/*.yaml"]
+  },
+  "formatter": {
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineEnding": "lf"
+  },
+  "linter": {
+    "rules": {
+      "preset": "recommended"
+    }
+  },
+  "assist": {
+    "actions": {
+      "source": {
+        "organizeImports": "on"
+      }
+    }
+  }
+}

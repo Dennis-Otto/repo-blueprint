@@ -1,0 +1,15 @@
+[#- The Biome with which the step "Lint the code of the blueprint" of the check lint
+    checks the files of the blueprint, beside .github/biome-package-lock.json: that of
+    the blueprint's Node stack, with which the blueprint checks them before its release.
+    The name keeps it from the package.json files that Renovate and the dependency
+    graph of GitHub read, so that only the update of the blueprint moves it. -#]
+[%- set registry -%][% include "stacks/node/package.json" %][%- endset -%]
+[%- set stack_manifest = registry | from_json -%]
+{
+  "name": "blueprint-biome",
+  "private": true,
+  "description": "The Biome with which the check lint checks the files of the blueprint; the blueprint keeps it current.",
+  "devDependencies": {
+    "@biomejs/biome": {= stack_manifest.devDependencies["@biomejs/biome"] | to_json =}
+  }
+}
