@@ -18192,9 +18192,20 @@ def test_a_check_that_failed_for_good_starts_the_branch_bot() -> None:
     assert quick == OTHER_CHECKS | SCANNER_WORKFLOWS | {"Renovate"}
     rerun = after_the_checks_job("rerun")
     assert quick == left_alone_by_the_flaky_test_bot(rerun) - {"Release"}
+    # A check that passed for the head of a pull request of Renovate from a branch of
+    # this repository starts the job as well: one that Renovate merges itself, with
+    # GitHub's auto-merge off, the bot merges once every check of its head passed.
+    assert (
+        "(github.event.workflow_run.conclusion == 'success' && "
+        "github.event.workflow_run.head_repository.full_name == github.repository && "
+        "startsWith(github.event.workflow_run.head_branch, 'renovate/') && "
+        "contains(github.event.workflow_run.pull_requests.*.head.sha, "
+        "github.event.workflow_run.head_sha))" in condition
+    )
     # The token of the job starts the workflow of the bot, which GitHub runs for a
-    # dispatch of a job's token, and nothing else.
-    assert job["permissions"] == {"actions": "write"}
+    # dispatch of a job's token, and reads whether Renovate merges the pull request of
+    # a check that passed itself.
+    assert job["permissions"] == {"actions": "write", "pull-requests": "read"}
     start = job["steps"][-2]
     assert start["name"] == "Start the branch bot"
     assert start["env"] == {
@@ -18204,7 +18215,17 @@ def test_a_check_that_failed_for_good_starts_the_branch_bot() -> None:
         "ATTEMPT": "${{ github.event.workflow_run.run_attempt }}",
         "NAME": "${{ github.event.workflow_run.name }}",
         "CONCLUSION": "${{ github.event.workflow_run.conclusion }}",
+        "REVIEWS": "${{ vars.REVIEWS_OF_MAIN }}",
+        "NUMBER": "${{ github.event.workflow_run.pull_requests[0].number }}",
+        "SHA": "${{ github.event.workflow_run.head_sha }}",
+        "INSTEAD": (
+            "the branch bot didn't start; its next run, after a merge or on its "
+            "schedule, merges what Renovate merges itself"
+        ),
     }
+    # It asks GitHub as every bot in bash does, and sits out an outage.
+    assert 'eval "$OUTAGE"' in start["run"]
+    assert '"$REVIEWS" != on' in start["run"]
     assert "${{" not in start["run"]
     # A check that failed names its run, so that the bot moves its line on past it; one
     # that passed names none, as the bot then merges what passed.
