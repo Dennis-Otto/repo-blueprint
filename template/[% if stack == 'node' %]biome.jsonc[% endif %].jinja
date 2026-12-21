@@ -8,6 +8,14 @@
 // both in the format they keep, and the pictures that scripts/diagrams.sh draws into
 // docs/images/diagrams, whose code Mermaid writes and the next drawing writes again.
 //
+// It leaves out every other file of the blueprint as well, as the list in
+// .github/blueprint/owned.txt has them, and reads this file only for its settings: the
+// step "Lint the code of the blueprint" of the check lint checks them with the Biome
+// of the blueprint, from .github/biome-package-lock.json, and the same rules. So a
+// newer Biome of the project, which Renovate brings, fails on no file that the
+// project can't change, as Biome 2.6 did on the Markdown and the YAML, and the update
+// of the blueprint brings its Biome with its files.
+//
 // Biome leaves the format of the manifest of an extension alone. release-please
 // writes the version into it on every release pull request and puts each item of an
 // array on a line of its own, where Biome would keep a short array on one line, and
@@ -15,6 +23,14 @@
 // scripts/check-manifest.mjs checks its content.
 //
 // The blueprint keeps this file current: https://github.com/Dennis-Otto/repo-blueprint
+[#- The files of the blueprint outside .github/, other than Markdown and YAML, which
+    Biome leaves out anyway, and this file, which Biome reads in any case: an override
+    below turns everything off for it. -#]
+[%- set owned -%][% include "template/.github/blueprint/owned.txt.jinja" %][%- endset -%]
+[%- set blueprint = namespace(files=[]) -%]
+[%- for path in owned.split("\n") if path and not path.startswith(("#", ".github/")) and not path.endswith((".md", ".yml", ".yaml")) and path != "biome.jsonc" -%]
+[%- set blueprint.files = blueprint.files + [path] -%]
+[%- endfor %]
 {
   "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
   "vcs": {
@@ -32,9 +48,24 @@
       "!**/*.yml",
       "!**/*.yaml",
       "!docs/images/diagrams"
+[%- for path in blueprint.files %],
+      {= ("!" ~ path) | to_json =}
+[%- endfor %]
     ]
   },
   "overrides": [
+    {
+      "includes": ["biome.jsonc"],
+      "formatter": {
+        "enabled": false
+      },
+      "linter": {
+        "enabled": false
+      },
+      "assist": {
+        "enabled": false
+      }
+    },
     {
       "includes": ["extension/manifest.json"],
       "formatter": {

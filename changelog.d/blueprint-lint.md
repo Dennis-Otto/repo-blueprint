@@ -1,0 +1,3 @@
+### Bug fixes
+
+- **A newer Ruff no longer fails on the code of the blueprint:** the Ruff of a Python project, which Renovate keeps current, leaves out the Python code of the blueprint in `.github/`, such as `.github/blueprint/` and `.github/blueprint.py`, which the project can't change, and the check *lint* checks that code in every kind of project with the Ruff and the settings with which the blueprint checked it before its release, from the new `.github/ruff-requirements.txt`. So an update of Ruff with a new rule, such as F402 in Ruff 0.17.7, fails only on the code of the project, which the fix bot fixes in the same pull request, and merges by itself. A Python file of the project's own in `.github/` keeps the settings of `pyproject.toml`.
