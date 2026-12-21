@@ -2056,6 +2056,7 @@ jobs:
           NAME: ${{ github.event.workflow_run.name }}
           BRANCH: ${{ github.event.workflow_run.head_branch }}
           HEAD: ${{ github.event.workflow_run.head_sha }}
+          INSTEAD: the fix of the update didn't start, and a person fixes it
         # A run that the job rerun started again decides at its own end, which starts
         # this job once more. GitHub starts a workflow that the token of a job
         # dispatches. A call that GitHub fails, as in an outage, tries again.
@@ -2066,7 +2067,6 @@ jobs:
             echo "$NAME runs again, so its end decides whether the engine writes a fix." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          INSTEAD="the fix of the update didn't start; a person fixes it"
           once gh workflow run renovate-fix.yml --field run="$RUN" --field attempt="$ATTEMPT" --field branch="$BRANCH" --field head="$HEAD"
           echo "$NAME failed for good, so the fix of the Renovate update decides whether the engine writes a fix." >> "$GITHUB_STEP_SUMMARY"
       - name: Wait until Harden-Runner has removed Docker
