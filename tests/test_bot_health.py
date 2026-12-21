@@ -5549,6 +5549,17 @@ def test_the_daily_look_ticks_the_box_of_a_refresh_once_each_version_it_held_is_
     assert writes(github) == []
 
 
+def test_the_daily_look_counts_a_version_from_the_minute_that_it_is_a_week_old(
+    github: FakeGitHub, tmp_path: Path
+) -> None:
+    held_refresh(github, ready=NOW)
+
+    summary, _ = sweep(api_of(github), REPO, tmp_path, NOW)
+
+    assert TICKED in github.pulls[0]["body"]
+    assert "a week old since 2026-10-13 12:00 UTC: ticked" in summary
+
+
 @pytest.mark.parametrize(
     "ready",
     [None, NOW + timedelta(days=2), NOW - timedelta(days=4)],
@@ -5604,6 +5615,11 @@ WAITS = (
             f"{WAITS}`main` has moved on since a build at least 20 hours old.",
         ),
         (
+            # A week old at the minute of the build: the build had it already.
+            {"built": NOW - timedelta(days=2), "ready": NOW - timedelta(days=2)},
+            f"{WAITS}`main` has moved on since a build at least 20 hours old.",
+        ),
+        (
             {"box": "x"},
             "- #23 `renovate/lock-file-maintenance`: only the age of what it brings "
             "holds it, and Renovate builds it anew in its next run, as its box for a "
@@ -5620,6 +5636,7 @@ WAITS = (
         "main within the day",
         "a young version",
         "an old version",
+        "a version old at the build",
         "the box ticked",
         "the label rebase",
     ],
