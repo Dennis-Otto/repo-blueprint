@@ -1,7 +1,7 @@
 # The terminal that records a copy of the blueprint for the documentation:
 # scripts/docs-pictures.sh plays copier-copy.tape in the VHS of this image, with git
 # and the Copier of the blueprint bot. Renovate keeps it current.
-FROM ghcr.io/charmbracelet/vhs:v2.0.0@sha256:7aeb3b71e4bb872e0177b6945a622c252ee9ced46b7a0007ede1b96c557799ca
+FROM ghcr.io/charmbracelet/vhs:v2.0.1@sha256:fa3ee7d3a83ff04336b62cb9071ba81ad6a8ef3f55942d15b3d3cc40252b961c
 
 # Copier clones the blueprint with git, and gifsicle makes the GIF smaller. Debian
 # leaves the packages of its own Python to apt, so Copier gets a venv of its own.

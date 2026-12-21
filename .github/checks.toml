@@ -1735,18 +1735,31 @@ the CI each one is an annotation at its line. Psalm may
 also have stopped because `nextcloud/ocp` no longer has a method that
 `.github/psalm/NextcloudTaintPlugin.php` names; the log names that method then."""
 why = """Psalm catches bugs that the tests miss, before they reach a Nextcloud server."""
-fix = """Fix each line that Psalm names; its documentation explains every issue. A method
+fix = """Fix each line that Psalm names; its documentation explains every issue. What a
+newer Psalm finds needless or out of date in a docblock or a cast, the fix bot fixes
+with Psalter, the fixer of Psalm: `UnnecessaryVarAnnotation`, `RedundantCast`,
+`LegacySyntax`, `MismatchingDocblockParamType` and `MismatchingDocblockReturnType`,
+whose fixes change neither what the code does nor a type that it declares. Every other
+issue stays with a person, such as `InvalidNullableReturnType`, whose fix by Psalter
+would widen a declared type that the callers rely on. A method
 that the plugin names and `nextcloud/ocp` lost is the blueprint's to adapt: report
 it there, and keep the update of `nextcloud/ocp` until a release of the blueprint
 does. For `MissingExtensionRequirement`, the code calls a PHP extension that
 `composer.json` doesn't declare: add it to `require`, such as with
 `composer require --no-update 'ext-filter:*'`, or to `suggest` when the code checks
 `extension_loaded()` first, then run `composer update --lock`, in a pull request of
-the app's own, never on the branch of Renovate. Psalm runs alone with:"""
-commands = ["vendor/bin/psalm --no-cache"]
+the app's own, never on the branch of Renovate. Psalter, and Psalm alone, run with:"""
+commands = [
+  "vendor/bin/psalm --alter --issues=UnnecessaryVarAnnotation,RedundantCast,LegacySyntax,MismatchingDocblockParamType,MismatchingDocblockReturnType --no-cache",
+  "vendor/bin/psalm --no-cache",
+]
 docs = "https://psalm.dev/docs/running_psalm/issues/"
-autofix = """Only a person knows which type is right, and whether the app requires an
-extension that Psalm names or only suggests it."""
+# Psalter, with those of the issues of fix that the Psalm of the app knows how to fix:
+# an issue that it doesn't know makes it fix nothing, as LegacySyntax before 7.31.
+autofix = [
+  "vendor/bin/psalm --alter --no-cache --no-progress --issues=\"$(vendor/bin/psalm --alter --list-supported-issues | tr , '\\n' | grep -x -e UnnecessaryVarAnnotation -e RedundantCast -e LegacySyntax -e MismatchingDocblockParamType -e MismatchingDocblockReturnType | paste -s -d , -)\"",
+]
+writes = ["**/*.php"]
 
 [step."Psalm taint canary"]
 rerun = false
