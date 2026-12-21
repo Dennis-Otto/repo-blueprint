@@ -1,6 +1,6 @@
 # Downstream is a required check, which holds a change until the update of every repository passes
 
-- Status: accepted
+- Status: accepted, amended by [1430](1430-the-blueprint-bot-keeps-the-higher-version-of-a-pin-that-conflicts.md), with which an update that conflicts only in the versions of pins passes, since the blueprint bot keeps the higher version of each
 - Date: 2026-12-21
 - Amends [0039](0039-try-every-change-on-the-repositories-that-take-the-blueprint.md), [1166](1166-downstream-runs-the-checks-of-each-repository-on-its-update.md), whose option 4 it takes, and [1169](1169-every-conflict-that-a-pull-request-brings-fails-downstream.md)
 
