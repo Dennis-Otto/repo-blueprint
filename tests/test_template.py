@@ -13687,7 +13687,7 @@ def test_the_weekly_refresh_of_the_lock_files_merges_by_itself_from_versions_a_w
     blueprint = "blueprint.py" if kind == "blueprint" else ".github/blueprint.py"
     # After the refresh of npm, blueprint.py builds each of its lock files again from
     # that of main, so that it takes back no version of main and moves no package
-    # that a package.json names (decision 1398), and then, as after every update of
+    # that a package.json names (decision 1399), and then, as after every update of
     # npm, removes an override that npm no longer needs, in that order: the tasks of
     # the last rule replace those of the others, as Renovate merges postUpgradeTasks,
     # and Renovate runs each distinct task of the updates of a branch once.
@@ -13714,7 +13714,7 @@ def test_the_weekly_refresh_of_the_lock_files_merges_by_itself_from_versions_a_w
     assert shared["rebaseWhen"] == "behind-base-branch"
     # After the refresh of Composer, blueprint.py builds each composer.lock again from
     # that of main, so that each package that composer.json names waits for its own
-    # update, such as a new Psalm (decision 1398).
+    # update, such as a new Psalm (decision 1399).
     composer = refresh_of(shared, own, "composer")
     assert composer.pop("postUpgradeTasks") == {
         "commands": [f"python3 {blueprint} locks --refresh"],

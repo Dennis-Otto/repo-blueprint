@@ -1,6 +1,6 @@
 # A young version of main stays in the refresh, and a refresh that takes one back holds
 
-- Status: accepted, amended by [1398](1398-the-refresh-moves-only-what-no-update-of-its-own-moves.md), with which a young version of `main` stays in the refresh of npm as well
+- Status: accepted, amended by [1399](1399-the-refresh-moves-only-what-no-update-of-its-own-moves.md), with which a young version of `main` stays in the refresh of npm as well
 - Date: 2026-11-17
 
 ## Context

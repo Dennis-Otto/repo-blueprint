@@ -31,7 +31,7 @@ resolves every other package anew, with --before= the cutoff: it keeps what the 
 file holds without asking the registry, also a version younger than that, and takes for
 each other package the newest version of its range that is a week old, which is no older
 than that of main, a week old as well. npm writes only the lock file and runs no script
-of a package (decision 1398)."""
+of a package (decision 1399)."""
 
 from __future__ import annotations
 

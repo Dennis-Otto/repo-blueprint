@@ -269,7 +269,7 @@
       // of Playwright, and move each package that a package.json names, whose own
       // update brings it a week old, where the fix bot may adapt the code to a new
       // formatter. Those stay as main has them, and npm takes every other package
-      // anew from versions a week old (decision 1398 of the blueprint). Then it
+      // anew from versions a week old (decision 1399 of the blueprint). Then it
       // removes the overrides that the refresh made needless, as after every update
       // of npm: the tasks of a later rule replace those of an earlier one.
       matchManagers: ["npm"],
@@ -291,7 +291,7 @@
       // Composer moves each package that composer.json names to its newest version,
       // of any age, so that a new Psalm held the refresh, and the own update of such
       // a package never came. Those stay as main has them, for their own update, and
-      // Composer moves every other package (decision 1398 of the blueprint).
+      // Composer moves every other package (decision 1399 of the blueprint).
       matchManagers: ["composer"],
       matchUpdateTypes: ["lockFileMaintenance"],
       postUpgradeTasks: {

@@ -18,7 +18,7 @@ Composer move every other package of the lock file of main, by naming them to
 `composer update`: Composer keeps each package that the command doesn't name as the lock
 file has it, as long as the others allow, and takes for each named one the newest
 version that fits. It writes only the lock file and runs no script or plugin, as Renovate
-runs Composer (decision 1398)."""
+runs Composer (decision 1399)."""
 
 from __future__ import annotations
 

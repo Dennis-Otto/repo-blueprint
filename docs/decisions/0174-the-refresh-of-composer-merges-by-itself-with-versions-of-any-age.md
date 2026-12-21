@@ -1,6 +1,6 @@
 # The refresh of Composer merges by itself, with versions of any age
 
-- Status: accepted, amended by [1398](1398-the-refresh-moves-only-what-no-update-of-its-own-moves.md), with which the refresh of Composer keeps each package that an update of its own moves as `main` has it
+- Status: accepted, amended by [1399](1399-the-refresh-moves-only-what-no-update-of-its-own-moves.md), with which the refresh of Composer keeps each package that an update of its own moves as `main` has it
 - Date: 2026-11-17
 
 ## Context

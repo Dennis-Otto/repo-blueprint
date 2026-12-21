@@ -18,7 +18,7 @@ is in that lock file, whose versions the check dates (decision 1297). Any other 
 of a package.json holds the refresh. A version of main that the refresh replaces only
 with versions released before it, such as the fix of a vulnerability that npm's
 refresh resolves back when `blueprint.py locks --refresh` can't build it again from
-main (decision 1398), holds it for as long as it does, however old that version is.
+main (decision 1399), holds it for as long as it does, however old that version is.
 
 The refresh of Composer merges by itself with versions of any age (decision 0174):
 Composer has no cooldown, and the time of a version in composer.lock comes from

@@ -573,7 +573,7 @@ Renovate and `blueprint.py locks --refresh` keep the refresh to that age, and th
 command keeps a young version of `main` as it is; a younger version comes when the
 project asks for one, such as the fix of a vulnerability in `package.json`, or when
 the compile of the refresh failed. The command builds the refresh of npm again from
-`main` as well, keeping each package that a `package.json` names (decision 1398); when
+`main` as well, keeping each package that a `package.json` names (decision 1399); when
 npm can't, the refresh resolves each range anew and may take back a young version of
 `main` within the range, such as the fix of a vulnerability, also once the fix is a
 week old, so the check holds it for as long as it does. A `package.json` from which
@@ -584,7 +584,7 @@ it shows each version that npm takes without them, and the check dates those
 publishes a version sets its time in `composer.lock`, so nothing dates it, and the
 summary of the check names each one (decision 0174); the command keeps each
 package that `composer.json` names as `main` has it, for its own update (decision
-1398)."""
+1399)."""
 fix = """Nothing to do. The notice *When the refresh may pass* of the check names the
 minute from which each version that holds the refresh is a week old: the nightly look
 of the bot-health bot then ticks the box for a rebase, and Renovate builds the refresh

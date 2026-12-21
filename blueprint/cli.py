@@ -1702,7 +1702,7 @@ def locks_refresh_command(root: Path) -> int:
     """The lock files of pip-compile, npm and Composer that Renovate's weekly refresh
     wrote anew, again from versions at least a week old, and from main as far as
     another update moves a package: Renovate runs it in the branch of the refresh,
-    after it wrote them (decisions 0137 and 1398)."""
+    after it wrote them (decisions 0137 and 1399)."""
     npm_names = npm_refresh.refreshed(root)
     composer_names = composer_refresh.refreshed(root)
     results = []
@@ -1777,7 +1777,7 @@ def npm_refresh_command(root: Path, names: list[str]) -> int:
     """The lock files of npm of names, which Renovate's weekly refresh wrote anew, built
     again from those of HEAD: what a package.json names and the versions of HEAD
     younger than a week stay, and npm takes every other package from versions at least
-    a week old (decision 1398)."""
+    a week old (decision 1399)."""
     npm = shutil.which("npm")
     if npm is None:
         print(
@@ -1848,7 +1848,7 @@ def npm_refresh_command(root: Path, names: list[str]) -> int:
 def composer_refresh_command(root: Path, names: list[str]) -> int:
     """The lock files of Composer of names, which Renovate's weekly refresh wrote anew,
     built again from those of HEAD: each package that composer.json names and its own
-    update moves stays, and Composer moves every other one (decision 1398)."""
+    update moves stays, and Composer moves every other one (decision 1399)."""
     composer = shutil.which("composer")
     if composer is None:
         print(
