@@ -7,6 +7,16 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.32.3](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.32.2...v1.32.3) (2026-12-21)
+
+### Bug fixes
+
+* **deps:** lock file maintenance ([#1358](https://github.com/Dennis-Otto/repo-blueprint/issues/1358)) ([7af8b29](https://github.com/Dennis-Otto/repo-blueprint/commit/7af8b299f8a479632e9edf6e006372a164f37051))
+* **deps:** update dependency infection/infection to v0.35.16 ([#1388](https://github.com/Dennis-Otto/repo-blueprint/issues/1388)) ([606e304](https://github.com/Dennis-Otto/repo-blueprint/commit/606e3048b611218dcf0fb1b857946248688e4eea))
+* **deps:** update dependency nextcloud/server to v35.0.4 ([#1389](https://github.com/Dennis-Otto/repo-blueprint/issues/1389)) ([7e2656f](https://github.com/Dennis-Otto/repo-blueprint/commit/7e2656f0a66481102eada1f6550d79e2402abfe5))
+* **deps:** update dependency playwright-core to v1.66.1 ([#1390](https://github.com/Dennis-Otto/repo-blueprint/issues/1390)) ([ddcb86f](https://github.com/Dennis-Otto/repo-blueprint/commit/ddcb86ff41998940ddf931d295c21a962cf0a0cb))
+* **deps:** update dependency pytest-homeassistant to v2026.12.2 ([#1391](https://github.com/Dennis-Otto/repo-blueprint/issues/1391)) ([c588601](https://github.com/Dennis-Otto/repo-blueprint/commit/c58860142c9fcce058c05ab935ad730ac2527dff))
+
 ## [1.32.2](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.32.1...v1.32.2) (2026-12-20)
 
 ### Bug fixes
