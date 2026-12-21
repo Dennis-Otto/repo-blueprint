@@ -60,8 +60,8 @@ autofix of its own."""
 title = "The linters"
 problem = """A step of the check failed before its linters ran, such as the checkout of
 the pull request. When a linter fails, the PR coach explains that linter instead:
-the workflows, the licenses, the Markdown, the issue assistant, the sign-off or the
-files of the blueprint."""
+the workflows, the licenses, the Markdown, the code of the blueprint, the issue
+assistant, the sign-off or the files of the blueprint."""
 why = """The linters run in one job, which takes one runner instead of one each; they
 report only once the job got that far."""
 fix = """Run the check again; if it fails at the same step, the log of the check says
@@ -152,6 +152,28 @@ Node 22 or newer or with Docker:"""
 commands = ["bash scripts/markdownlint.sh --fix"]
 docs = "CONTRIBUTING.md#coding-standards"
 autofix = ["bash scripts/markdownlint.sh --fix"]
+
+[check.blueprint-code]
+title = "The code of the blueprint"
+problem = """The Python code of the blueprint in `.github/`, such as `.github/blueprint/`
+and `.github/blueprint.py`, isn't in the format of Ruff or breaks one of its rules, with
+the Ruff of `.github/ruff-requirements.txt` and the settings of
+`.github/blueprint/ruff.toml`, those with which the blueprint checks the code before
+its release; the log shows the diff or names each line. The Ruff of this project
+leaves this code out."""
+why = """The code runs the bots and the checks of this repository. It comes from the
+blueprint as it is, so a finding means that a pull request changed a file of the
+blueprint, which the check *The files of the blueprint* names as well, or that the
+release brought it so."""
+fix = """Undo the change of the file, or report the finding to the blueprint, which fixes
+it in a release:"""
+commands = [
+  "git fetch https://github.com/{repo}.git main",
+  "git checkout FETCH_HEAD -- FILE",
+]
+docs = "https://github.com/Dennis-Otto/repo-blueprint/issues"
+autofix = """The code belongs to the blueprint: its fix is a release of the blueprint,
+and an undone change is the decision of the author of the pull request."""
 
 [check.diagrams]
 title = "The diagrams"
@@ -572,16 +594,19 @@ hijacked account is usually found and withdrawn before it reaches the repository
 Renovate and `blueprint.py locks --refresh` keep the refresh to that age, and the
 command keeps a young version of `main` as it is; a younger version comes when the
 project asks for one, such as the fix of a vulnerability in `package.json`, or when
-the compile of the refresh failed. npm's refresh resolves each range anew and can't
-keep a young version of `main` within the range, such as the fix of a vulnerability;
-it would take that fix back, also once the fix is a week old, so the check holds it
-for as long as it does. A `package.json` from which the refresh only takes out entries
-of `overrides`, as Renovate does with an override that the refresh made needless
-(decision 1112), passes: the `package-lock.json` beside it shows each version that npm
-takes without them, and the check dates those (decision 1297). The refresh of
-Composer passes with versions of any age:
-whoever publishes a version sets its time in `composer.lock`, so nothing dates it, and
-the summary of the check names each one (decision 0174)."""
+the compile of the refresh failed. The command builds the refresh of npm again from
+`main` as well, keeping each package that a `package.json` names (decision 1399); when
+npm can't, the refresh resolves each range anew and may take back a young version of
+`main` within the range, such as the fix of a vulnerability, also once the fix is a
+week old, so the check holds it for as long as it does. A `package.json` from which
+the refresh only takes out entries of `overrides`, as Renovate does with an override
+that the refresh made needless (decision 1112), passes: the `package-lock.json` beside
+it shows each version that npm takes without them, and the check dates those
+(decision 1297). The refresh of Composer passes with versions of any age: whoever
+publishes a version sets its time in `composer.lock`, so nothing dates it, and the
+summary of the check names each one (decision 0174); the command keeps each
+package that `composer.json` names as `main` has it, for its own update (decision
+1399)."""
 fix = """Nothing to do. The notice *When the refresh may pass* of the check names the
 minute from which each version that holds the refresh is a week old: the nightly look
 of the bot-health bot then ticks the box for a rebase, and Renovate builds the refresh
@@ -1592,7 +1617,9 @@ autofix = """A finding of ShellCheck needs a person, who knows what the script s
 [step.Ruff]
 rerun = false
 problem = """The Python code isn't in the format of Ruff, or breaks one of the rules of
-Ruff that `pyproject.toml` selects; the log shows the diff or names each line."""
+Ruff that `pyproject.toml` selects; the log shows the diff or names each line. In a
+repository made from the blueprint, the code of the blueprint in `.github/` is left
+out: the check *lint* checks it with the Ruff of the blueprint."""
 why = """One format and one set of rules keep the code readable for everyone and catch
 bugs, such as an unused variable or a mutable default, before they run."""
 fix = """Let Ruff fix what it can and format the code, then fix the rest by hand:"""
