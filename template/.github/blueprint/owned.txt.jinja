@@ -38,6 +38,7 @@
 .github/blueprint/checklist.py
 .github/blueprint/cli.py
 .github/blueprint/coach.py
+.github/blueprint/composer_refresh.py
 .github/blueprint/coverage_comment.py
 .github/blueprint/decisions.py
 .github/blueprint/dependabot.py
@@ -53,6 +54,7 @@
 .github/blueprint/mutation.py
 .github/blueprint/notices.py
 .github/blueprint/npm_overrides.py
+.github/blueprint/npm_refresh.py
 .github/blueprint/outage.py
 .github/blueprint/overrides.py
 .github/blueprint/owned.txt
@@ -122,6 +124,10 @@
 .github/renovate-global.json5
 [%- endif %]
 .github/repository.toml
+.github/ruff-requirements.txt
+[%- if stack in ['python', 'home-assistant'] %]
+.github/ruff.toml
+[%- endif %]
 .github/screenshots-browser-requirements.txt
 .github/screenshots-requirements.txt
 .github/sign-tag.sh

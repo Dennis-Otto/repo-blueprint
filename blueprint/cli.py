@@ -26,6 +26,7 @@ from blueprint import (
     advisories,
     annotate,
     best_practices,
+    composer_refresh,
     decisions,
     dependabot,
     ending,
@@ -33,6 +34,7 @@ from blueprint import (
     locks,
     mutation,
     npm_overrides,
+    npm_refresh,
     screenshots,
     translations,
     versions,
@@ -1697,9 +1699,25 @@ def npm_overrides_needless(
 
 
 def locks_refresh_command(root: Path) -> int:
+    """The lock files of pip-compile, npm and Composer that Renovate's weekly refresh
+    wrote anew, again from versions at least a week old, and from main as far as
+    another update moves a package: Renovate runs it in the branch of the refresh,
+    after it wrote them (decisions 0137 and 1399)."""
+    npm_names = npm_refresh.refreshed(root)
+    composer_names = composer_refresh.refreshed(root)
+    results = []
+    if locks.refreshed(root) or not (npm_names or composer_names):
+        results.append(pip_refresh_command(root))
+    if npm_names:
+        results.append(npm_refresh_command(root, npm_names))
+    if composer_names:
+        results.append(composer_refresh_command(root, composer_names))
+    return max(results)
+
+
+def pip_refresh_command(root: Path) -> int:
     """The lock files of pip-compile that Renovate's weekly refresh moved to the newest
-    versions, compiled again from versions at least a week old: Renovate runs it in
-    the branch of the refresh, after it compiled them (decision 0137)."""
+    versions, compiled again from versions at least a week old (decision 0137)."""
     names = locks.refreshed(root)
     if not names:
         print("No lock file of pip-compile differs from HEAD: the refresh moved none.")
@@ -1753,6 +1771,125 @@ def locks_refresh_command(root: Path) -> int:
         "Renovate reports it instead of an empty commit, and its next run tries again."
     )
     return 1
+
+
+def npm_refresh_command(root: Path, names: list[str]) -> int:
+    """The lock files of npm of names, which Renovate's weekly refresh wrote anew, built
+    again from those of HEAD: what a package.json names and the versions of HEAD
+    younger than a week stay, and npm takes every other package from versions at least
+    a week old (decision 1399)."""
+    npm = shutil.which("npm")
+    if npm is None:
+        print(
+            "npm is not installed here, so the refresh of npm stays as Renovate wrote "
+            "it; Renovate installs Node with npm for this command by the rule of the "
+            "refresh."
+        )
+        return 1
+    now = datetime.now(UTC)
+    failed = False
+    unanswered: list[str] = []
+    for name in names:
+        found = npm_refresh.rebuild(
+            root,
+            name,
+            npm_refresh.npm_before(npm),
+            now,
+            lambda package, version: lock_age.npm_released(package, version, None),
+        )
+        unanswered += found.unanswered
+        if found.note:
+            print(f"{name}: left as Renovate refreshed it, for {found.note}.")
+            continue
+        if found.failure:
+            failed = True
+            print(f"{name}: npm can't build it again from versions a week old:")
+            print(found.failure)
+            continue
+        young = (
+            f", and {', '.join(found.young)} of main, which is younger than a week "
+            "or which the registry can't date"
+            if found.young
+            else ""
+        )
+        print(
+            f"{name}: built again from main, from versions at least a week old; it "
+            f"keeps the {found.named} package(s) that a package.json names as main "
+            f"has them{young}."
+        )
+        if found.content != (root / name).read_bytes():
+            npm_refresh.write(root, found)
+    if failed:
+        print(
+            "The refresh keeps these lock files as Renovate wrote them, and the check "
+            "dependency-review holds its pull request while one of them takes back a "
+            "version of main or brings one younger than a week."
+        )
+        return 1
+    if not unanswered:
+        return 0
+    versions = ", ".join(sorted(set(unanswered)))
+    if npm_refresh.refreshed(root):
+        print(
+            f"The registry of npm gave no answer about {versions}, which stays as "
+            "HEAD has it."
+        )
+        return 0
+    # As for pip-compile, a failure instead of an empty commit (decision 1130).
+    print(
+        f"The registry of npm gave no answer about {versions}, so the refresh kept it "
+        "as HEAD has it, and no lock file differs from HEAD any more. The refresh "
+        "fails, so that Renovate reports it instead of an empty commit, and its next "
+        "run tries again."
+    )
+    return 1
+
+
+def composer_refresh_command(root: Path, names: list[str]) -> int:
+    """The lock files of Composer of names, which Renovate's weekly refresh wrote anew,
+    built again from those of HEAD: each package that composer.json names and its own
+    update moves stays, and Composer moves every other one (decision 1399)."""
+    composer = shutil.which("composer")
+    if composer is None:
+        print(
+            "Composer is not installed here, so the refresh of Composer stays as "
+            "Renovate wrote it; Renovate installs PHP with Composer for this command "
+            "by the rule of the refresh."
+        )
+        return 1
+    failed = False
+    for name in names:
+        found = composer_refresh.rebuild(
+            root, name, composer_refresh.composer_update(composer)
+        )
+        if found.note:
+            print(f"{name}: left as Renovate refreshed it, for {found.note}.")
+            continue
+        if found.failure:
+            failed = True
+            print(f"{name}: Composer can't build it again from main:")
+            print(found.failure)
+            continue
+        if not found.kept:
+            print(
+                f"{name}: the refresh moves no package that composer.json names, so "
+                "it stays as Renovate wrote it."
+            )
+            continue
+        print(
+            f"{name}: built again from main; it keeps {', '.join(found.kept)}, which "
+            "composer.json names and its own update moves, and lets Composer move the "
+            f"{found.moved} other package(s)."
+        )
+        if found.content != (root / name).read_bytes():
+            composer_refresh.write(root, found)
+    if failed:
+        print(
+            "The refresh keeps these lock files as Renovate wrote them, with the "
+            "newest version of each package that composer.json names."
+        )
+        return 1
+    return 0
 
 
 def locks_age_command(base: str, root: Path) -> int:
@@ -2101,8 +2238,8 @@ def actions_command(api: Api, root: Path, path: Path) -> int:
             "GitHub blocks these workflows in a public repository from 2 December"
             f" 2026, as {TARGET} of [actions] of {config} lacks them:"
         )
-        for annotation in blocked:
-            print(f"- {annotation.message}")
+        for stopped in blocked:
+            print(f"- {stopped.message}")
     if os.environ.get("GITHUB_ACTIONS") == "true":
         print("\n".join(annotate.commands(annotations + blocked)))
     return 1
@@ -3294,8 +3431,10 @@ def add_locks_parsers(
     locks_parser.add_argument(
         "--refresh",
         action="store_true",
-        help="compile the lock files that differ from HEAD again from versions at "
-        "least a week old, as Renovate runs it after its weekly refresh",
+        help="compile the lock files of pip-compile and build those of npm that "
+        "differ from HEAD again from versions at least a week old, and those of npm "
+        "and Composer from HEAD as far as another update moves a package, as "
+        "Renovate runs it after its weekly refresh",
     )
     locks_parser.add_argument(
         "--age",

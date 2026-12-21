@@ -136,6 +136,7 @@ from blueprint.dependency_release import DAILY
 from blueprint.dependency_review import BLUEPRINT_ACTIONS, project_entries
 from blueprint.fixes import fixers, signed_off, watched
 from blueprint.github import Api, GitHubError
+from blueprint.locks import PATTERN as LOCK_FILES
 from blueprint.locks import why_renovate_skips
 from blueprint.migrate import (
     ISSUE_ASSISTANT,
@@ -3606,6 +3607,187 @@ def test_the_settings_tool_keeps_the_ruff_settings_of_the_blueprint() -> None:
 
     assert own.pop("src") == [".."]
     assert own == pyproject["tool"]["ruff"]
+
+
+def python_of_the_blueprint(project: Path) -> list[str]:
+    """The Python files of the blueprint in a project, as its owned.txt lists them."""
+    owned = (project / ".github/blueprint/owned.txt").read_text(encoding="utf-8")
+    return [
+        path
+        for path in owned.splitlines()
+        if path.endswith(".py") and (project / path).is_file()
+    ]
+
+
+def ruff(project: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
+    """The Ruff of the blueprint in the project, as its own check runs it."""
+    return subprocess.run(
+        [sys.executable, "-m", "ruff", *arguments],
+        cwd=project,
+        capture_output=True,
+        encoding="utf-8",
+        check=False,
+    )
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_the_lint_takes_the_ruff_with_which_the_blueprint_checks_its_code(
+    projects: dict[str, Path], kind: str
+) -> None:
+    project = projects[kind]
+    lock = (project / ".github/ruff-requirements.txt").read_text(encoding="utf-8")
+    development = (ROOT / "requirements-dev.txt").read_text(encoding="utf-8")
+    # The entry of Ruff of requirements-dev.txt, with each of its hashes, and nothing
+    # else: Ruff needs no other package.
+    entry = re.search(
+        r"^ruff==\S+ \\\n(?:    --hash=\S+ \\\n)*    --hash=\S+\n", development, re.M
+    )
+    assert entry
+    assert lock.endswith(f"/repo-blueprint\n{entry[0]}")
+    assert [line for line in lock.splitlines() if not line.startswith("#")] == entry[
+        0
+    ].splitlines()
+    assert lock.count("--hash=sha256:") > 10
+    # Renovate of the project leaves it alone: it is no lock file of pip-compile,
+    # whose name begins with requirements, and pip_requirements is off.
+    assert not LOCK_FILES.search(".github/ruff-requirements.txt")
+    owned = (project / ".github/blueprint/owned.txt").read_text(encoding="utf-8")
+    assert ".github/ruff-requirements.txt\n" in owned
+    # The step takes the settings of .github/blueprint/, those of the blueprint.
+    assert (project / ".github/blueprint/ruff.toml").read_text(encoding="utf-8") == (
+        ROOT / "blueprint/ruff.toml"
+    ).read_text(encoding="utf-8")
+    assert python_of_the_blueprint(project)[0] == ".github/blueprint.py"
+    assert ".github/blueprint/cli.py" in python_of_the_blueprint(project)
+    # Only a Python project has a Ruff of its own, with the settings of pyproject.toml.
+    python = kind in {"home-assistant", "github-action", "python-package"}
+    assert (project / ".github/ruff.toml").is_file() == python
+    assert (".github/ruff.toml\n" in owned) == python
+
+
+@pytest.mark.parametrize("kind", ["home-assistant", "github-action", "python-package"])
+def test_the_ruff_of_a_project_leaves_out_the_code_of_the_blueprint(
+    projects: dict[str, Path], tmp_path: Path, kind: str
+) -> None:
+    project = projects[kind]
+    blueprint = python_of_the_blueprint(project)
+    assert len(blueprint) > 40
+
+    def checked(*arguments: str) -> set[str]:
+        done = ruff(project, "check", "--no-cache", "--show-files", *arguments)
+        assert done.returncode == 0, done.stdout + done.stderr
+        root = project.resolve()
+        return {
+            Path(line).resolve().relative_to(root).as_posix()
+            for line in done.stdout.splitlines()
+            if line.strip()
+        }
+
+    # The Ruff of check.sh, on every file of the project, which the code of its kind
+    # needs, and none of the blueprint.
+    found = checked(".")
+    assert not found & set(blueprint)
+    assert any(path.startswith("tests/") for path in found) or kind == "github-action"
+    assert ".github/ruff.toml" in found
+    # Those in .github/ itself also by the paths that a hook of pre-commit names; for
+    # a file in .github/blueprint/, Ruff takes the settings of the blueprint there, so
+    # a hook leaves the folder out by its own pattern.
+    assert checked("--force-exclude", *blueprint) == {
+        path for path in blueprint if path.startswith(".github/blueprint/")
+    }
+    # A file of the project's own in .github/ keeps the settings of pyproject.toml,
+    # with the root of the repository as the source of its first-party modules, and
+    # the cache of Ruff stays at the root.
+    copy = tmp_path / "project"
+    shutil.copytree(project / ".github", copy / ".github")
+    shutil.copy(project / "pyproject.toml", copy)
+    (copy / "mine").mkdir()
+    (copy / "mine/__init__.py").write_text("", encoding="utf-8")
+    (copy / ".github/scripts").mkdir()
+    (copy / ".github/scripts/own.py").write_text(
+        "import json\n\nimport yaml\n\nimport mine\n\nprint(json, yaml, mine)\n",
+        encoding="utf-8",
+    )
+    # Code of the blueprint that the Ruff of the blueprint would fail on: the Ruff of
+    # the project checks neither its format nor its rules.
+    planted = "import os\nx=1\n"
+    for path in blueprint:
+        (copy / path).write_text(planted, encoding="utf-8")
+    done = ruff(copy, "check", ".")
+    assert done.returncode == 0, done.stdout + done.stderr
+    done = ruff(copy, "format", "--check", ".")
+    assert done.returncode == 0, done.stdout + done.stderr
+    (copy / ".github/scripts/own.py").write_text("import os\n", encoding="utf-8")
+    done = ruff(copy, "check", "--output-format=concise", ".")
+    assert done.returncode == 1
+    assert "own.py:1:8: F401" in done.stdout
+    assert (copy / ".ruff_cache").is_dir()
+    assert not (copy / ".github/.ruff_cache").exists()
+
+
+@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+@pytest.mark.parametrize("finding", [False, True])
+def test_the_lint_checks_the_code_of_the_blueprint_with_its_ruff(
+    projects: dict[str, Path], tmp_path: Path, finding: bool
+) -> None:
+    name = "Lint the code of the blueprint"
+    found = workflow_steps.step("lint.yml", "lint", name)
+    condition = (
+        "${{ !cancelled() && steps.checkout.outcome == 'success' &&"
+        " hashFiles('.github/ruff-requirements.txt') != '' }}"
+    )
+    assert found["if"] == condition
+    assert found["id"] == "blueprint-code"
+    steps = workflow_steps.job("lint.yml", "lint")["steps"]
+    uv = steps[steps.index(found) - 1]
+    assert uv["uses"].startswith("astral-sh/setup-uv@")
+    assert uv["if"] == condition
+    # Every kind of project, which each has the code of the blueprint: a Nextcloud app
+    # without a Ruff of its own as well.
+    workspace = tmp_path / "workspace"
+    shutil.copytree(projects["nextcloud-app"] / ".github", workspace / ".github")
+    if finding:
+        cli = workspace / ".github/blueprint/cli.py"
+        code = cli.read_text(encoding="utf-8")
+        line = code.count("\n") + 4
+        cli.write_text(
+            f"{code}\n\ndef planted() -> None:\n    unused = 1\n", encoding="utf-8"
+        )
+    calls = tmp_path / "calls"
+    calls.touch()
+    # uv makes a folder of a virtual environment whose Ruff is the one of this run.
+    stub = f"""echo "uv $*" >> "{calls.as_posix()}"
+if [[ "$1" == venv ]]; then
+  mkdir -p "$3/bin"
+  printf '#!/usr/bin/env bash\\nexec "%s" -m ruff "$@"\\n' "{Path(sys.executable).as_posix()}" > "$3/bin/ruff"
+  chmod +x "$3/bin/ruff"
+fi
+"""
+
+    done = workflow_steps.run_step(
+        tmp_path, "lint.yml", "lint", name, stubs={"uv": stub}, workspace=workspace
+    )
+
+    runner = (tmp_path / "runner").as_posix()
+    assert calls.read_text(encoding="utf-8").splitlines() == [
+        f"uv venv --quiet {runner}/ruff",
+        f"uv pip install --quiet --python {runner}/ruff --require-hashes"
+        " -r .github/ruff-requirements.txt",
+    ]
+    if finding:
+        assert done.returncode == 1
+        log = done.stdout.replace("\\", "/")
+        assert "::error title=ruff (F841),file=" in log
+        assert f".github/blueprint/cli.py,line={line}," in log
+        # The format of the code is the blueprint's, so only the rule fails.
+        assert "+++ " not in log
+        return
+    assert done.returncode == 0, done.stdout + done.stderr
+    count = len(python_of_the_blueprint(workspace))
+    assert done.stdout.endswith(
+        f", with which the blueprint checks its code, finds nothing in its {count}"
+        " Python files.\n"
+    )
 
 
 def settings_code() -> list[str]:
@@ -13685,9 +13867,12 @@ def test_the_weekly_refresh_of_the_lock_files_merges_by_itself_from_versions_a_w
     # that what merges is what the checks saw; the branch bot keeps it up to date
     # with main, as Renovate does in its window.
     blueprint = "blueprint.py" if kind == "blueprint" else ".github/blueprint.py"
-    # After the refresh of npm, as after every update of npm, blueprint.py removes an
-    # override that npm no longer needs; Renovate runs each distinct task of the
-    # updates of a branch once, so a branch with both runs both commands.
+    # After the refresh of npm, blueprint.py builds each of its lock files again from
+    # that of main, so that it takes back no version of main and moves no package
+    # that a package.json names (decision 1399), and then, as after every update of
+    # npm, removes an override that npm no longer needs, in that order: the tasks of
+    # the last rule replace those of the others, as Renovate merges postUpgradeTasks,
+    # and Renovate runs each distinct task of the updates of a branch once.
     for manager in ("npm", "pip-compile"):
         refresh = refresh_of(shared, own, manager)
         tasks = refresh.pop("postUpgradeTasks", None)
@@ -13701,10 +13886,25 @@ def test_the_weekly_refresh_of_the_lock_files_merges_by_itself_from_versions_a_w
             }
             if manager == "pip-compile"
             else NPM_OVERRIDES_TASKS
-            | {"commands": [f"python3 {blueprint} npm-overrides --fix"]}
+            | {
+                "commands": [
+                    f"python3 {blueprint} locks --refresh",
+                    f"python3 {blueprint} npm-overrides --fix",
+                ]
+            }
         )
     assert shared["rebaseWhen"] == "behind-base-branch"
-    assert refresh_of(shared, own, "composer") == COMPOSER
+    # After the refresh of Composer, blueprint.py builds each composer.lock again from
+    # that of main, so that each package that composer.json names waits for its own
+    # update, such as a new Psalm (decision 1399).
+    composer = refresh_of(shared, own, "composer")
+    assert composer.pop("postUpgradeTasks") == {
+        "commands": [f"python3 {blueprint} locks --refresh"],
+        "fileFilters": ["**/composer.lock"],
+        "executionMode": "branch",
+        "installTools": {"php": {}, "composer": {}, "python": {}},
+    }
+    assert composer == COMPOSER
     for manager in ("poetry", "bundler", "gomod"):
         assert refresh_of(shared, own, manager) == WAITS, manager
     # The age of a refresh, and the command after it, are for the refresh alone: the
@@ -13743,7 +13943,7 @@ def test_the_weekly_refresh_of_the_lock_files_merges_by_itself_from_versions_a_w
         assert ("of pip-compile waits with its refresh" in rule) == (runner == "mend")
     # The command after an update of npm changes no version but what an override
     # held, and keeps the lock file to the versions that it had, so it is the one
-    # task of every update.
+    # task of every update, and the last one of the refresh.
     rules = [*shared["packageRules"], *own.get("packageRules", [])]
     overrides = {
         "matchManagers": ["npm"],
@@ -18192,9 +18392,20 @@ def test_a_check_that_failed_for_good_starts_the_branch_bot() -> None:
     assert quick == OTHER_CHECKS | SCANNER_WORKFLOWS | {"Renovate"}
     rerun = after_the_checks_job("rerun")
     assert quick == left_alone_by_the_flaky_test_bot(rerun) - {"Release"}
+    # A check that passed for the head of a pull request of Renovate from a branch of
+    # this repository starts the job as well: one that Renovate merges itself, with
+    # GitHub's auto-merge off, the bot merges once every check of its head passed.
+    assert (
+        "(github.event.workflow_run.conclusion == 'success' && "
+        "github.event.workflow_run.head_repository.full_name == github.repository && "
+        "startsWith(github.event.workflow_run.head_branch, 'renovate/') && "
+        "contains(github.event.workflow_run.pull_requests.*.head.sha, "
+        "github.event.workflow_run.head_sha))" in condition
+    )
     # The token of the job starts the workflow of the bot, which GitHub runs for a
-    # dispatch of a job's token, and nothing else.
-    assert job["permissions"] == {"actions": "write"}
+    # dispatch of a job's token, and reads whether Renovate merges the pull request of
+    # a check that passed itself.
+    assert job["permissions"] == {"actions": "write", "pull-requests": "read"}
     start = job["steps"][-2]
     assert start["name"] == "Start the branch bot"
     assert start["env"] == {
@@ -18204,7 +18415,17 @@ def test_a_check_that_failed_for_good_starts_the_branch_bot() -> None:
         "ATTEMPT": "${{ github.event.workflow_run.run_attempt }}",
         "NAME": "${{ github.event.workflow_run.name }}",
         "CONCLUSION": "${{ github.event.workflow_run.conclusion }}",
+        "REVIEWS": "${{ vars.REVIEWS_OF_MAIN }}",
+        "NUMBER": "${{ github.event.workflow_run.pull_requests[0].number }}",
+        "SHA": "${{ github.event.workflow_run.head_sha }}",
+        "INSTEAD": (
+            "the branch bot didn't start; its next run, after a merge or on its "
+            "schedule, merges what Renovate merges itself"
+        ),
     }
+    # It asks GitHub as every bot in bash does, and sits out an outage.
+    assert 'eval "$OUTAGE"' in start["run"]
+    assert '"$REVIEWS" != on' in start["run"]
     assert "${{" not in start["run"]
     # A check that failed names its run, so that the bot moves its line on past it; one
     # that passed names none, as the bot then merges what passed.
@@ -18647,6 +18868,7 @@ PARTS = {
         "allowed-actions",
         "reuse",
         "markdown",
+        "blueprint-code",
         "issue-assistant",
         "dco",
         "ownership",
