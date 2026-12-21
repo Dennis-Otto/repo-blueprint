@@ -582,10 +582,13 @@ takes without them, and the check dates those (decision 1297). The refresh of
 Composer passes with versions of any age:
 whoever publishes a version sets its time in `composer.lock`, so nothing dates it, and
 the summary of the check names each one (decision 0174)."""
-fix = """Nothing to do. For a young version that the refresh adds: run the check again
-once each version is a week old. A refresh that takes back a version of `main` holds
-however old that version is: Renovate builds it anew in its next weekly window, the
-next Monday, from the versions a week old by then, which keep the version of `main`.
+fix = """Nothing to do. The notice *When the refresh may pass* of the check names the
+minute from which each version that holds the refresh is a week old: the nightly look
+of the bot-health bot then ticks the box for a rebase, and Renovate builds the refresh
+anew from `main`, from the versions a week old by then, which keep a version of `main`
+that it took back. The look ticks it as well once `main` has moved on since a build
+at least 20 hours old, at most once a day (decision 1398); tick it yourself to be
+quicker. Running the check again helps only a young version that the refresh adds.
 The fix of a vulnerability of a package that a manifest such as `package.json`
 names comes at once anyway, in a pull request of its own; that of an indirect one
 comes with the refresh, or with an override while the packages that ask for it allow
@@ -1732,18 +1735,31 @@ the CI each one is an annotation at its line. Psalm may
 also have stopped because `nextcloud/ocp` no longer has a method that
 `.github/psalm/NextcloudTaintPlugin.php` names; the log names that method then."""
 why = """Psalm catches bugs that the tests miss, before they reach a Nextcloud server."""
-fix = """Fix each line that Psalm names; its documentation explains every issue. A method
+fix = """Fix each line that Psalm names; its documentation explains every issue. What a
+newer Psalm finds needless or out of date in a docblock or a cast, the fix bot fixes
+with Psalter, the fixer of Psalm: `UnnecessaryVarAnnotation`, `RedundantCast`,
+`LegacySyntax`, `MismatchingDocblockParamType` and `MismatchingDocblockReturnType`,
+whose fixes change neither what the code does nor a type that it declares. Every other
+issue stays with a person, such as `InvalidNullableReturnType`, whose fix by Psalter
+would widen a declared type that the callers rely on. A method
 that the plugin names and `nextcloud/ocp` lost is the blueprint's to adapt: report
 it there, and keep the update of `nextcloud/ocp` until a release of the blueprint
 does. For `MissingExtensionRequirement`, the code calls a PHP extension that
 `composer.json` doesn't declare: add it to `require`, such as with
 `composer require --no-update 'ext-filter:*'`, or to `suggest` when the code checks
 `extension_loaded()` first, then run `composer update --lock`, in a pull request of
-the app's own, never on the branch of Renovate. Psalm runs alone with:"""
-commands = ["vendor/bin/psalm --no-cache"]
+the app's own, never on the branch of Renovate. Psalter, and Psalm alone, run with:"""
+commands = [
+  "vendor/bin/psalm --alter --issues=UnnecessaryVarAnnotation,RedundantCast,LegacySyntax,MismatchingDocblockParamType,MismatchingDocblockReturnType --no-cache",
+  "vendor/bin/psalm --no-cache",
+]
 docs = "https://psalm.dev/docs/running_psalm/issues/"
-autofix = """Only a person knows which type is right, and whether the app requires an
-extension that Psalm names or only suggests it."""
+# Psalter, with those of the issues of fix that the Psalm of the app knows how to fix:
+# an issue that it doesn't know makes it fix nothing, as LegacySyntax before 7.31.
+autofix = [
+  "vendor/bin/psalm --alter --no-cache --no-progress --issues=\"$(vendor/bin/psalm --alter --list-supported-issues | tr , '\\n' | grep -x -e UnnecessaryVarAnnotation -e RedundantCast -e LegacySyntax -e MismatchingDocblockParamType -e MismatchingDocblockReturnType | paste -s -d , -)\"",
+]
+writes = ["**/*.php"]
 
 [step."Psalm taint canary"]
 rerun = false

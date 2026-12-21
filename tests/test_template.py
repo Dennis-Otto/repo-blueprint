@@ -9106,6 +9106,258 @@ def test_the_variants_prove_that_psalm_asks_for_an_undeclared_extension(
     ), done.stdout
 
 
+# The issues whose fix by Psalter changes neither what the code does nor a type that
+# it declares, which the fix bot fixes after a newer Psalm found them.
+PSALTER_ISSUES = (
+    "UnnecessaryVarAnnotation",
+    "RedundantCast",
+    "LegacySyntax",
+    "MismatchingDocblockParamType",
+    "MismatchingDocblockReturnType",
+)
+# What Psalm 7.39.0 says that Psalter can fix, with --alter --list-supported-issues.
+PSALTER_SUPPORTED = (
+    "ClassMustBeFinal,MissingOverrideAttribute,InvalidFalsableReturnType,"
+    "InvalidNullableReturnType,InvalidReturnType,LegacySyntax,LessSpecificReturnType,"
+    "MismatchingDocblockParamType,MismatchingDocblockReturnType,"
+    "MissingClosureReturnType,MissingParamType,MissingPropertyType,MissingReturnType,"
+    "ParamNameMismatch,PossiblyUndefinedGlobalVariable,PossiblyUndefinedVariable,"
+    "PossiblyUnusedMethod,PossiblyUnusedProperty,RedundantCast,"
+    "RedundantCastGivenDocblockType,UnusedMethod,UnusedProperty,UnusedVariable,"
+    "UnnecessaryVarAnnotation,UnspecificEqualsAssertion,UnspecificNullAssertion,"
+    "UnspecificBooleanAssertion"
+)
+
+
+def test_the_fix_bot_lets_psalter_fix_what_changes_no_behavior(
+    projects: dict[str, Path],
+) -> None:
+    explained = tomllib.loads(
+        (projects["nextcloud-app"] / ".github/checks.toml").read_text(encoding="utf-8")
+    )
+    step = explained["step"]["Psalm"]
+    # Psalter, with those of the issues that the Psalm of the app knows how to fix.
+    assert step["autofix"] == [
+        'vendor/bin/psalm --alter --no-cache --no-progress --issues="$(vendor/bin/psalm'
+        " --alter --list-supported-issues | tr , '\\n' | grep -x"
+        + "".join(f" -e {issue}" for issue in PSALTER_ISSUES)
+        + ' | paste -s -d , -)"'
+    ]
+    # The PHP files that Psalter changes, as for the coding standard: without writes,
+    # the fix bot would leave every fix of check (php) to a person on a pull request
+    # that nobody reads, such as Renovate's.
+    assert step["writes"] == ["**/*.php"]
+    assert step["commands"] == [
+        f"vendor/bin/psalm --alter --issues={','.join(PSALTER_ISSUES)} --no-cache",
+        "vendor/bin/psalm --no-cache",
+    ]
+    assert all(f"`{issue}`" in step["fix"] for issue in PSALTER_ISSUES)
+    # A fix that widens a declared type stays with a person.
+    assert "`InvalidNullableReturnType`, whose fix by Psalter" in step["fix"]
+    assert step["rerun"] is False
+
+
+@pytest.mark.skipif(BASH is None, reason="the fix runs in bash, Git Bash on Windows")
+@pytest.mark.parametrize("psalm", ["7.39.0", "7.30.0"])
+def test_psalter_fixes_only_the_issues_that_the_psalm_of_the_app_knows(
+    projects: dict[str, Path], tmp_path: Path, psalm: str
+) -> None:
+    explained = tomllib.loads(
+        (projects["nextcloud-app"] / ".github/checks.toml").read_text(encoding="utf-8")
+    )
+    [command] = explained["step"]["Psalm"]["autofix"]
+    app = tmp_path / "app"
+    fake = app / "vendor/bin/psalm"
+    fake.parent.mkdir(parents=True)
+    fake.write_text(
+        '#!/usr/bin/env bash\necho "psalm $*" >> "$CALLS"\n'
+        '[[ "$2" != --list-supported-issues ]] || echo "$SUPPORTED"\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+    fake.chmod(0o755)
+    # A Psalm before 7.31.0 knows no LegacySyntax, and refuses to fix anything when
+    # it is asked for an issue that it doesn't know.
+    supported = PSALTER_SUPPORTED.replace(
+        ",LegacySyntax" if psalm == "7.30.0" else "#", ""
+    )
+
+    result, calls = run_workflow_step(
+        tmp_path, f"{command}\n", app, {}, SUPPORTED=supported
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    # In the order of Psalm's list, and never RedundantCastGivenDocblockType, whose
+    # fix trusts a docblock.
+    issues = [
+        "LegacySyntax",
+        "MismatchingDocblockParamType",
+        "MismatchingDocblockReturnType",
+        "RedundantCast",
+        "UnnecessaryVarAnnotation",
+    ][psalm == "7.30.0" :]
+    assert calls == [
+        "psalm --alter --list-supported-issues",
+        f"psalm --alter --no-cache --no-progress --issues={','.join(issues)}",
+    ]
+
+
+# A stand-in for Psalm in the step of Variants that proves the autofix of Psalter: it
+# keeps the class as the step wrote it, reports each issue of $REPORTS in it, and once
+# Psalter ran, each of $LEFT.
+PSALTER_PSALM = r"""#!/usr/bin/env bash
+probe=lib/Service/PsalterProbe.php
+if [[ "$1" == --alter ]]; then
+  echo "psalm $*" >> "$CALLS"
+  if [[ "$2" == --list-supported-issues ]]; then
+    echo "$SUPPORTED"
+  else
+    cp "$probe" "$SEEN"
+    touch "$CALLS.fixed"
+  fi
+  exit 0
+fi
+issues="$REPORTS"
+[[ -f "$CALLS.fixed" ]] && issues="$LEFT"
+findings=()
+for issue in $issues; do
+  findings+=("{\"type\": \"$issue\", \"file_name\": \"$probe\", \"line_from\": 1}")
+done
+findings+=('{"type": "UnusedClass", "file_name": "lib/AppInfo/Application.php", "line_from": 1}')
+(IFS=,; echo "[${findings[*]}]")
+[[ -n "$issues" ]] && exit 2
+exit 0
+"""
+
+
+@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+@pytest.mark.parametrize("case", ["fixed", "unreported", "unfixed", "unknown"])
+def test_the_variants_prove_that_psalter_fixes_each_issue_of_its_autofix(
+    tmp_path: Path, case: str
+) -> None:
+    name = "Let Psalter fix what a newer Psalm finds in a docblock or a cast"
+    variant = workflow_steps.step("variants.yml", "variant", name)
+    # The new app with the Psalm of stacks/php, and the update with the Psalm of the
+    # latest release.
+    assert condition_of(variant) == (
+        "matrix.start != 'adopted' && matrix.kind == 'nextcloud-app'"
+    )
+    workspace = tmp_path / "workspace"
+    project = workspace / "variant"
+    (project / "appinfo").mkdir(parents=True)
+    (project / "appinfo/info.xml").write_text(
+        "<?xml version='1.0'?>\n<info><id>app</id><namespace>App</namespace></info>\n",
+        encoding="utf-8",
+    )
+    catalog = (ROOT / ".github/checks.toml").read_text(encoding="utf-8")
+    if case == "unknown":
+        # An issue that the step has no finding of.
+        catalog = catalog.replace(
+            " -e LegacySyntax ", " -e LegacySyntax -e ParamNameMismatch "
+        )
+    (project / ".github").mkdir()
+    (project / ".github/checks.toml").write_text(catalog, encoding="utf-8")
+    psalm = project / "vendor/bin/psalm"
+    psalm.parent.mkdir(parents=True)
+    psalm.write_text(PSALTER_PSALM, encoding="utf-8", newline="\n")
+    psalm.chmod(0o755)
+    seen = tmp_path / "seen.php"
+    calls = tmp_path / "calls"
+    calls.touch()
+    reported = [
+        *(
+            issue
+            for issue in PSALTER_ISSUES
+            if case != "unreported" or issue != "RedundantCast"
+        ),
+        # What a docblock that doesn't fit the code leads to, which its fix ends too.
+        "InvalidReturnType",
+    ]
+
+    done = workflow_steps.run_step(
+        tmp_path,
+        "variants.yml",
+        "variant",
+        name,
+        env={
+            "CALLS": calls.as_posix(),
+            "LEFT": "RedundantCast" if case == "unfixed" else "",
+            "REPORTS": " ".join(reported),
+            "SEEN": seen.as_posix(),
+            "SUPPORTED": PSALTER_SUPPORTED,
+        },
+        stubs={"python3": f'exec "{Path(sys.executable).as_posix()}" "$@"\n'},
+        workspace=workspace,
+    )
+
+    # The class is gone, whatever Psalm found.
+    assert list((project / "lib").rglob("*.php")) == []
+    if case == "unknown":
+        assert done.returncode == 1
+        assert not seen.exists()
+        assert (
+            "::error::The autofix of the step Psalm in .github/checks.toml names an"
+            " issue that the step has no finding of: ParamNameMismatch; add a method"
+            " with a finding of each to METHODS.\n"
+        ) in done.stderr
+        return
+    issues = " ".join(sorted(PSALTER_ISSUES))
+    if case == "unreported":
+        assert done.returncode == 1
+        assert not seen.exists()
+        assert done.stdout == (
+            f"Psalm should find each issue that the autofix names: {issues}\n"
+            "It found: InvalidReturnType LegacySyntax MismatchingDocblockParamType"
+            " MismatchingDocblockReturnType UnnecessaryVarAnnotation\n"
+            "::error::Psalm no longer reports RedundantCast at its finding in the"
+            " class, so the step can't show that Psalter fixes it: change the finding"
+            " in METHODS, or take the issue out of the autofix of the step Psalm in"
+            " .github/checks.toml.\n"
+        )
+        return
+    # The autofix of the catalog of the app, with the issues that its Psalm knows.
+    assert calls.read_text(encoding="utf-8").splitlines() == [
+        "psalm --alter --list-supported-issues",
+        "psalm --alter --no-cache --no-progress --issues=LegacySyntax,"
+        "MismatchingDocblockParamType,MismatchingDocblockReturnType,RedundantCast,"
+        "UnnecessaryVarAnnotation",
+    ]
+    # A class of the app's namespace that Psalm takes as public API, with a method
+    # of each issue, in the order of their names.
+    probe = seen.read_text(encoding="utf-8")
+    assert "namespace OCA\\App\\Service;" in probe
+    assert "\n * @psalm-api\n */\nfinal class PsalterProbe {\n" in probe
+    assert [line.strip() for line in probe.splitlines() if "function" in line] == [
+        "public function name(): string {",
+        "public function none(): array {",
+        "public function param(string $text): string {",
+        "public function result(): string {",
+        "public function cast(string $text): string {",
+        "public function annotated(): string {",
+    ]
+    for finding in (
+        "/** @var string $name */",
+        "return (string)$text;",
+        "* @return list<empty>",
+        "* @param int $text",
+        "* @return int",
+    ):
+        assert finding in probe
+    if case == "unfixed":
+        assert done.returncode == 1
+        assert done.stdout == (
+            "Psalm still finds, after the autofix: RedundantCast\n"
+            "::error::Psalter no longer fixes each issue that the autofix of the step"
+            " Psalm in .github/checks.toml names: take the issue that Psalm still finds"
+            " out of the autofix, or fix the command.\n"
+        )
+        return
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert (
+        done.stdout == f"Psalter fixes each issue that the autofix names: {issues}.\n"
+    )
+
+
 @pytest.mark.skipif(BASH is None, reason="the check runs in bash, Git Bash on Windows")
 @pytest.mark.parametrize("sees", [True, False])
 def test_the_canary_of_the_taint_analysis_runs_beside_the_types(
@@ -18950,7 +19202,7 @@ FIXED_STEPS = {
     "python": ["Ruff"],
     "github-action": ["Ruff"],
     "home-assistant": ["Ruff"],
-    "php": ["Composer", "Coding standard"],
+    "php": ["Composer", "Coding standard", "Psalm"],
     "node": ["Package lock", "Lint and format"],
     "container": [],
     "generic": [],
