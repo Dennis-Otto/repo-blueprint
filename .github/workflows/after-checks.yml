@@ -1717,6 +1717,12 @@ jobs:
     # passed. So there a check that passed for a pull request that a bot pushed to
     # starts the bot as well; each run of the bot cancels the one before it, so the
     # last check to pass decides (decision 0157).
+    # A pull request of Renovate whose rule turns GitHub's auto-merge off, as with
+    # platformAutomerge: false, Renovate merges itself, once every check of its head
+    # passed, also those that no rule requires. The branch bot merges it in its place,
+    # so a check that passed for the head of a pull request of Renovate starts the job
+    # too, and it starts the bot only for one without auto-merge whose description says
+    # that Renovate merges it (decision 1398).
     if: >-
       !github.event.repository.fork &&
       contains(fromJSON('["pull_request", "pull_request_target"]'), github.event.workflow_run.event) &&
@@ -1729,12 +1735,18 @@ jobs:
       (vars.REVIEWS_OF_MAIN == 'on' &&
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
-      endsWith(github.event.workflow_run.actor.login, '[bot]')))
+      endsWith(github.event.workflow_run.actor.login, '[bot]')) ||
+      (github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      startsWith(github.event.workflow_run.head_branch, 'renovate/') &&
+      contains(github.event.workflow_run.pull_requests.*.head.sha, github.event.workflow_run.head_sha)))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       # Starts the workflow of the branch bot.
       actions: write
+      # Whether Renovate merges the pull request of a check that passed itself.
+      pull-requests: read
     steps:
       - name: Block every host that the job doesn't need
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
@@ -1844,6 +1856,11 @@ jobs:
           ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
           NAME: ${{ github.event.workflow_run.name }}
           CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          REVIEWS: ${{ vars.REVIEWS_OF_MAIN }}
+          # The pull request of the head of a run from a branch of this repository.
+          NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          INSTEAD: the branch bot didn't start; its next run, after a merge or on its schedule, merges what Renovate merges itself
         # The bot runs on the default branch, with the run that failed: when GitHub
         # couldn't start that run, the line stays as it is (decision 0136). A run that
         # passed it doesn't name, as it merges what passed. GitHub starts a workflow
@@ -1857,6 +1874,20 @@ jobs:
             fields=()
             ended=passed
             what="passed, so the branch bot merges a pull request of the bots past the review that main wants, once all of its checks passed"
+          fi
+          # A pull request of Renovate with GitHub's auto-merge on merges by itself:
+          # only one whose description says, in its last line about it, that Renovate
+          # merges it starts the bot, which merges it once every check of its head
+          # passed.
+          if [[ "$CONCLUSION" == success && "$REVIEWS" != on ]]; then
+            eval "$OUTAGE"
+            itself="$(tried gh api --header "$API_VERSION_HEADER" "repos/$GH_REPO/pulls/$NUMBER" \
+              --jq 'select(.state == "open" and .auto_merge == null and .head.sha == env.SHA and ([(.body // "") | match("\\*\\*Automerge\\*\\*: ([^\\n]*)"; "g") | .captures[0].string] | last == "Enabled.")) | .number')"
+            if [[ -z "$itself" ]]; then
+              echo "$NAME passed for #$NUMBER, which GitHub's auto-merge merges, so the branch bot has nothing to do." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            what="passed for #$NUMBER, which Renovate merges itself, so the branch bot merges it once every check of its head passed"
           fi
           for wait in 10 20 0; do
             if gh workflow run update-branches.yml "${fields[@]}"; then
