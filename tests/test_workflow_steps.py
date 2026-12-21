@@ -2226,13 +2226,46 @@ def test_the_major_tag_of_an_action_follows_each_release() -> None:
     assert settings["permissions"] == {"contents": "write"}
 
 
-def test_the_major_tag_points_at_the_release(tmp_path: Path) -> None:
+MOVE_THE_MAJOR_TAG = (
+    "Point the major tag at the release, as users of v1 and the like expect"
+)
+
+
+def test_the_release_app_moves_the_major_tag_past_a_change_of_a_workflow() -> None:
+    # GitHub refuses the token of the job a tag whose workflows are neither those of
+    # the tag before nor those of main: a workflow that main changed while the
+    # release was built left v1 of issue-assistant at v1.19.7 (run 50893758842).
+    settings = job("release.yml", "github-action")
+    # The private key of the release app is a secret of the environment release.
+    assert settings["environment"] == {"name": "release", "deployment": False}
+    names = [found.get("name") for found in settings["steps"]]
+    check = names.index("Check that the release app is set up")
+    token = names.index("Create a token of the release app")
+    move = names.index(MOVE_THE_MAJOR_TAG)
+    assert check < token < move
+    created = settings["steps"][token]
+    assert created["uses"].startswith("actions/create-github-app-token@")
+    assert created["if"] == "steps.release-app.outputs.ready == 'true'"
+    # Only the tag, and the workflows at its commit, nothing else of the app.
+    assert {
+        key: value
+        for key, value in created["with"].items()
+        if key.startswith("permission-")
+    } == {"permission-contents": "write", "permission-workflows": "write"}
+    # Without the release app, the token of the job, as before.
+    assert settings["steps"][move]["env"]["GH_TOKEN"] == (
+        "${{ steps.app.outputs.token || secrets.GITHUB_TOKEN }}"
+    )
+
+
+@pytest.mark.parametrize("token", ["the-token-of-the-app", "the-token-of-the-job"])
+def test_the_major_tag_points_at_the_release(tmp_path: Path, token: str) -> None:
     done = run_step(
         tmp_path,
         "release.yml",
         "github-action",
-        "Point the major tag at the release, as users of v1 and the like expect",
-        env={"TAG": "v2.3.0", "MAJOR": "v2"},
+        MOVE_THE_MAJOR_TAG,
+        env={"GH_TOKEN": token, "TAG": "v2.3.0", "MAJOR": "v2"},
         stubs={"git": recording("git")},
     )
 
@@ -2241,8 +2274,54 @@ def test_the_major_tag_points_at_the_release(tmp_path: Path) -> None:
         "git config user.name github-actions[bot]",
         "git config user.email 41898282+github-actions[bot]@users.noreply.github.com",
         "git tag -fa v2 -m v2.3.0 v2.3.0^{commit}",
-        "git push --force https://x-access-token:the-token@github.com/o/r.git refs/tags/v2",
+        f"git push --force https://x-access-token:{token}@github.com/o/r.git refs/tags/v2",
     ]
+    assert "::error::" not in done.stdout
+
+
+REFUSED_WORKFLOW = (
+    " ! [remote rejected] v2 -> v2 (refusing to allow a GitHub App to create or update"
+    " workflow `.github/workflows/mutation.yml` without `workflows` permission)"
+)
+
+
+@pytest.mark.parametrize(
+    ("refusal", "explained"),
+    [
+        pytest.param(REFUSED_WORKFLOW, True, id="a workflow"),
+        pytest.param(
+            "fatal: unable to access 'https://github.com/o/r.git/': Could not resolve host",
+            False,
+            id="anything else",
+        ),
+    ],
+)
+def test_a_refused_move_of_the_major_tag_says_why(
+    tmp_path: Path, refusal: str, explained: bool
+) -> None:
+    git = f"""if [[ "$1" == push ]]; then
+  echo {shlex.quote(refusal)} >&2
+  exit 1
+fi"""
+    done = run_step(
+        tmp_path,
+        "release.yml",
+        "github-action",
+        MOVE_THE_MAJOR_TAG,
+        env={"GH_TOKEN": "the-token-of-the-job", "TAG": "v2.3.0", "MAJOR": "v2"},
+        stubs={"git": git},
+    )
+
+    assert done.returncode == 1
+    # git's own answer stays in the log.
+    assert refusal in done.stderr
+    explanation = (
+        "::error::GitHub refused the token of the job to move v2 to v2.3.0: main has"
+        " changed a workflow since the release, which changed it as well, and only a"
+        " token with the permission Workflows may move the tag then. The next release"
+        " moves v2, as does this job, run again once the release app is set up."
+    )
+    assert (explanation in done.stdout.splitlines()) == explained
 
 
 @WITH_JQ
