@@ -23,7 +23,7 @@ bash scripts/check.sh[% else %]bash scripts/check.sh[% endif %]
 
 - `coverage run -m pytest && coverage report`: the tests, with every line and branch covered; `pytest -n logical --maxprocesses=8 --cov` runs them on every core, as `scripts/check.sh` does where pytest-xdist and pytest-cov are installed.
 - `pytest tests/test_name.py -k name`: one test.
-- `ruff format . && ruff check --fix .`: the format of the code, and the fixes that Ruff can make.
+- `ruff format . && ruff check --fix .`: the format of the code, and the fixes that Ruff can make; it leaves out the code of the blueprint in `.github/`, which the check *lint* checks with the Ruff of the blueprint.
 - `mypy`: the types, in the strict mode of mypy, as `strict = true` of `[tool.mypy]` in `pyproject.toml` sets it.
 [%- elif stack == 'php' -%]
 On Windows, run them in Git Bash. While you work, the quicker steps of the checks:
@@ -33,6 +33,7 @@ On Windows, run them in Git Bash. While you work, the quicker steps of the check
 - `vendor/bin/phpunit --random-order-seed SEED`: the tests in the order of a run that failed; they run in a new random order each time, and PHPUnit names its seed as it starts.
 - `vendor/bin/php-cs-fixer fix`: the format of the code, in the coding standard of Nextcloud.
 - `vendor/bin/psalm --threads=1 --no-cache`, and with `--taint-analysis`: the types at the strictest level, and untrusted input, such as a parameter of a request to a controller or the answer of another server, that reaches HTML, SQL, a shell, a file, a request to another server or a header. A function that makes input safe for a sink says so with `@psalm-taint-escape` and a comment on why. A controller needs no `@psalm-api`: the plugin in `.github/psalm/`, which belongs to the blueprint, makes each one an entry point of the search for unused code, as Nextcloud calls its actions itself.
+- `vendor/bin/psalm --alter --issues=UnnecessaryVarAnnotation,RedundantCast,LegacySyntax,MismatchingDocblockParamType,MismatchingDocblockReturnType --no-cache`: Psalter fixes what a newer Psalm finds needless or out of date in a docblock or a cast, as the fix bot does on a pull request; every other finding needs a person.
 [%- elif stack == 'node' -%]
 On Windows, run them in Git Bash. While you work, the quicker steps of the checks:
 

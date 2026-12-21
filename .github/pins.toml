@@ -13,8 +13,8 @@ sha256 = "2bc625472a08fea3bb6a57982c7d8b4978d1032251d305ceef3bf2ded0ca4483"
 
 [download."infection/infection"]
 url = "https://github.com/infection/infection/releases/download/{version}/infection.phar"
-version = "0.35.15"
-sha256 = "3332e52a23bacbd8dccb1311d148d7ff588e41dd59ca1a53d0a251e22812ee18"
+version = "0.35.16"
+sha256 = "151ebb47ad0d5b74529c35cc774d370e33f94496e337ba05f7e166452fdaa649"
 
 [download."ChristophWurst/krankerl"]
 url = "https://github.com/ChristophWurst/krankerl/releases/download/v{version}/krankerl_{version}-1_amd64.deb"
@@ -28,8 +28,8 @@ sha256 = "1f4e0ef7f6554a6ed33dd7ac144fb2e1bbed98598e7af973042fc5cd43951c9a"
 
 [download."nextcloud/server"]
 url = "https://download.nextcloud.com/server/releases/nextcloud-{version}.zip"
-version = "35.0.3"
-sha256 = "d4c926f3523fb3ef9bb89ee78111d5305ffa400d03b346c2a7b0308f7db1e222"
+version = "35.0.4"
+sha256 = "d36c6fb0675e3acdba645ef866a669d218d9717ee643832db8878c8d93dff3f2"
 
 [download."anchore/syft"]
 url = "https://github.com/anchore/syft/releases/download/v{version}/syft_{version}_linux_amd64.tar.gz"

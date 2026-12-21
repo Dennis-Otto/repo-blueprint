@@ -91,6 +91,8 @@ def pull(
     editable: bool = False,
     review: str | None = None,
     author: str = CONTRIBUTOR,
+    body: str = "",
+    created: str = EARLY,
 ) -> dict[str, Any]:
     """An open pull request as gh pr list shows it."""
     return {
@@ -107,6 +109,8 @@ def pull(
         "reviewDecision": review,
         "statusCheckRollup": passed() if checks is None else checks,
         "author": {"login": author},
+        "body": body,
+        "createdAt": created,
     }
 
 
@@ -164,15 +168,19 @@ def a_run(
     status: str = "completed",
     attempt: int = 1,
     event: str = "pull_request",
+    name: str = "CI",
+    started: str = LATER,
 ) -> dict[str, Any]:
-    """A workflow run as GitHub lists it."""
+    """A workflow run as GitHub lists it, with the start of its latest attempt."""
     return {
         "id": identifier,
+        "name": name,
         "head_sha": sha,
         "event": event,
         "status": status,
         "conclusion": conclusion,
         "run_attempt": attempt,
+        "run_started_at": started,
         "html_url": f"https://github.com/{REPO}/actions/runs/{identifier}",
     }
 
@@ -218,6 +226,8 @@ class FakeGitHub:
         # them, but the bot has to rely on nothing but what it checks itself.
         self.on_main = {MAIN}
         self.runs: dict[str, list[dict[str, Any]]] = {}
+        # The artifacts of each workflow run, by its id.
+        self.artifacts: dict[int, list[dict[str, Any]]] = {}
         self.approved: list[int] = []
         self.dispatched: list[Any] = []
         # The workflows of other bots that the bot started, with what it sent.
@@ -301,12 +311,16 @@ class FakeGitHub:
             return 403, {"message": "Resource not accessible by integration"}
         found = re.fullmatch(
             rf"{own}/actions/runs\?head_sha=([0-9a-f]{{40}})"
-            r"&(?:status=action_required|event=pull_request)&per_page=100",
+            r"(?:&status=action_required|&event=pull_request)?&per_page=100",
             path,
         )
         if method == "GET" and found:
             runs = self.runs.get(found[1], [])
             return 200, {"total_count": len(runs), "workflow_runs": runs}
+        found = re.fullmatch(rf"{own}/actions/runs/(\d+)/artifacts\?per_page=100", path)
+        if method == "GET" and found:
+            kept = self.artifacts.get(int(found[1]), [])
+            return 200, {"total_count": len(kept), "artifacts": kept}
         found = re.fullmatch(
             rf"{own}/actions/workflows/release\.yml/runs\?created=([^&]+)&per_page=100",
             path,
@@ -1286,6 +1300,389 @@ def test_changes_requested_hold_a_pull_request_of_the_bots_back() -> None:
     assert github.updated == []
     assert github.merged == []
     assert notes(summary)[1].startswith("changes were requested in a review")
+
+
+# ------------------------------------------------------- what Renovate merges itself
+
+# The end of the description of a pull request of Renovate: the notes of the releases,
+# then the part about its configuration.
+CONFIGURATION = (
+    "\n\n---\n\n### Configuration\n\n📅 **Schedule**: (in timezone Europe/Berlin)\n\n"
+    "🚦 **Automerge**: {automerge}\n\n♻ **Rebasing**: Whenever PR is behind base "
+    "branch, or you tick the rebase/retry checkbox.\n\n---\n\n - [ ] <!-- rebase-check "
+    "-->If you want to rebase/retry this PR, check this box\n"
+)
+ENABLED = "This PR contains the following updates:" + CONFIGURATION.format(
+    automerge="Enabled."
+)
+DISABLED = "This PR contains the following updates:" + CONFIGURATION.format(
+    automerge="Disabled by config. Please merge this manually once you are satisfied."
+)
+
+
+def of_renovate(number: int, **options: Any) -> dict[str, Any]:
+    """A pull request of Renovate that it merges itself, as a rule with
+    platformAutomerge: false leaves it: GitHub's auto-merge is off, and every check of
+    its head passed, one that no rule requires too."""
+    settings: dict[str, Any] = {
+        "enabled": None,
+        "branch": f"renovate/update-{number}",
+        "author": "app/demo-release",
+        "body": ENABLED,
+        "checks": [*passed(), run("demo")],
+        **options,
+    }
+    return pull(number, **settings)
+
+
+def merged_by_itself(number: int, **options: Any) -> FakeGitHub:
+    """One pull request that Renovate merges itself, up to date with main, every
+    commit of it the bots', and every run of its head ended."""
+    github = FakeGitHub(of_renovate(number, **options))
+    github.behind = {number: 0}
+    github.commits[number] = [
+        a_commit(OWN, MAIN, author=ACCOUNT, committer="web-flow"),
+        merge_of_the_bot(head_of(number), OWN),
+    ]
+    github.runs[head_of(number)] = [
+        a_run(10, head_of(number), conclusion="success"),
+        a_run(11, head_of(number), conclusion="success", name="Demo"),
+        a_run(12, head_of(number), conclusion="skipped", event="pull_request_target"),
+    ]
+    return github
+
+
+def test_the_bot_merges_what_renovate_merges_itself_once_every_check_passed() -> None:
+    # Such as the image of the demo, whose check no rule requires: GitHub's auto-merge
+    # would merge it on the required checks alone, so Renovate merges it itself, but
+    # only once a run of it finds it up to date as well.
+    github = merged_by_itself(1)
+
+    summary, warnings = with_job(github)
+
+    assert warnings == []
+    assert github.merged == [
+        (
+            1,
+            {
+                "merge_method": "squash",
+                "sha": head_of(1),
+                "commit_title": "fix(deps): update 1 (#1)",
+                "commit_message": "The update 1.",
+            },
+        )
+    ]
+    assert notes(summary)[1] == (
+        "up to date with `main`, and every check of its head passed, also those that "
+        "no rule requires: Renovate merges it itself, rather than GitHub's auto-merge, "
+        "so the bot merged it."
+    )
+    # It looked at every run of its head and at what each one kept.
+    assert ("GET", f"repos/{REPO}/actions/runs/11/artifacts?per_page=100") in [
+        *github.calls
+    ]
+
+
+def test_a_check_that_no_rule_requires_holds_up_what_renovate_merges_itself() -> None:
+    github = merged_by_itself(1, checks=[*passed(), run("demo", "FAILURE")])
+    github.pulls.append(pull(2, enabled=LATER))
+    github.behind[2] = 1
+
+    summary, warnings = with_job(github)
+
+    assert warnings == []
+    assert github.merged == []
+    assert [number for number, _ in github.updated] == [2]
+    assert notes(summary)[1] == (
+        "the check `demo` failed: it waits for a fix, and the next one takes its place."
+    )
+
+
+def test_what_renovate_merges_itself_takes_its_place_from_when_it_was_opened() -> None:
+    # It has no auto-merge: the time when it was opened decides its place.
+    github = FakeGitHub(
+        pull(1, enabled=LATER),
+        of_renovate(2, created=EARLY),
+        of_renovate(3, created=LATEST),
+    )
+    github.behind = {1: 1, 2: 2, 3: 1}
+
+    summary, warnings = with_job(github)
+
+    assert warnings == []
+    assert github.updated == [(2, {"expected_head_sha": head_of(2)})]
+    assert github.merged == []
+    said = notes(summary)
+    assert list(said) == [2, 1, 3]
+    assert said[2] == (
+        "was 2 commits behind `main`: brought up to date, its checks run now."
+    )
+    assert said[1] == said[3] == "waits in line."
+    assert "or in which one that Renovate merges itself was opened:" in summary
+
+
+def test_a_check_that_no_rule_requires_keeps_what_renovate_merges_itself_in_flight() -> (
+    None
+):
+    github = merged_by_itself(
+        1, checks=[*passed(), run("demo", None, status="IN_PROGRESS")]
+    )
+    github.pulls.append(pull(2, enabled=LATER))
+    github.behind[2] = 1
+
+    summary, _ = with_job(github)
+
+    assert github.merged == []
+    assert github.updated == []
+    assert notes(summary)[1] == (
+        "up to date with `main`, and its checks run: it merges next."
+    )
+    assert notes(summary)[2] == "waits in line."
+
+
+def test_a_workflow_of_its_head_that_still_runs_keeps_it_in_flight() -> None:
+    # Every check that reported passed, but a workflow of its head hasn't ended: a job
+    # that waits for another one hasn't reported its check yet.
+    github = merged_by_itself(1)
+    github.runs[head_of(1)][1] = a_run(
+        11, head_of(1), conclusion=None, status="in_progress", name="Demo"
+    )
+    github.pulls.append(pull(2, enabled=LATER))
+    github.behind[2] = 1
+
+    summary, _ = with_job(github)
+
+    assert github.merged == []
+    assert github.updated == []
+    assert notes(summary)[1].endswith("its checks run: it merges next.")
+
+
+def test_what_renovate_merges_itself_waits_in_line_behind_the_one_in_flight() -> None:
+    github = FakeGitHub(
+        pull(1, checks=[run("lint", None, status="IN_PROGRESS")]),
+        of_renovate(2, created=LATER, checks=[run("lint", None, status="QUEUED")]),
+        of_renovate(3, created=LATEST),
+    )
+    github.behind = {1: 0, 2: 0, 3: 0}
+    github.runs[head_of(3)] = [
+        a_run(13, head_of(3), conclusion=None, status="queued", name="Demo")
+    ]
+
+    summary, _ = with_job(github)
+
+    assert github.merged == []
+    assert github.updated == []
+    said = notes(summary)
+    assert said[2] == said[3] == "waits in line."
+
+
+def test_what_renovate_merges_itself_merges_while_another_one_is_in_flight() -> None:
+    github = merged_by_itself(2, created=LATER)
+    github.pulls.insert(0, pull(1, checks=[run("lint", None, status="IN_PROGRESS")]))
+    github.behind[1] = 0
+
+    summary, _ = with_job(github)
+
+    assert [number for number, _ in github.merged] == [2]
+    assert notes(summary)[1].endswith("its checks run: it merges next.")
+
+
+@pytest.mark.parametrize(
+    ("created", "expired", "merges"),
+    [
+        # In the latest attempt of the run: the fixture bot commits them.
+        (LATEST, False, False),
+        # In an attempt before, which failed: no bot commits them.
+        (EARLY, False, True),
+        # Gone: no bot can take them.
+        (LATEST, True, True),
+    ],
+)
+def test_fixes_that_a_run_of_its_head_kept_hold_its_merge(
+    created: str, expired: bool, merges: bool
+) -> None:
+    # The contract tests of Paperless-ngx passed with new answers, and the fixture bot
+    # of the project commits them onto the branch, so that the unit tests read them:
+    # what merges is the commit of the bot, once its checks passed.
+    github = merged_by_itself(1)
+    github.pulls.append(pull(2, enabled=LATER))
+    github.behind[2] = 1
+    github.artifacts[11] = [
+        {"name": "coverage", "expired": False, "created_at": LATEST},
+        {"name": "fixes-paperless-ngx-3", "expired": expired, "created_at": created},
+    ]
+
+    summary, warnings = with_job(github)
+
+    assert warnings == []
+    assert bool(github.merged) == merges
+    if not merges:
+        assert [number for number, _ in github.updated] == [2]
+        assert notes(summary)[1] == (
+            "up to date with `main`, and every check of its head passed, but a run of "
+            "it kept `fixes-paperless-ngx-3`, fixes that a bot commits onto its branch: "
+            "the bot merges it once the checks of that commit passed, and the next one "
+            "takes its place."
+        )
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        # A check that was cancelled hasn't passed, and a required check that never
+        # reported hasn't either.
+        "a cancelled check",
+        "a missing check",
+        # A person committed to it, or a commit isn't signed: Renovate merges no branch
+        # that someone else changed.
+        "a person's commit",
+        "an unsigned commit",
+        "a person's pull request",
+    ],
+)
+def test_any_doubt_leaves_what_renovate_merges_itself_unmerged(change: str) -> None:
+    github = merged_by_itself(1)
+    github.pulls.append(pull(2, enabled=LATER))
+    github.behind[2] = 1
+    if change == "a cancelled check":
+        github.pulls[0]["statusCheckRollup"] = [*passed(), run("demo", "CANCELLED")]
+    elif change == "a missing check":
+        github.pulls[0]["statusCheckRollup"] = [run("lint"), run("demo")]
+    elif change == "a person's commit":
+        github.commits[1][0] = a_commit(OWN, MAIN)
+    elif change == "an unsigned commit":
+        github.commits[1][0] = a_commit(OWN, MAIN, author=ACCOUNT, signed=False)
+    else:
+        github.pulls[0]["author"] = {"login": CONTRIBUTOR}
+
+    summary, warnings = with_job(github)
+
+    assert warnings == []
+    assert github.merged == []
+    # It leaves its place to the next one.
+    assert [number for number, _ in github.updated] == [2]
+    said = notes(summary)[1]
+    assert said.startswith("up to date with `main`, and ")
+    assert said.endswith("and the next one takes its place.")
+    if change.startswith("a cancelled") or change.startswith("a missing"):
+        assert "but not every one passed" in said
+    else:
+        assert "not every commit of it is a signed commit of the bots" in said
+
+
+def test_outside_of_a_job_the_bot_merges_nothing_that_renovate_merges_itself() -> None:
+    github = merged_by_itself(1)
+    github.person = True
+
+    summary, warnings = bot(github)
+
+    assert warnings == []
+    assert github.merged == []
+    assert notes(summary)[1] == (
+        "up to date with `main`, and every check of its head passed: Renovate merges "
+        "it itself, or the next run of the workflow of the bot."
+    )
+
+
+def test_a_review_holds_up_what_renovate_merges_itself_unless_the_bots_pass_it() -> (
+    None
+):
+    github = merged_by_itself(1, review="REVIEW_REQUIRED")
+
+    summary, _ = with_job(github)
+
+    assert github.merged == []
+    assert notes(summary)[1].startswith("it waits for an approving review")
+
+    # Where the settings made Reviews of main, the release app passes it, but only once
+    # every check of its head passed and nothing of it still runs.
+    github = merged_by_itself(1, review="REVIEW_REQUIRED")
+    github.runs[head_of(1)][0] = a_run(10, head_of(1), conclusion=None, status="queued")
+
+    with_reviews(github)
+
+    assert github.merged == []
+    github.runs[head_of(1)][0] = a_run(10, head_of(1), conclusion="success")
+
+    with_reviews(github)
+
+    assert [number for number, _ in github.merged] == [1]
+
+
+@pytest.mark.parametrize("status", [405, 409, 422])
+def test_a_merge_of_what_renovate_merges_itself_that_github_refuses_waits(
+    status: int,
+) -> None:
+    # Such as a rule of main that is no check, or a head that moved since the list.
+    github = merged_by_itself(1)
+    merge = ("PUT", f"repos/{REPO}/pulls/1/merge")
+    github.fail[merge] = status
+    github.messages[merge] = "Repository rule violations found"
+
+    summary, warnings = with_job(github)
+
+    assert warnings == []
+    assert notes(summary)[1] == (
+        "GitHub didn't merge it: `Repository rule violations found`, so it can't merge "
+        "yet: the bot leaves it as it is, and the next one takes its place."
+    )
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        f"repos/{REPO}/actions/runs?head_sha={head_of(1)}&per_page=100",
+        f"repos/{REPO}/actions/runs/11/artifacts?per_page=100",
+        f"repos/{REPO}/pulls/1/merge",
+    ],
+)
+def test_a_refused_request_about_what_renovate_merges_itself_is_a_warning(
+    path: str,
+) -> None:
+    github = merged_by_itself(1)
+    method = "PUT" if path.endswith("/merge") else "GET"
+    github.fail[(method, path)] = 403
+
+    _, warnings = with_job(github)
+
+    assert github.merged == []
+    assert len(warnings) == 1
+    assert warnings[0].startswith("::warning::The branch bot couldn't handle #1:")
+
+
+@pytest.mark.parametrize(
+    ("change", "merges"),
+    [
+        ("nothing", True),
+        # Its auto-merge is on: GitHub merges it on the required checks.
+        ("auto-merge", False),
+        # A fork whose branch is named as Renovate's.
+        ("fork", False),
+        ("another branch", False),
+        # The rule of Renovate leaves it to the maintainer.
+        ("disabled", False),
+        # The notes of a release say so, but the configuration doesn't.
+        ("notes", False),
+        ("no description", False),
+    ],
+)
+def test_what_renovate_merges_itself(change: str, merges: bool) -> None:
+    data = of_renovate(1)
+    if change == "auto-merge":
+        data["autoMergeRequest"] = {"enabledAt": EARLY}
+    elif change == "fork":
+        data["isCrossRepository"] = True
+    elif change == "another branch":
+        data["headRefName"] = "feat/renovate"
+    elif change == "disabled":
+        data["body"] = DISABLED
+    elif change == "notes":
+        data["body"] = "🚦 **Automerge**: Enabled.\n" + DISABLED
+    elif change == "no description":
+        data["body"] = None
+
+    assert branches.renovate_merges(data) is merges
+    assert Pull.of(data).every_check is merges
 
 
 def test_a_conversation_to_resolve_holds_a_pull_request_back_where_the_rules_say_so() -> (

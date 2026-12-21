@@ -58,6 +58,9 @@ on:
       - LICENSES/**
       - lychee.toml
       - .vale.ini
+      # The Ruff of the blueprint, which every repository gets in
+      # .github/ruff-requirements.txt.
+      - requirements-dev.txt
       # The pictures of the page of the automation, which every repository gets.
       - docs/images/diagrams/how-a-repository-looks-after-itself*.svg
       - docs/images/diagrams/from-a-change-to-a-release*.svg
@@ -115,7 +118,7 @@ jobs:
         timeout-minutes: 5
         with:
           # renovate: datasource=pypi depName=uv
-          version: "0.13.13"
+          version: "0.13.15"
           enable-cache: true
           prune-cache: true
           cache-dependency-glob: stacks/copier/requirements.txt
@@ -238,7 +241,7 @@ jobs:
         timeout-minutes: 5
         with:
           # renovate: datasource=pypi depName=uv
-          version: "0.13.13"
+          version: "0.13.15"
           enable-cache: false
       - name: Install the hash-pinned Copier
         timeout-minutes: 5
