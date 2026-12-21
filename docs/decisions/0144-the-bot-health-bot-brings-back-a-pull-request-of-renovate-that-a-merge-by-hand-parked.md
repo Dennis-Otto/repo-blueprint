@@ -1,6 +1,6 @@
 # The bot-health bot brings back a pull request of Renovate that a merge by hand parked
 
-- Status: accepted, follows up [0104](0104-renovate-takes-the-commits-of-the-release-app-for-its-own.md) and [0137](0137-the-refresh-of-the-lock-files-merges-by-itself-from-versions-a-week-old.md)
+- Status: accepted, follows up [0104](0104-renovate-takes-the-commits-of-the-release-app-for-its-own.md) and [0137](0137-the-refresh-of-the-lock-files-merges-by-itself-from-versions-a-week-old.md), amended by [1398](1398-the-bot-health-bot-asks-for-a-new-build-of-a-refresh-that-only-its-age-held.md), with which the look also ticks the box of a refresh of the lock files that only the check of its age holds, once each version that the check named is a week old or `main` moved on
 - Date: 2026-11-12
 
 ## Context
