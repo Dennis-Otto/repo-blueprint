@@ -1,3 +1,0 @@
-### Features
-
-- **A refresh of the lock files that only its age held merges without waiting for the next Monday:** the nightly look of the bot-health bot ticks the box for a rebase of Renovate's weekly refresh once the only check that failed is dependency-review at its step *Check the age of what the refresh of the lock files brings*, and each version that the step named is a week old, or `main` has moved on since a build at least 20 hours old. Renovate builds the refresh anew from `main`, and every check judges it again, the age in full. The step now ends with a notice, *When the refresh may pass*, which names the minute from which each version that holds the refresh is a week old.
