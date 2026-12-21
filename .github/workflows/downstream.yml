@@ -40,7 +40,7 @@ name: Downstream
 # request whose update stops one of these repositories doesn't merge, and so no release
 # brings it there, until the template keeps what the repository changed, a migration of
 # blueprint/migrate.py moves a file of the project, or the repository changes first
-# (decision 1404). A failure that a repository has without the update as well, such as a
+# (decision 1410). A failure that a repository has without the update as well, such as a
 # main that is red on its own, only warns. The workflow runs on every pull request,
 # for the required check, and downstream.py ends the run in a minute when the pull
 # request changes nothing that a repository gets (GETS of downstream.py), as the release

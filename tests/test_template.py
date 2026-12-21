@@ -32510,7 +32510,7 @@ def test_the_downstream_workflow_updates_each_repository_read_only() -> None:
     explained_under_their_comments(workflow)
     # The rules of main require the one check that sums up the update of every
     # repository and the checks of each, so that no release brings a change that
-    # stops the update pull request of one (decision 1404); the jobs that it sums up
+    # stops the update pull request of one (decision 1410); the jobs that it sums up
     # are no required checks of their own, as a matrix that its condition skips
     # reports none of its jobs.
     settings = tomllib.loads(

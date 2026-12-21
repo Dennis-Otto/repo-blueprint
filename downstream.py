@@ -114,7 +114,7 @@ COMMITTER = (
 # takes in from the blueprint, the answers of tests/answers/ and this script. The check
 # downstream gate, which the rules of main require, needs a run of every pull request,
 # so the workflow has no path filter: a pull request that changes none of these files
-# updates no repository, and the run ends before it clones one (decision 1404). A test
+# updates no repository, and the run ends before it clones one (decision 1410). A test
 # keeps every file that the template takes in here.
 GETS = (
     "copier.yml",
