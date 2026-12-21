@@ -1788,14 +1788,20 @@ def locks_age_command(base: str, root: Path) -> int:
             "waits: run the check again once each version that it adds is a week "
             "old. A refresh that takes back a version of main holds for as long as "
             "it does, however old that version is, so that it can't take back the "
-            "fix of a vulnerability: Renovate builds it anew in its next weekly "
-            "window, from the versions a week old by then. A lock file "
+            "fix of a vulnerability: Renovate builds it anew, from the versions a "
+            "week old by then, once the nightly look of the bot-health bot ticks "
+            "the box for a rebase when that version is a week old or main moved on, "
+            "or else in its next weekly window. A lock file "
             "that the check can't date, such as a yarn.lock, needs a rule in "
             ".github/renovate.json5 with matchFileNames for its name and "
             'matchUpdateTypes ["lockFileMaintenance"] that gives its refresh '
             'additionalBranchPrefix "review-" and automerge false, so that it waits '
             "for the maintainer on a branch of its own."
         )
+        # The bot-health bot reads it from the annotations of the check (decision
+        # 1399).
+        if found.ready is not None:
+            print(lock_age.ready_note(found.ready))
         return 1
     if found.dated or not found.undated:
         print(

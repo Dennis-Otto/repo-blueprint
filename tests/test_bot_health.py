@@ -21,8 +21,10 @@ from hypothesis import strategies as st
 from shared import BY_HAND, in_a_repository
 
 import blueprint.github
-from blueprint import bot_health, branches, cli
+from blueprint import bot_health, branches, cli, lock_age
 from blueprint.bot_health import (
+    AGE_CHECK,
+    AGE_STEP,
     BEFORE_THE_TESTS,
     BLUEPRINT_BOT,
     BROKE_BEFORE,
@@ -48,6 +50,7 @@ from blueprint.bot_health import (
     PAUSE,
     PREVIEW_TITLE,
     QUIET_RUNS,
+    REFRESH_BRANCHES,
     RENOVATE,
     RENOVATE_TITLE,
     STEP,
@@ -55,6 +58,8 @@ from blueprint.bot_health import (
     STEP_DESCRIPTION,
     STOPPED,
     STOPPED_SINCE,
+    TICKED,
+    UNTICKED,
     WEEKDAYS,
     Cron,
     Problem,
@@ -196,6 +201,11 @@ class FakeGitHub:
         self.pulls: list[dict[str, Any]] = []
         self.pull_commits: dict[int, list[dict[str, Any]]] = {}
         self.pull_comments: dict[int, list[dict[str, Any]]] = {}
+        # The check runs of each commit, a job of the Actions by its id, and how many
+        # commits each branch has that a commit lacks.
+        self.check_runs: dict[str, list[dict[str, Any]]] = {}
+        self.actions_jobs: dict[int, dict[str, Any]] = {}
+        self.ahead: dict[tuple[str, str], int] = {}
         self.calls: list[tuple[str, str]] = []
         # The .copier-answers.yml of each branch that has one.
         self.answers: dict[str, str] = {}
@@ -256,6 +266,9 @@ class FakeGitHub:
             (r"/pulls\?state=open&per_page=100", self.open_pulls),
             (r"/pulls/(\d+)", self.pull),
             (r"/pulls/(\d+)/commits\?per_page=100", self.commits_of_pull),
+            (r"/commits/(\w+)/check-runs\?per_page=100", self.check_runs_of),
+            (r"/actions/jobs/(\d+)", self.actions_job),
+            (r"/compare/(\w+)\.\.\.([\w/.-]+)\?per_page=1", self.compare),
             (r"/labels(?:/([\w-]+))?", self.label),
             (r"/actions/workflows\?per_page=100", self.workflow_list),
             (
@@ -405,6 +418,19 @@ class FakeGitHub:
 
     def commits_of_pull(self, method: str, body: Any, number: str) -> tuple[int, Any]:
         return 200, self.pull_commits.get(int(number), [])
+
+    def check_runs_of(self, method: str, body: Any, sha: str) -> tuple[int, Any]:
+        runs = self.check_runs.get(sha, [])
+        return 200, {"total_count": len(runs), "check_runs": runs}
+
+    def actions_job(self, method: str, body: Any, number: str) -> tuple[int, Any]:
+        job = self.actions_jobs.get(int(number))
+        return (200, job) if job else (404, {"message": "Not Found"})
+
+    def compare(self, method: str, body: Any, sha: str, branch: str) -> tuple[int, Any]:
+        # The base of the comparison is the commit, its head the branch.
+        ahead = self.ahead.get((sha, branch), 0)
+        return 200, {"status": "ahead" if ahead else "identical", "ahead_by": ahead}
 
     def label(self, method: str, body: Any, name: str | None) -> tuple[int, Any]:
         if method == "GET":
@@ -5138,6 +5164,8 @@ def renovate_pull(
     box: str | None = " ",
     updated: datetime = NOW - timedelta(hours=3),
     head: str | None = REPO,
+    sha: str = "f" * 40,
+    labels: Sequence[str] = (),
 ) -> dict[str, Any]:
     """An open pull request of Renovate, with its box for a rebase unticked (" "),
     ticked ("x") or missing (None)."""
@@ -5152,8 +5180,11 @@ def renovate_pull(
         "user": {"login": RENOVATE_BOT},
         "head": {
             "ref": branch,
+            "sha": sha,
             "repo": {"full_name": head} if head else None,
         },
+        "base": {"ref": "main"},
+        "labels": [{"name": label} for label in labels],
         "body": f"This PR refreshes the lock files.\n\n---\n{ticks}\n---\n",
         "updated_at": stamp(updated),
     }
@@ -5395,6 +5426,282 @@ def test_the_daily_look_at_renovate_waits_out_an_outage(
     # Without a list of notices, the summary alone says it.
     _, looked = sweep(api_of(github), REPO, tmp_path, NOW)
     assert looked is healthy
+
+
+# The head of a refresh of the lock files that the check of its age holds, and the job
+# of that check.
+HELD = "f" * 40
+AGE_JOB = 77
+
+
+def check_run(
+    number: int,
+    name: str,
+    conclusion: str | None = "success",
+    status: str = "completed",
+) -> dict[str, Any]:
+    return {"id": number, "name": name, "status": status, "conclusion": conclusion}
+
+
+def annotation_of(command: str) -> dict[str, str]:
+    """The annotation that GitHub makes of a workflow command, such as the notice that
+    `locks --age` writes."""
+    match = re.fullmatch(r"::(notice|warning|error) title=([^:]*)::(.*)", command)
+    assert match, command
+    level = "failure" if match[1] == "error" else match[1]
+    return {"annotation_level": level, "title": match[2], "message": match[3]}
+
+
+def held_refresh(
+    github: FakeGitHub,
+    *,
+    built: datetime = NOW - timedelta(hours=10),
+    ready: datetime | None = NOW - timedelta(hours=1),
+    runs: Sequence[dict[str, Any]] = (),
+    steps: Sequence[tuple[str, str]] = (),
+    **pull: Any,
+) -> None:
+    """The weekly refresh of the lock files in #23, which Renovate built at built and
+    whose check dependency-review failed at its step of the age alone, with the notice
+    that each version that holds it is a week old from ready, or without one (None),
+    as for a file whose versions the check can't date."""
+    github.pulls = [renovate_pull(23, **pull)]
+    github.pull_commits[23] = [commit_of("f", when=built)]
+    github.check_runs[HELD] = [
+        check_run(70, "check (python)"),
+        check_run(71, "osv-scanner", "skipped"),
+        # A run that a newer one replaced, and one that a concurrency group cancelled.
+        check_run(72, "conventional title", "failure"),
+        check_run(73, "update branches", "cancelled"),
+        check_run(AGE_JOB, AGE_CHECK, "failure"),
+        check_run(78, "conventional title"),
+        *runs,
+    ]
+    github.actions_jobs[AGE_JOB] = job_of_a_run(
+        AGE_JOB,
+        AGE_CHECK,
+        "failure",
+        [
+            ("Set up job", "success"),
+            ("Check dependency changes for known vulnerabilities", "success"),
+            ("Leave the vulnerabilities to OSV-Scanner", "skipped"),
+            (AGE_STEP, "failure"),
+            ("Explain the failure", "success"),
+            *steps,
+        ],
+    )
+    github.annotations[AGE_JOB] = [
+        failure(
+            "failure",
+            "Renovate's weekly refresh of the lock files adds a version released less "
+            "than a week ago.",
+            "PR coach: The age of what the refresh of the lock files brings (in "
+            "dependency-review)",
+        ),
+        failure("failure", "Process completed with exit code 1."),
+        *([] if ready is None else [annotation_of(lock_age.ready_note(ready))]),
+    ]
+
+
+def test_the_daily_look_ticks_the_box_of_a_refresh_once_each_version_it_held_is_old(
+    github: FakeGitHub, tmp_path: Path
+) -> None:
+    # Dennis-Otto/repo-blueprint#1358 of December 2026: the check of the age held the
+    # refresh for 157 hours, while Renovate builds it only on Mondays, until a person
+    # ticked the box. Here Renovate built it 10 hours ago, and each version that the
+    # check named has been a week old for an hour, to the minute after it.
+    held_refresh(github, ready=NOW - timedelta(hours=1, seconds=30))
+
+    summary, healthy = sweep(api_of(github), REPO, tmp_path, NOW)
+
+    assert healthy
+    assert TICKED in github.pulls[0]["body"]
+    assert UNTICKED not in github.pulls[0]["body"]
+    assert renovate_lines(summary) == [
+        "- #23 `renovate/lock-file-maintenance`: only the age of what it brings held "
+        "it, and each version that held it has been a week old since 2026-10-13 "
+        "11:00 UTC: ticked the box for a rebase, and Renovate builds it anew in its "
+        "next run, whose check of the age judges it again."
+    ]
+    assert github.issues == {}
+    # The versions are reason enough: main doesn't count.
+    assert not [path for _, path in github.calls if "/compare/" in path]
+
+    # Until Renovate builds it anew, the look ticks nothing more.
+    github.calls.clear()
+    summary, _ = sweep(api_of(github), REPO, tmp_path, NOW + timedelta(days=1))
+
+    assert renovate_lines(summary) == [
+        "- #23 `renovate/lock-file-maintenance`: only the age of what it brings holds "
+        "it, and Renovate builds it anew in its next run, as its box for a rebase or "
+        "its label asks."
+    ]
+    assert writes(github) == []
+
+    # The new branch passes the check of its age.
+    github.pulls = [renovate_pull(23, sha="e" * 40)]
+    github.pull_commits[23] = [commit_of("e", when=NOW + timedelta(hours=2))]
+    github.check_runs["e" * 40] = [check_run(90, AGE_CHECK)]
+
+    summary, _ = sweep(api_of(github), REPO, tmp_path, NOW + timedelta(days=1))
+
+    assert "Renovate" not in summary
+    assert writes(github) == []
+
+
+@pytest.mark.parametrize(
+    "ready",
+    [None, NOW + timedelta(days=2), NOW - timedelta(days=4)],
+    ids=["a file that nothing dates", "a young version", "a version of main"],
+)
+@pytest.mark.parametrize(
+    "built", [NOW - timedelta(hours=20), NOW - timedelta(days=3, hours=4)]
+)
+def test_the_daily_look_ticks_the_box_of_a_held_refresh_once_main_moved_on(
+    github: FakeGitHub, tmp_path: Path, ready: datetime | None, built: datetime
+) -> None:
+    # promptline#23 waited 21 days: a new branch from main may bring other versions,
+    # whatever the check named, once a day at most.
+    held_refresh(github, built=built, ready=ready)
+    github.ahead[(HELD, "main")] = 2
+
+    summary, healthy = sweep(api_of(github), REPO, tmp_path, NOW)
+
+    assert healthy
+    assert TICKED in github.pulls[0]["body"]
+    assert renovate_lines(summary) == [
+        "- #23 `renovate/lock-file-maintenance`: only the age of what it brings held "
+        "it, and `main` has moved on since its build of "
+        f"{built:%Y-%m-%d %H:%M} UTC: ticked the box for a rebase, and Renovate "
+        "builds it anew in its next run, whose check of the age judges it again."
+    ]
+
+
+WAITS = (
+    "- #23 `renovate/lock-file-maintenance`: only the age of what it brings holds it: "
+    "the look ticks its box for a rebase once "
+)
+
+
+@pytest.mark.parametrize(
+    ("change", "line"),
+    [
+        (
+            # The next night counts.
+            {"built": NOW - timedelta(hours=19, minutes=59), "ready": None},
+            f"{WAITS}`main` moves on, a day after its build at the earliest.",
+        ),
+        (
+            {"built": NOW - timedelta(days=2), "ready": NOW + timedelta(days=2)},
+            f"{WAITS}each version that holds it is a week old, from 2026-10-15 12:00 "
+            "UTC, or `main` moves on, a day after its build at the earliest.",
+        ),
+        (
+            # A version of main that the refresh takes back, and which was a week old
+            # already when Renovate built the refresh: a new branch from the same
+            # main takes it back again.
+            {"built": NOW - timedelta(days=2), "ready": NOW - timedelta(days=3)},
+            f"{WAITS}`main` moves on, a day after its build at the earliest.",
+        ),
+        (
+            {"box": "x"},
+            "- #23 `renovate/lock-file-maintenance`: only the age of what it brings "
+            "holds it, and Renovate builds it anew in its next run, as its box for a "
+            "rebase or its label asks.",
+        ),
+        (
+            {"labels": ["dependencies", "rebase"]},
+            "- #23 `renovate/lock-file-maintenance`: only the age of what it brings "
+            "holds it, and Renovate builds it anew in its next run, as its box for a "
+            "rebase or its label asks.",
+        ),
+    ],
+    ids=[
+        "main within the day",
+        "a young version",
+        "an old version",
+        "the box ticked",
+        "the label rebase",
+    ],
+)
+def test_the_daily_look_waits_with_a_held_refresh_until_its_reason_may_be_gone(
+    github: FakeGitHub, tmp_path: Path, change: dict[str, Any], line: str
+) -> None:
+    held_refresh(github, **change)
+    github.ahead[(HELD, "main")] = 2 if change.get("ready", 1) is None else 0
+
+    summary, healthy = sweep(api_of(github), REPO, tmp_path, NOW)
+
+    assert healthy
+    assert renovate_lines(summary) == [line]
+    assert writes(github) == []
+
+
+def head_beyond_the_commits(github: FakeGitHub) -> None:
+    """More than 100 commits, of which GitHub lists the first 100 alone."""
+    github.pull_commits[23] = [commit_of("a")]
+
+
+def job_unknown(github: FakeGitHub) -> None:
+    """A check of that name from another app than the Actions."""
+    del github.actions_jobs[AGE_JOB]
+
+
+@pytest.mark.parametrize(
+    ("change", "then"),
+    [
+        ({"runs": [check_run(79, "check (node)", "failure")]}, None),
+        ({"runs": [check_run(79, "codeql", "timed_out")]}, None),
+        ({"runs": [check_run(79, "zizmor", None, "in_progress")]}, None),
+        ({"runs": [check_run(80, AGE_CHECK)]}, None),
+        ({"steps": [("Allow the blueprint's own action", "failure")]}, None),
+        ({"branch": "renovate/actions"}, None),
+        ({"branch": "renovate/review-lock-file-maintenance"}, None),
+        ({"box": None}, None),
+        ({}, head_beyond_the_commits),
+        ({}, job_unknown),
+    ],
+    ids=[
+        "another check failed",
+        "another check timed out",
+        "a check still runs",
+        "the check of the age passed again",
+        "another step failed",
+        "another update",
+        "a refresh that waits for the maintainer",
+        "no box",
+        "the head beyond the commits",
+        "a check of another app",
+    ],
+)
+def test_the_daily_look_leaves_a_refresh_alone_that_more_than_its_age_holds(
+    github: FakeGitHub,
+    tmp_path: Path,
+    change: dict[str, Any],
+    then: Callable[[FakeGitHub], None] | None,
+) -> None:
+    held_refresh(github, built=NOW - timedelta(days=2), **change)
+    github.ahead[(HELD, "main")] = 2
+    if then is not None:
+        then(github)
+
+    summary, healthy = sweep(api_of(github), REPO, tmp_path, NOW)
+
+    assert healthy
+    assert "Renovate" not in summary
+    assert writes(github) == []
+
+
+def test_the_look_knows_the_check_of_the_age_its_step_and_its_branches() -> None:
+    job = workflow_steps.job("quick-checks.yml", "dependency-review")
+    assert job["name"] == AGE_CHECK
+    step = workflow_steps.step("quick-checks.yml", "dependency-review", AGE_STEP)
+    assert "locks --age" in step["run"]
+    condition = workflow_steps.condition_of(step)
+    branches = re.findall(r"startsWith\(github\.head_ref, '([^']+)'\)", condition)
+    assert sorted(branches) == sorted(REFRESH_BRANCHES)
+    # The step writes the notice that the look reads.
+    assert lock_age.ready_of(annotation_of(lock_age.ready_note(NOW))) == NOW
 
 
 # ---------------------------------------------------------------- releases of the blueprint
