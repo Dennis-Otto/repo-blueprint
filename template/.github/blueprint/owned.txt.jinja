@@ -22,6 +22,15 @@
 .github/a11y/package-lock.json
 .github/a11y/package.json
 .github/actionlint.yaml
+[%- if stack == 'node' %]
+.github/biome-blueprint.jsonc
+[%- endif %]
+[%- if stack == 'node' %]
+.github/biome-package-lock.json
+[%- endif %]
+[%- if stack == 'node' %]
+.github/biome-package.json
+[%- endif %]
 .github/blueprint.py
 .github/blueprint/__init__.py
 .github/blueprint/adopt.py
