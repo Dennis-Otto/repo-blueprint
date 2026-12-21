@@ -737,6 +737,124 @@ jobs:
             exit 1
           fi
           echo "Psalm asks for ext-sodium, which composer.json doesn't require, and for none of the extensions that it requires."
+      # What a newer Psalm finds needless or out of date in a docblock or a cast, the
+      # fix bot fixes with Psalter, by the autofix of the step Psalm in
+      # .github/checks.toml. With the Psalm that the app locks: a class with a finding
+      # of each issue that the autofix names, which Psalm has to report, and none once
+      # the autofix ran. An issue that the class has no finding of fails the step. The
+      # class is gone after the step, also when the step fails, and so is lib/Service
+      # when it was empty.
+      - name: Let Psalter fix what a newer Psalm finds in a docblock or a cast
+        if: matrix.start != 'adopted' && matrix.kind == 'nextcloud-app'
+        timeout-minutes: 10
+        run: |
+          cd "$PROJECT"
+          namespace="OCA\\$(python3 -c 'from xml.etree import ElementTree; print(ElementTree.parse("appinfo/info.xml").findtext("namespace"))')"
+          probe=lib/Service/PsalterProbe.php
+          autofix="$RUNNER_TEMP/psalter.sh"
+          trap 'rm -f "$probe"; rmdir lib/Service 2>/dev/null || true' EXIT
+          mkdir -p lib/Service
+          # The class, with one method for each issue that the autofix names, and the
+          # commands of the autofix as a script; the issues, in the order of their names.
+          expected="$(python3 - "$namespace" "$probe" "$autofix" <<'PYTHON'
+          import re
+          import sys
+          import tomllib
+
+          METHODS = {
+              "UnnecessaryVarAnnotation": """
+              public function annotated(): string {
+                  /** @var string $name */
+                  $name = $this->name();
+                  return $name;
+              }""",
+              "RedundantCast": """
+              public function cast(string $text): string {
+                  return (string)$text;
+              }""",
+              "LegacySyntax": """
+              /**
+               * @return list<empty>
+               */
+              public function none(): array {
+                  return [];
+              }""",
+              "MismatchingDocblockParamType": """
+              /**
+               * @param int $text
+               */
+              public function param(string $text): string {
+                  return $text;
+              }""",
+              "MismatchingDocblockReturnType": """
+              /**
+               * @return int
+               */
+              public function result(): string {
+                  return 'probe';
+              }""",
+          }
+          namespace, probe, autofix = sys.argv[1:]
+          with open(".github/checks.toml", "rb") as catalog:
+              commands = tomllib.load(catalog)["step"]["Psalm"]["autofix"]
+          issues = sorted({issue for command in commands for issue in re.findall(r"-e (\w+)", command)})
+          unknown = [issue for issue in issues if issue not in METHODS]
+          if not issues or unknown:
+              sys.exit(
+                  "::error::The autofix of the step Psalm in .github/checks.toml names an"
+                  f" issue that the step has no finding of: {', '.join(unknown) or 'none at all'};"
+                  " add a method with a finding of each to METHODS."
+              )
+          methods = "\n".join(METHODS[issue] for issue in issues)
+          with open(probe, "w", encoding="utf-8") as php:
+              php.write(
+                  f"<?php\n\ndeclare(strict_types=1);\n\nnamespace {namespace}\\Service;\n\n"
+                  "/**\n * @psalm-api\n */\nfinal class PsalterProbe {\n"
+                  "    public function name(): string {\n        return 'probe';\n    }\n"
+                  f"{methods}\n}}\n"
+              )
+          with open(autofix, "w", encoding="utf-8") as script:
+              script.write("".join(f"{command}\n" for command in commands))
+          print(" ".join(issues))
+          PYTHON
+          )"
+          # The types of the findings in the class, in the order of their names;
+          # nothing, when Psalm wrote no report.
+          found() {
+            local report="$RUNNER_TEMP/psalm-psalter.json"
+            env -u GITHUB_WORKFLOW vendor/bin/psalm --threads=1 --no-cache --no-progress \
+              --output-format=json > "$report" || true
+            python3 - "$report" "$probe" <<'FOUND'
+          import json
+          import sys
+
+          try:
+              with open(sys.argv[1], encoding="utf-8") as report:
+                  issues = json.load(report)
+          except ValueError:
+              issues = []
+          print(" ".join(sorted({issue["type"] for issue in issues if issue["file_name"] == sys.argv[2]})))
+          FOUND
+          }
+          before="$(found)"
+          missing=()
+          for issue in $expected; do
+            [[ " $before " == *" $issue "* ]] || missing+=("$issue")
+          done
+          if ((${#missing[@]} > 0)); then
+            echo "Psalm should find each issue that the autofix names: $expected"
+            echo "It found: ${before:-nothing, or wrote no report}"
+            echo "::error::Psalm no longer reports ${missing[*]} at its finding in the class, so the step can't show that Psalter fixes it: change the finding in METHODS, or take the issue out of the autofix of the step Psalm in .github/checks.toml."
+            exit 1
+          fi
+          bash "$autofix"
+          after="$(found)"
+          if [[ -n "$after" ]]; then
+            echo "Psalm still finds, after the autofix: $after"
+            echo "::error::Psalter no longer fixes each issue that the autofix of the step Psalm in .github/checks.toml names: take the issue that Psalm still finds out of the autofix, or fix the command."
+            exit 1
+          fi
+          echo "Psalter fixes each issue that the autofix names: $expected."
       # The sample extension as Chrome for Testing loads it, as the CI of the project does.
       - name: Load the extension of the project in Chrome for Testing
         if: matrix.start != 'adopted' && matrix.kind == 'chrome-extension'
