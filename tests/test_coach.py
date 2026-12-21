@@ -424,6 +424,7 @@ def test_every_explanation_says_how_it_fixes_itself_or_why_it_cannot() -> None:
         "Ruff",
         "Composer",
         "Coding standard",
+        "Psalm",
         "Package lock",
         "Lint and format",
     ]
