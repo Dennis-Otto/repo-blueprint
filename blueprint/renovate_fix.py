@@ -49,6 +49,8 @@ from pathlib import Path
 
 from blueprint import ownership
 from blueprint.branches import (
+    AUTOMERGE,
+    AUTOMERGE_ON,
     WORKFLOW_FILE_PREFIXES,
     WORKFLOW_FILES,
     WORKFLOW_FOLDERS,
@@ -433,6 +435,17 @@ def is_refresh(branch: str) -> bool:
     return branch.startswith(REFRESHES)
 
 
+def merges_itself(pull: Json) -> bool:
+    """Whether a pull request of Renovate merges without a person: by GitHub's
+    auto-merge, or by Renovate itself, as the last line of its description about its
+    automerge says, as the branch bot reads it. One that waits for its maintainer, as
+    a refresh on a branch renovate/review- does, gets no fix that merges by itself."""
+    said = AUTOMERGE.findall(str(pull.get("body") or ""))
+    return pull.get("auto_merge") is not None or (
+        bool(said) and said[-1].strip() == AUTOMERGE_ON
+    )
+
+
 def latest_checks(api: Api, repo: str, sha: str) -> dict[str, str]:
     """The conclusion of the latest run of each check of a commit, by its name."""
     runs = api.get_all(f"repos/{repo}/commits/{sha}/check-runs?filter=latest")
@@ -584,6 +597,11 @@ def decide(
     number = int(pull["number"])
     if any(label.get("name") == OPT_OUT for label in pull.get("labels") or []):
         return decision.stop(f"#{number} has the label {OPT_OUT}.")
+    if not merges_itself(pull):
+        return decision.stop(
+            f"#{number} waits for its maintainer, as a rule of Renovate wants, so its "
+            "fix, which would merge by itself, waits for a person too."
+        )
     base = str(pull["base"]["ref"])
     decision.engine, decision.model = engine_of(root)
     if decision.engine not in ENGINES:
