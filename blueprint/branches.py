@@ -58,7 +58,7 @@ the bot merges it itself, as the release app, but only once every check of its h
 passed, those that no rule requires too, every required one among them, no run of its
 head still runs, none of them kept fixes that a bot is to commit onto its branch, and
 the bots made every commit of it, each signed, as Renovate merges no branch that
-someone else changed (decision 1399).
+someone else changed (decision 1400).
 """
 
 from __future__ import annotations
