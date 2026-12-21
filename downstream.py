@@ -18,7 +18,8 @@ answers of each of these repositories, and
         the configuration of a bot: the update pull request of that repository stops
         at it, since its scripts/check.sh fails on the markers and its blueprint bot
         turns auto-merge off. A conflict that BASE leaves already isn't REF's and
-        fails nothing. It warns of answers in
+        fails nothing, and one of a pin that the repository moved as well resolves
+        to the higher version, as the bot resolves it. It warns of answers in
         tests/answers/ that differ from those of the repository, and with
         --drift-fails, as in the weekly run, they fail it.
         With --output, as in the workflow, it writes the matrix of the jobs
@@ -78,7 +79,7 @@ import reference
 from blueprint.coach import PREFIX as COACH_PREFIX
 from blueprint.fixes import allowed, runs_with_rights, written_by
 from blueprint.migrate import MOVABLE, moved_lines
-from blueprint.update import BRANCH, MARKERS
+from blueprint.update import BRANCH, MARKERS, resolve_pins
 
 ROOT = Path(__file__).resolve().parent
 ANSWERS = Path("tests/answers")
@@ -203,6 +204,9 @@ class Update:
     drift: list[str] = field(default_factory=list)
     # The lines that name a file that a release removed, as migrate names them.
     moved: list[str] = field(default_factory=list)
+    # The conflicts of pins that the update resolves to the higher version, as the
+    # blueprint bot resolves them.
+    pins: list[str] = field(default_factory=list)
     error: str = ""
     # Why the run leaves the repository out, such as a private one: a notice.
     left_out: str = ""
@@ -402,8 +406,9 @@ def point(folder: Path, template: Path) -> str:
     return text
 
 
-def update(folder: Path, ref: str) -> dict[str, bytes]:
-    """Update the clone to ref as the blueprint bot does, and give its files."""
+def update(folder: Path, ref: str) -> tuple[dict[str, bytes], list[str]]:
+    """Update the clone to ref as the blueprint bot does, with each conflict of a pin
+    resolved to the higher version, and give its files and those pins."""
     try:
         run(
             folder,
@@ -421,11 +426,13 @@ def update(folder: Path, ref: str) -> dict[str, bytes]:
     except Failed as error:
         raise Failed(f"could not be updated to {short(ref)}: {error}") from error
     git(folder, "add", "--all")
-    return {
+    pins = [pin.describe() for pin in resolve_pins(folder)]
+    files = {
         path.relative_to(folder).as_posix(): path.read_bytes()
         for path in folder.rglob("*")
         if path.relative_to(folder).parts[0] != ".git" and path.is_file()
     }
+    return files, pins
 
 
 def comparable(name: str, data: bytes | None) -> bytes | None:
@@ -472,8 +479,8 @@ def try_one(
         if base is not None or keep:
             shutil.copytree(folder, other, symlinks=True)
         if base is not None:
-            before = update(other, base)
-        after = update(folder, head)
+            before, _ = update(other, base)
+        after, result.pins = update(folder, head)
         result.changed = changes(folder)
         result.conflicts = conflicted(after)
         # The lines that still name a file of MOVED show before the release.
@@ -560,6 +567,14 @@ def details(update: Update) -> list[str]:
         for path in update.conflicts:
             note = "" if update.ours(path) else ", as the base leaves it already"
             lines.append(f"- {code(path)}{note}")
+        lines.append("")
+    if update.pins:
+        lines += [
+            "The pins that the update keeps at the higher version, as the blueprint "
+            "bot does, since the repository moved them as well:",
+            "",
+        ]
+        lines += [f"- {pin}" for pin in update.pins]
         lines.append("")
     if update.moved:
         lines += [
