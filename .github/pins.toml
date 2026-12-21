@@ -13,8 +13,8 @@ sha256 = "2bc625472a08fea3bb6a57982c7d8b4978d1032251d305ceef3bf2ded0ca4483"
 
 [download."infection/infection"]
 url = "https://github.com/infection/infection/releases/download/{version}/infection.phar"
-version = "0.35.15"
-sha256 = "3332e52a23bacbd8dccb1311d148d7ff588e41dd59ca1a53d0a251e22812ee18"
+version = "0.35.16"
+sha256 = "151ebb47ad0d5b74529c35cc774d370e33f94496e337ba05f7e166452fdaa649"
 
 [download."ChristophWurst/krankerl"]
 url = "https://github.com/ChristophWurst/krankerl/releases/download/v{version}/krankerl_{version}-1_amd64.deb"
