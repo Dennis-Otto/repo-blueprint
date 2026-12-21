@@ -35,6 +35,7 @@ from blueprint import (
     mutation,
     npm_overrides,
     npm_refresh,
+    renovate_fix,
     screenshots,
     translations,
     versions,
@@ -901,6 +902,47 @@ def job_output(output: str | Path | None, lines: str) -> None:
     if output:
         with Path(output).open("a", encoding="utf-8") as file:
             file.write(lines)
+
+
+def renovate_fix_command(
+    api: Api, repo: str, arguments: argparse.Namespace, root: Path
+) -> int:
+    """The fix of a Renovate update: decide after a run of a check of a pull request
+    of Renovate whether the engine writes a fix, with its context, or commit the fix
+    that the engine wrote and open its pull request."""
+    if arguments.action == "decide":
+        decision = renovate_fix.decide(
+            api,
+            repo,
+            root,
+            arguments.run,
+            attempt=arguments.attempt,
+            own=arguments.own_run,
+            now=datetime.now(UTC),
+        )
+        if decision.go:
+            renovate_fix.write_context(api, repo, decision, arguments.folder)
+        values = renovate_fix.outputs(decision)
+        job_output(
+            arguments.output,
+            "".join(f"{key}={value}\n" for key, value in values.items()),
+        )
+        sys.stdout.write(renovate_fix.summary_of(decision))
+        return 0
+    sys.stdout.write(
+        renovate_fix.apply_fix(
+            api,
+            repo,
+            root,
+            arguments.folder,
+            number=arguments.pull,
+            head=arguments.head,
+            app=arguments.app,
+            engine=arguments.engine,
+            url=arguments.url,
+        )
+    )
+    return 0
 
 
 def fix_command_command(
@@ -3210,6 +3252,59 @@ def add_fix_command_parsers(
         )
 
 
+def add_renovate_fix_parsers(
+    commands: argparse._SubParsersAction[argparse.ArgumentParser],
+) -> None:
+    """The fix of a Renovate update that fails in the code of the project."""
+    renovate_parser = commands.add_parser(
+        "renovate-fix",
+        help="the fix of a Renovate update that fails in the code: decide whether the "
+        "engine writes one, and commit it as a pull request of its own",
+    )
+    actions = renovate_parser.add_subparsers(dest="action", required=True)
+    decide_parser = actions.add_parser(
+        "decide",
+        help="judge the failed jobs of a run of a check of a pull request of Renovate, "
+        "and write the context of the engine when one failed in the code",
+    )
+    decide_parser.add_argument("run", type=int, help="the run of the check that failed")
+    decide_parser.add_argument(
+        "--attempt", type=int, default=1, help="the attempt of that run that failed"
+    )
+    decide_parser.add_argument(
+        "--own-run",
+        type=int,
+        default=0,
+        help="the run of this workflow, which counts no try",
+    )
+    decide_parser.add_argument(
+        "--output", help="the file of the outputs of the step, $GITHUB_OUTPUT"
+    )
+    apply_parser = actions.add_parser(
+        "apply",
+        help="commit the files that the engine changed onto a branch of the fix, as the "
+        "release app, when the guard takes them, and open its pull request",
+    )
+    apply_parser.add_argument("--pull", type=int, required=True)
+    apply_parser.add_argument(
+        "--head", required=True, help="the head that the fix fixes"
+    )
+    apply_parser.add_argument(
+        "--app", required=True, help="the slug of the release app, which commits"
+    )
+    apply_parser.add_argument(
+        "--engine", required=True, help="the engine that wrote it"
+    )
+    apply_parser.add_argument("--url", required=True, help="the run of the fix")
+    for each in (decide_parser, apply_parser):
+        each.add_argument(
+            "--folder",
+            type=Path,
+            required=True,
+            help="the context of the engine, or the files that it changed",
+        )
+
+
 def add_mutation_parsers(
     commands: argparse._SubParsersAction[argparse.ArgumentParser],
 ) -> None:
@@ -3703,6 +3798,7 @@ def parser() -> argparse.ArgumentParser:
         add_diagrams_parsers,
         add_screenshots_parsers,
         add_fix_parsers,
+        add_renovate_fix_parsers,
         add_mutation_parsers,
         add_pages_parsers,
         add_advisories_parsers,
@@ -3967,10 +4063,21 @@ def waits_out_an_outage(arguments: argparse.Namespace) -> bool:
     So does the fix bot after the checks, but not its command on a comment, whose
     failure tells the person who asked (decision 0155)."""
     return (
-        arguments.command in ("bot-health", "next-branch")
+        arguments.command in ("bot-health", "next-branch", "renovate-fix")
         or (arguments.command == "coach" and arguments.action == "report")
         or (arguments.command == "fix" and arguments.action != "command")
     )
+
+
+# The commands of a repository that take its arguments and the root alone, by name: a
+# table, so that main() stays small enough for the copies of mutmut (#219).
+REPOSITORY_COMMANDS: dict[str, Callable[[Api, str, argparse.Namespace, Path], int]] = {
+    "best-practices": best_practices_command,
+    "bot-health": bot_health_command,
+    "fix": fix_bot_command,
+    "release": release_command,
+    "renovate-fix": renovate_fix_command,
+}
 
 
 def main(
@@ -4022,8 +4129,8 @@ def main(
                 )
             )
             return 0
-        if arguments.command == "bot-health":
-            return bot_health_command(api, repo, arguments, root)
+        if arguments.command in REPOSITORY_COMMANDS:
+            return REPOSITORY_COMMANDS[arguments.command](api, repo, arguments, root)
         if arguments.command == "next-branch":
             job = job_from(os.environ)
             # The token of the release app may not read runs, which a private
@@ -4058,10 +4165,6 @@ def main(
                 print(warning, file=sys.stderr)
             print(stale.summary, end="")
             return 0
-        if arguments.command == "fix":
-            return fix_bot_command(api, repo, arguments, root)
-        if arguments.command == "best-practices":
-            return best_practices_command(api, repo, arguments, root)
         if arguments.command == "advisories" and arguments.ending:
             return ending_command(api, repo, arguments, root)
         if arguments.command == "advisories":
@@ -4069,8 +4172,6 @@ def main(
         if arguments.command == "commit-overrides":
             print(write_overrides(api, repo), end="")
             return 0
-        if arguments.command == "release":
-            return release_command(api, repo, arguments, root)
         if arguments.command == "unreleased-fixes":
             closing = close_unreleased(api, repo, root, dry_run=arguments.dry_run)
             for warning in closing.warnings:

@@ -443,6 +443,11 @@ TESTED = {
     ("after-checks.yml", "branches", "Start the branch bot"): "test_workflow_steps.py",
     (
         "after-checks.yml",
+        "renovate-fix",
+        "Start the fix of the Renovate update",
+    ): "test_renovate_fix.py",
+    (
+        "after-checks.yml",
         "findings-failed",
         "Say on the pull request that its accepted alerts stay",
     ): "test_workflow_steps.py",
