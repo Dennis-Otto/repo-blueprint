@@ -5589,19 +5589,19 @@ WAITS = (
         (
             # The next night counts.
             {"built": NOW - timedelta(hours=19, minutes=59), "ready": None},
-            f"{WAITS}`main` moves on, a day after its build at the earliest.",
+            f"{WAITS}`main` has moved on since a build at least 20 hours old.",
         ),
         (
             {"built": NOW - timedelta(days=2), "ready": NOW + timedelta(days=2)},
             f"{WAITS}each version that holds it is a week old, from 2026-10-15 12:00 "
-            "UTC, or `main` moves on, a day after its build at the earliest.",
+            "UTC, or once `main` has moved on since a build at least 20 hours old.",
         ),
         (
             # A version of main that the refresh takes back, and which was a week old
             # already when Renovate built the refresh: a new branch from the same
             # main takes it back again.
             {"built": NOW - timedelta(days=2), "ready": NOW - timedelta(days=3)},
-            f"{WAITS}`main` moves on, a day after its build at the earliest.",
+            f"{WAITS}`main` has moved on since a build at least 20 hours old.",
         ),
         (
             {"box": "x"},

@@ -604,7 +604,7 @@ def test_the_check_says_from_when_each_version_that_holds_the_refresh_is_old(
     lines = capsys.readouterr().out.splitlines()
     assert lines[0].startswith("requirements.txt: alpha 1.5: released ")
     assert lines[1].startswith("requirements.txt: beta 2.0: released ")
-    # The youngest of them counts, which the bot-health bot reads (decision 1399).
+    # The youngest of them counts, which the bot-health bot reads (decision 1398).
     assert lines[-1] == lock_age.ready_note(youngest + timedelta(days=7))
     assert lines[-1].startswith(
         "::notice title=When the refresh may pass::Each version that holds the "

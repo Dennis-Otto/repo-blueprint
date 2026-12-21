@@ -57,7 +57,7 @@ ATTEMPTS = 3
 PAUSE = 5
 # The notice of the check that says from when on each version that holds the refresh
 # is a week old, which the bot-health bot reads from the annotations of the check
-# (decision 1399).
+# (decision 1398).
 READY = "When the refresh may pass"
 READY_FORMAT = "%Y-%m-%d %H:%M"
 READY_AT = re.compile(r"is a week old from (\d{4}-\d{2}-\d{2} \d{2}:\d{2}) UTC")
@@ -508,7 +508,7 @@ def check(
 def ready_note(when: datetime) -> str:
     """The notice of the check that each version that holds the refresh is a week
     old from when on, to the minute after it, from which the bot-health bot asks
-    Renovate for a new build of the refresh (decision 1399)."""
+    Renovate for a new build of the refresh (decision 1398)."""
     minute = when.astimezone(UTC).replace(second=0, microsecond=0)
     if minute < when:
         minute += timedelta(minutes=1)

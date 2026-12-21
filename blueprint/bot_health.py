@@ -39,7 +39,7 @@ person that the new branch would drop (decision 0144). It ticks the same box of 
 refresh of the lock files that only the check of the age of what it brings holds,
 once each version that the check named is a week old, or once the base moved on since
 a build at least a day old, so that Renovate builds it anew before its next weekly
-window (decision 1399). When the blueprint has a
+window (decision 1398). When the blueprint has a
 newer release than the repository and the pull request of the blueprint bot doesn't
 bring it yet, the look starts the blueprint bot, so that a repository that the Rollout
 doesn't start, such as one of another owner, gets it within a day (decision 0052). In
@@ -278,7 +278,7 @@ AGE_STEP = "Check the age of what the refresh of the lock files brings"
 REBASE_LABEL = "rebase"
 # A refresh that the age holds is built anew for a move of the base at most once a
 # day: less than a day after its build, so that the next nightly look counts even when
-# GitHub starts its cron a few minutes early (decision 1399).
+# GitHub starts its cron a few minutes early (decision 1398).
 ONCE_A_DAY = timedelta(hours=20)
 # The issue that asks for an upload of the social preview, which no API offers.
 PREVIEW = "social-preview"
@@ -2668,10 +2668,10 @@ def held_by_its_age(
     head of the pull request is dependency-review, and its only step that failed that
     of the age, and where the reason may be gone: each version that the check named is
     a week old by now, as its notice says, and was younger when Renovate built the
-    head; or the base has moved on since a build at least a day old, so that a new
-    branch from it may bring other versions. Never while a check of the head still
+    head; or the base has moved on since a build at least 20 hours old, so that a new
+    branch from it may bring other versions, once a day at most. Never while a check of the head still
     runs, nor while the box is ticked or the label rebase asks for a new branch
-    already. The new branch runs every check again, the age in full (decision 1399)."""
+    already. The new branch runs every check again, the age in full (decision 1398)."""
     branch = str(pull["head"]["ref"])
     if not branch.startswith(REFRESH_BRANCHES):
         return None
@@ -2729,14 +2729,15 @@ def held_by_its_age(
         why = f"{code(base)} has moved on since its build of {moment(built)}"
     else:
         until = (
-            f"each version that holds it is a week old, from {moment(ready)}, or "
+            f"each version that holds it is a week old, from {moment(ready)}, or once "
             if ready is not None and ready > now
             else ""
         )
+        hours = ONCE_A_DAY // timedelta(hours=1)
         return (
             f"{link}: only the age of what it brings holds it: the look ticks its box "
-            f"for a rebase once {until}{code(base)} moves on, a day after its build "
-            "at the earliest."
+            f"for a rebase once {until}{code(base)} has moved on since a build at "
+            f"least {hours} hours old."
         )
     api.patch(
         f"repos/{repo}/pulls/{pull['number']}",
@@ -2785,7 +2786,7 @@ def parked_report(api: Api, repo: str, issue: Issue | None, now: datetime) -> st
         look = look_at_pull(api, repo, pull, commits, now)
         if look is None:
             # A refresh on its automatic path that only the age of what it brings
-            # holds (decision 1399).
+            # holds (decision 1398).
             held = held_by_its_age(api, repo, pull, commits, now)
             look = None if held is None else (held, False)
         if look is not None:

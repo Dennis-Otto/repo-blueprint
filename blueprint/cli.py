@@ -1799,7 +1799,7 @@ def locks_age_command(base: str, root: Path) -> int:
             "for the maintainer on a branch of its own."
         )
         # The bot-health bot reads it from the annotations of the check (decision
-        # 1399).
+        # 1398).
         if found.ready is not None:
             print(lock_age.ready_note(found.ready))
         return 1
