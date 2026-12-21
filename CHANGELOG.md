@@ -7,6 +7,35 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.33.0](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.32.3...v1.33.0) (2026-12-21)
+
+
+### Features
+
+* **bots:** the bot-health bot asks for a new build of a refresh that only its age held ([#1398](https://github.com/Dennis-Otto/repo-blueprint/issues/1398)) ([f12173a](https://github.com/Dennis-Otto/repo-blueprint/commit/f12173a64d28148ceb4e62be8f83e633de0caae4))
+* **nextcloud-app:** Psalter fixes what a newer Psalm finds in a docblock or a cast ([#1401](https://github.com/Dennis-Otto/repo-blueprint/issues/1401)) ([e7bab47](https://github.com/Dennis-Otto/repo-blueprint/commit/e7bab47bd6eda5810a46bee2bc02743aff8c7578))
+* the AI engine fixes a Renovate update that fails in the code ([#1409](https://github.com/Dennis-Otto/repo-blueprint/issues/1409)) ([1bcdeac](https://github.com/Dennis-Otto/repo-blueprint/commit/1bcdeac5b52994d0548a3c09c124270be026f335))
+
+
+### Bug fixes
+
+* **bot-health:** the empty commit of a refresh of npm or Composer with nothing to bring needs nothing ([#1416](https://github.com/Dennis-Otto/repo-blueprint/issues/1416)) ([dbdfb4d](https://github.com/Dennis-Otto/repo-blueprint/commit/dbdfb4d0760eb8999d251f8398a9f6f634d3a0e7))
+* **bots:** the branch bot merges what Renovate merges itself ([#1400](https://github.com/Dennis-Otto/repo-blueprint/issues/1400)) ([b59ce89](https://github.com/Dennis-Otto/repo-blueprint/commit/b59ce89246abd8f5f0b1c5365c2b0a5a09d118b9))
+* **cli:** name the loop over the blocked workflows apart from an import ([#1403](https://github.com/Dennis-Otto/repo-blueprint/issues/1403)) ([cece174](https://github.com/Dennis-Otto/repo-blueprint/commit/cece1743ee7704269a30f6abe525efacff7e319b))
+* **deps:** lock file maintenance ([#1406](https://github.com/Dennis-Otto/repo-blueprint/issues/1406)) ([64e315b](https://github.com/Dennis-Otto/repo-blueprint/commit/64e315b9ddbb312006ad68b14c3a9d38ca0e6f24))
+* **deps:** lock file maintenance ([#1407](https://github.com/Dennis-Otto/repo-blueprint/issues/1407)) ([29363cb](https://github.com/Dennis-Otto/repo-blueprint/commit/29363cbaf5130f6c70e84453b609d3ad5f128005))
+* **deps:** update dependency playwright-core to v1.66.0 ([#1404](https://github.com/Dennis-Otto/repo-blueprint/issues/1404)) ([b55a923](https://github.com/Dennis-Otto/repo-blueprint/commit/b55a923930b636fcf18d1144eaea025be22a63fd))
+* **deps:** update dependency uv to v0.13.15 ([#1392](https://github.com/Dennis-Otto/repo-blueprint/issues/1392)) ([78f023c](https://github.com/Dennis-Otto/repo-blueprint/commit/78f023cb7079b67ec1057287ad029dbd2b4b60f0))
+* **deps:** update ghcr.io/renovatebot/renovate docker tag to v45.46.0 ([#1421](https://github.com/Dennis-Otto/repo-blueprint/issues/1421)) ([ea62cd2](https://github.com/Dennis-Otto/repo-blueprint/commit/ea62cd27585beda85a918d103b5cae402752577a))
+* **deps:** update playwright to v1.66.1 ([#1393](https://github.com/Dennis-Otto/repo-blueprint/issues/1393)) ([eea12f1](https://github.com/Dennis-Otto/repo-blueprint/commit/eea12f164c0e84f914ed42c2134f0d3c7f334345))
+* **deps:** update the actions ([#1394](https://github.com/Dennis-Otto/repo-blueprint/issues/1394)) ([6c73cba](https://github.com/Dennis-Otto/repo-blueprint/commit/6c73cba1cd82b443a4ff8dab65a0ca0d2aaf348c))
+* **deps:** update the images ([#1395](https://github.com/Dennis-Otto/repo-blueprint/issues/1395)) ([1e54778](https://github.com/Dennis-Otto/repo-blueprint/commit/1e54778b7ff23882b698a07eae25ec3bed00d247))
+* **deps:** update the tools of the cloudflare workers ([#1396](https://github.com/Dennis-Otto/repo-blueprint/issues/1396)) ([383eaa9](https://github.com/Dennis-Otto/repo-blueprint/commit/383eaa91ba1b70f72fafcd04a1203ada2b1c6beb))
+* **downstream:** a change that would stop the update of a repository waits for its fix ([#1410](https://github.com/Dennis-Otto/repo-blueprint/issues/1410)) ([2922d92](https://github.com/Dennis-Otto/repo-blueprint/commit/2922d927ad0f375074c134ce77b4f604bdfc4f97))
+* **lint:** a newer Biome of a project no longer fails on the files of the blueprint ([#1420](https://github.com/Dennis-Otto/repo-blueprint/issues/1420)) ([0074f99](https://github.com/Dennis-Otto/repo-blueprint/commit/0074f99e97ca3c2daa9db80e8e118972ee61c04c))
+* **lint:** a newer Ruff of a project no longer fails on the code of the blueprint ([#1402](https://github.com/Dennis-Otto/repo-blueprint/issues/1402)) ([a87f033](https://github.com/Dennis-Otto/repo-blueprint/commit/a87f033149ad5cc8f31f9e1443573808fba3e6cf))
+* **renovate:** the weekly refresh moves only what no update of its own moves ([#1399](https://github.com/Dennis-Otto/repo-blueprint/issues/1399)) ([d0557b1](https://github.com/Dennis-Otto/repo-blueprint/commit/d0557b1302e2ec22a22bd2c392e261332add9cac))
+
 ## [1.32.3](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.32.2...v1.32.3) (2026-12-21)
 
 ### Bug fixes
