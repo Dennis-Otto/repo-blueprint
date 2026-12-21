@@ -121,13 +121,13 @@ Every change, yours or a bot's, is a pull request that merges once every check p
   <img src="docs/images/diagrams/how-a-repository-looks-after-itself.svg" alt="How a repository looks after itself: copier copy makes a repository from the blueprint. Every change, yours or a bot's, is a pull request that merges once every check passes, and the release bot makes a signed release of what reaches main. Renovate, the blueprint bot and the settings bot keep the repository current on their own.">
 </picture>
 
-The website of every repository shows all of it on the page *Automation*, which it writes from the workflows at every build: what each one does and what starts it, which checks a pull request needs, and which workflows hold a secret.
+Every repository's website shows all of it on the page *Automation*, written from the workflows at every build: what each one does and what starts it, which checks a pull request needs, and which workflows hold a secret.
 
 <!-- --8<-- [end:loop] -->
 
 ## What a new repository gets
 
-Each group has a page of its own, with what runs, the files that run it and the details.
+Each group has a page of its own with the details.
 
 ### [Checks and the PR coach](docs/features/checks.md)
 
@@ -141,9 +141,9 @@ Each group has a page of its own, with what runs, the files that run it and the 
 
 - **Fix bot:** A failing check fixes what it can: a stale lock file, a title's form, a missing changelog entry; weekly on `main` too, and on a fork's branch at a maintainer's `/fix`.
 - **Flaky tests:** Failed test jobs run once more, unless their step can't pass again; one passing then is reported in one issue.
-- **Cancelled checks:** A required check that a late run or its time limit cancelled starts again by itself.
-- **Failed releases:** The release of a merge that fails for a moment runs its failed jobs once more.
-- **Bot health:** A bot that fails on `main` tries once more where that can help, and otherwise keeps one issue per workflow open, unless the workflow keeps its own.
+- **Cancelled checks and failed releases:** A required check that a late run or its time limit cancelled starts again, as do the failed jobs of a release that failed for a moment.
+- **Renovate updates:** The AI engine fixes one that fails in the code; the fix merges itself.
+- **Bot health:** A bot that fails on `main` tries once more where that helps, else keeps one issue per workflow open, unless the workflow keeps its own.
 
 ### [Mutation tests, fuzzing and property tests](docs/features/tests.md)
 

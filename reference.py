@@ -155,7 +155,8 @@ ABOUT: dict[str, str] = {
         "The token of a Claude subscription, which `claude setup-token` of Claude Code"
         " creates, with which the issue assistant analyzes each new issue with Claude."
         " The checklist asks for it while the answer `issue_assistant_ai` is on;"
-        " `ANTHROPIC_API_KEY` works in its place."
+        " `ANTHROPIC_API_KEY` works in its place. The fix of a Renovate update writes"
+        " its fixes with it too."
     ),
     "CODE_SCANNING": (
         "`off` keeps every finding out of code scanning, which GitHub offers a private"
@@ -268,6 +269,14 @@ ABOUT: dict[str, str] = {
         " once in a run started by hand or with the fix of a vulnerability; a comment"
         " in the release pull request says when it goes. A project sets it under"
         " `[variables]` of `.github/repository.project.toml`."
+    ),
+    "RENOVATE_FIX": (
+        "`off` turns off the fix of a Renovate update, with which the AI engine of"
+        " the issue assistant writes the fix of a pull request of Renovate that failed"
+        " a required check in the code of the project, as a pull request of its own"
+        " that merges itself once every check passes; unset, the fix runs wherever"
+        " the engine has its key and `ISSUE_ASSISTANT_AI` isn't `off`. A project sets"
+        " it under `[variables]` of `.github/repository.project.toml`."
     ),
     "REVIEWS_OF_MAIN": (
         "`on` where `required_approvals` or `code_owner_review` of `[branch]` want a"
