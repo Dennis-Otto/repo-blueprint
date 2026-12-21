@@ -443,6 +443,11 @@ TESTED = {
     ("after-checks.yml", "branches", "Start the branch bot"): "test_workflow_steps.py",
     (
         "after-checks.yml",
+        "renovate-fix",
+        "Start the fix of the Renovate update",
+    ): "test_renovate_fix.py",
+    (
+        "after-checks.yml",
         "findings-failed",
         "Say on the pull request that its accepted alerts stay",
     ): "test_workflow_steps.py",
@@ -1098,7 +1103,10 @@ START_THE_BRANCH_BOT = (
 
 
 def start_the_branch_bot(
-    tmp_path: Path, *answers: Answer, conclusion: str = "failure"
+    tmp_path: Path,
+    *answers: Answer,
+    conclusion: str = "failure",
+    reviews: str = "",
 ) -> StepResult:
     return run_step(
         tmp_path,
@@ -1111,18 +1119,29 @@ def start_the_branch_bot(
             "ATTEMPT": "2",
             "NAME": "CI (python)",
             "CONCLUSION": conclusion,
+            "REVIEWS": reviews,
+            "NUMBER": "12",
+            "SHA": SHA,
         },
         stubs={"sleep": recording("sleep")},
     )
 
 
+# How the job asks GitHub for the pull request of a check that passed.
+# The fake gh drops the header of the version of the API.
+THE_PULL_REQUEST = r"api repos/o/r/pulls/12 --jq .*"
+
+
 def test_a_check_that_passed_starts_the_branch_bot_where_main_wants_reviews(
     tmp_path: Path,
 ) -> None:
-    # The job runs for a passed check only where REVIEWS_OF_MAIN is on; the bot merges
-    # what passed, so it names no run.
+    # Where REVIEWS_OF_MAIN is on, the job runs for a passed check of a pull request
+    # that a bot pushed to; the bot merges what passed, so it names no run.
     done = start_the_branch_bot(
-        tmp_path, exact("workflow run update-branches.yml"), conclusion="success"
+        tmp_path,
+        exact("workflow run update-branches.yml"),
+        conclusion="success",
+        reviews="on",
     )
 
     assert done.returncode == 0, done.stderr
@@ -1140,10 +1159,117 @@ def test_a_branch_bot_that_never_starts_after_a_check_that_passed_says_so(
         tmp_path,
         Answer(re.escape("workflow run update-branches.yml"), err="HTTP 502", code=1),
         conclusion="success",
+        reviews="on",
     )
 
     assert done.returncode == 1
     assert "branches after CI (python) passed; its next run" in done.stdout
+
+
+def test_a_check_that_passed_for_what_renovate_merges_itself_starts_the_branch_bot(
+    tmp_path: Path,
+) -> None:
+    # A pull request of Renovate whose rule turns GitHub's auto-merge off: the branch
+    # bot merges it once every check of its head passed.
+    done = start_the_branch_bot(
+        tmp_path,
+        Answer(THE_PULL_REQUEST, "12\n"),
+        exact("workflow run update-branches.yml"),
+        conclusion="success",
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert done.called("workflow run") == ["workflow run update-branches.yml"]
+    assert done.summary == (
+        "CI (python) passed for #12, which Renovate merges itself, so the branch bot "
+        "merges it once every check of its head passed.\n"
+    )
+
+
+def test_a_check_that_passed_for_renovate_with_auto_merge_starts_nothing(
+    tmp_path: Path,
+) -> None:
+    # GitHub's auto-merge merges it once its required checks passed.
+    done = start_the_branch_bot(
+        tmp_path, Answer(THE_PULL_REQUEST, ""), conclusion="success"
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert done.called("workflow run") == []
+    assert done.summary == (
+        "CI (python) passed for #12, which GitHub's auto-merge merges, so the branch "
+        "bot has nothing to do.\n"
+    )
+
+
+def test_a_check_that_passed_sits_out_an_outage_of_github(tmp_path: Path) -> None:
+    done = start_the_branch_bot(
+        tmp_path,
+        Answer(THE_PULL_REQUEST, err="HTTP 502: Bad Gateway", code=1),
+        conclusion="success",
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert done.called("workflow run") == []
+    assert "::notice title=GitHub is unavailable::" in done.stdout
+    assert "merges what Renovate merges itself" in done.stdout
+
+
+# The end of the description of a pull request of Renovate, about its configuration.
+RENOVATE_SAYS = (
+    "\n\n---\n\n### Configuration\n\n🚦 **Automerge**: {}\n\n♻ **Rebasing**: Never.\n"
+)
+
+
+@WITH_JQ
+@pytest.mark.parametrize(
+    ("change", "starts"),
+    [
+        ("nothing", True),
+        ("auto-merge", False),
+        ("closed", False),
+        ("another head", False),
+        ("disabled", False),
+        ("only the notes", False),
+        ("no description", False),
+    ],
+)
+def test_only_what_renovate_merges_itself_starts_the_branch_bot(
+    tmp_path: Path, change: str, starts: bool
+) -> None:
+    # Its description says, in the last line about it, that its automerge is enabled,
+    # GitHub's auto-merge is off, and the head is that of the check.
+    data: dict[str, Any] = {
+        "number": 12,
+        "state": "open",
+        "auto_merge": None,
+        "head": {"sha": SHA},
+        "body": "Release notes." + RENOVATE_SAYS.format("Enabled."),
+    }
+    if change == "auto-merge":
+        data["auto_merge"] = {"merge_method": "squash"}
+    elif change == "closed":
+        data["state"] = "closed"
+    elif change == "another head":
+        data["head"] = {"sha": "f" * 40}
+    elif change == "disabled":
+        data["body"] = RENOVATE_SAYS.format("Disabled by config.")
+    elif change == "only the notes":
+        data["body"] = "🚦 **Automerge**: Enabled." + RENOVATE_SAYS.format(
+            "Disabled by config."
+        )
+    elif change == "no description":
+        data["body"] = None
+
+    done = start_the_branch_bot(
+        tmp_path,
+        Answer(THE_PULL_REQUEST, json=data),
+        exact("workflow run update-branches.yml"),
+        conclusion="success",
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert bool(done.called("workflow run")) is starts
 
 
 def test_a_check_that_failed_for_good_starts_the_branch_bot_with_its_run(

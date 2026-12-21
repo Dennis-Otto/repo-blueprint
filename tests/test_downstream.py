@@ -411,6 +411,8 @@ def test_a_repository_that_needs_credentials_is_left_out_with_a_notice(
 ) -> None:
     private(monkeypatch)
     output = run.tmp_path / "output"
+    # A change that is not committed yet of what the repository gets.
+    write(run.blueprint, {"template/README.md": "# Readme\n\nMore.\n"})
 
     assert run("--base", "HEAD", "--output", str(output)) == 0
     # Tried once: credentials don't come with a second try.
@@ -988,8 +990,9 @@ def test_a_commit_that_changes_the_update_runs_the_checks_of_its_repository(
 def test_a_commit_that_changes_nothing_of_a_repository_runs_none_of_its_checks(
     blueprint: Path, run: Run
 ) -> None:
+    # A file of what a repository may get, which the template takes in nowhere.
     base = git(blueprint, "rev-parse", "HEAD")
-    head = commit(blueprint, {"docs/index.md": "# The blueprint\n"})
+    head = commit(blueprint, {".github/notes.md": "# Notes of the blueprint\n"})
 
     assert outputs_of(run, "--head", head, "--base", base) == (
         'matrix={"include":[]}\nrun=false\n'
@@ -999,6 +1002,70 @@ def test_a_commit_that_changes_nothing_of_a_repository_runs_none_of_its_checks(
         "- Dennis-Otto/demo: not needed, since the commit changes neither its update "
         "nor its answers.\n"
     ) in run.summary
+
+
+@pytest.mark.parametrize(
+    "path", ["docs/index.md", "CHANGELOG.md", "version.txt", "tests/test_x.py"]
+)
+def test_a_commit_that_changes_nothing_that_a_repository_gets_updates_none(
+    blueprint: Path, run: Run, capsys: pytest.CaptureFixture[str], path: str
+) -> None:
+    # The check downstream gate runs on every pull request, as the rules of main
+    # require it, such as the release pull request, which changes the changelog and
+    # the version: the run passes at once, without a clone, which would fail here.
+    base = git(blueprint, "rev-parse", "HEAD")
+    head = commit(blueprint, {path: "# changed\n"})
+    nowhere = (run.tmp_path / "nowhere").as_posix()
+
+    assert outputs_of(run, "--head", head, "--base", base, source=nowhere) == (
+        'matrix={"include":[]}\nrun=false\n'
+    )
+    assert run.summary == f"{downstream.TITLE}\n\n{downstream.NOTHING}\n"
+    out = capsys.readouterr().out
+    assert out == f"{downstream.NOTHING}\n"
+    assert not (run.tmp_path / f"work-{run.runs}").exists()
+
+
+def test_a_run_by_hand_that_changes_nothing_that_a_repository_gets_passes(
+    blueprint: Path, run: Run, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Without --output, as a person runs it: no matrix, the same summary.
+    base = git(blueprint, "rev-parse", "HEAD")
+    head = commit(blueprint, {"docs/index.md": "# changed\n"})
+
+    assert run("--head", head, "--base", base) == 0
+    assert capsys.readouterr().out == f"{downstream.NOTHING}\n"
+    assert run.summary == f"{downstream.TITLE}\n\n{downstream.NOTHING}\n"
+
+
+def test_without_a_base_every_run_updates_every_repository(
+    blueprint: Path, run: Run
+) -> None:
+    # The weekly run and the run of a push, as the repositories change on their own.
+    assert downstream.gets(None)
+    assert "run=true" in outputs_of(run)
+
+
+@pytest.mark.parametrize(
+    ("path", "gets"),
+    [
+        ("copier.yml", True),
+        ("template/README.md.jinja", True),
+        (".github/workflows/downstream.yml", True),
+        ("stacks/copier/requirements.txt", True),
+        ("docs/images/diagrams/from-a-change-to-a-release.dark.svg", True),
+        ("tests/answers/demo.yml", True),
+        ("downstream.py", True),
+        ("docs/images/diagrams/other.svg", False),
+        ("docs/index.md", False),
+        ("tests/test_downstream.py", False),
+        ("README.md", False),
+    ],
+)
+def test_what_a_repository_gets_is_matched_as_the_paths_of_github(
+    path: str, gets: bool
+) -> None:
+    assert downstream.gets({path}) is gets
 
 
 @pytest.mark.parametrize("name", sorted(downstream.EVERY_LEG))
@@ -1162,6 +1229,7 @@ def checked(
     head: str,
     base: str | None = None,
     prepare: str = "",
+    fix: str = FIXES,
 ) -> Checked:
     assert BASH
     work, summary = tmp_path / "kept", tmp_path / "checks.md"
@@ -1177,7 +1245,7 @@ def checked(
         ["--checks", "demo", "--prepare", prepare, *common],
         root=blueprint,
         bash=BASH,
-        fix=FIXES,
+        fix=fix,
     )
     out = capsys.readouterr().out
     return Checked(kept, checks, out, summary.read_text(encoding="utf-8"))
@@ -1353,6 +1421,118 @@ def test_a_failure_that_the_fixes_mend_passes(
     assert "Dennis-Otto/demo: scripts/check.sh after the fixes" in result.out
     # The fixes run against the commit of the repository, as in its CI.
     assert f"fix base={git(project, 'rev-parse', 'HEAD')}\n" in result.out
+
+
+# Checks that fail while a file holds the word bad, and a fix that replaces it.
+BAD = """\
+printf '\\n== %s\\n' "Words"
+if grep -rqs bad -- "$BAD_FILE"; then
+  echo "::error file=$BAD_FILE,line=1,title=Words::bad word"
+  exit 1
+fi
+echo "Every check passed."
+"""
+
+
+@pytest.mark.parametrize(
+    ("path", "reason"),
+    [
+        # What a migration moves, which the bot commits onto the update.
+        (".github/labels.toml", ""),
+        ("docs/guide.md", ""),
+        ("src/demo/__init__.py", ""),
+        (".github/workflows/new.yml", "a path that the fix bot never writes"),
+        (
+            "scripts/tool.sh",
+            "decides what a workflow runs, and the update merges unread, so the fix "
+            "bot leaves its fix to a person",
+        ),
+        (
+            ".github/dependency-review.yml",
+            "decides what a workflow runs, and the update merges unread, so the fix "
+            "bot leaves its fix to a person",
+        ),
+    ],
+)
+def test_only_a_fix_that_the_fix_bot_commits_onto_the_update_counts(
+    blueprint: Path,
+    remote: Path,
+    project: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    path: str,
+    reason: str,
+) -> None:
+    # The fix bot commits a fix onto the update of the blueprint, which merges by
+    # itself, only where nobody needs to read it (decision 0142): Downstream passed
+    # where the update would stay red when only such a fix mended its checks.
+    commit(project, {"scripts/check.sh": BAD})
+    monkeypatch.setenv("BAD_FILE", path)
+    base = git(blueprint, "rev-parse", "HEAD")
+    head = commit(blueprint, {f"template/{path}": "a bad line\n"})
+
+    result = checked(
+        blueprint,
+        remote,
+        tmp_path,
+        capsys,
+        head,
+        base,
+        fix=f"sed -i s/bad/good/ {path}",
+    )
+
+    if not reason:
+        assert result.checks == 0
+        assert commands_of(result.out) == []
+        assert "| pass, after the fixes of the fix bot |" in result.summary
+        return
+    assert result.checks == 1
+    assert commands_of(result.out) == [
+        "::error title=The checks of Dennis-Otto/demo::The update fails the checks of "
+        f"Dennis-Otto/demo in the step Words: {path}: bad word. Its update pull "
+        f"request will fail the same way, while the update to {base[:7]} passes "
+        f"them. The fix bot leaves these fixes to a person there: {path}: {reason}."
+    ]
+    # The checks ran without the fix, which is taken back.
+    kept = tmp_path / "kept" / "demo"
+    assert (kept / path).read_text(encoding="utf-8") == "a bad line\n"
+    assert f"Dennis-Otto/demo: {downstream.CHECKS} after the fixes" not in result.out
+
+
+def test_a_fix_that_adds_or_deletes_a_file_does_not_count(
+    blueprint: Path,
+    remote: Path,
+    project: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The fix bot changes the files that the commit has, and adds or deletes none.
+    commit(project, {"scripts/check.sh": BAD})
+    monkeypatch.setenv("BAD_FILE", "bad.txt")
+    base = git(blueprint, "rev-parse", "HEAD")
+    head = commit(blueprint, {"template/bad.txt": "bad\n"})
+
+    result = checked(
+        blueprint,
+        remote,
+        tmp_path,
+        capsys,
+        head,
+        base,
+        fix="rm bad.txt && echo good > good.txt",
+    )
+
+    assert result.checks == 1
+    reason = "the fix bot changes files, it adds or deletes none"
+    assert commands_of(result.out)[0].endswith(
+        f"The fix bot leaves these fixes to a person there: bad.txt: {reason}; "
+        f"good.txt: {reason}."
+    )
+    kept = tmp_path / "kept" / "demo"
+    assert (kept / "bad.txt").is_file()
+    assert not (kept / "good.txt").exists()
 
 
 def test_a_failure_without_the_update_as_well_only_warns(

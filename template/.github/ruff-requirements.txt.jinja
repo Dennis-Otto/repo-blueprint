@@ -1,0 +1,13 @@
+# The Ruff with which the blueprint checks its own code, from its requirements-dev.txt:
+# the step "Lint the code of the blueprint" of the check lint checks the code of the
+# blueprint in .github/ with it, which the Ruff of the project leaves out.
+#
+# The blueprint keeps this file current: https://github.com/Dennis-Otto/repo-blueprint
+[%- set development %][% include "requirements-dev.txt" %][% endset %]
+[%- set ruff = namespace(on=false) %]
+[%- for line in development.splitlines() %]
+[%- set ruff.on = line.startswith("ruff==") or (ruff.on and line.startswith("    --hash=")) %]
+[%- if ruff.on %]
+{= line =}
+[%- endif %]
+[%- endfor %]

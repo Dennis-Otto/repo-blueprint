@@ -38,6 +38,7 @@
 .github/blueprint/checklist.py
 .github/blueprint/cli.py
 .github/blueprint/coach.py
+.github/blueprint/composer_refresh.py
 .github/blueprint/coverage_comment.py
 .github/blueprint/decisions.py
 .github/blueprint/dependabot.py
@@ -53,12 +54,14 @@
 .github/blueprint/mutation.py
 .github/blueprint/notices.py
 .github/blueprint/npm_overrides.py
+.github/blueprint/npm_refresh.py
 .github/blueprint/outage.py
 .github/blueprint/overrides.py
 .github/blueprint/owned.txt
 .github/blueprint/ownership.py
 .github/blueprint/pages.py
 .github/blueprint/pr_report.py
+.github/blueprint/renovate_fix.py
 .github/blueprint/ruff.toml
 .github/blueprint/screenshots.py
 .github/blueprint/settings.py
@@ -122,6 +125,10 @@
 .github/renovate-global.json5
 [%- endif %]
 .github/repository.toml
+.github/ruff-requirements.txt
+[%- if stack in ['python', 'home-assistant'] %]
+.github/ruff.toml
+[%- endif %]
 .github/screenshots-browser-requirements.txt
 .github/screenshots-requirements.txt
 .github/sign-tag.sh
@@ -176,6 +183,7 @@
 .github/workflows/register-app.yml
 [%- endif %]
 .github/workflows/release.yml
+.github/workflows/renovate-fix.yml
 [%- if renovate_runner == 'self' %]
 .github/workflows/renovate.yml
 [%- endif %]
