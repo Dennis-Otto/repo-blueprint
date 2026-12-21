@@ -23,7 +23,9 @@ answers of each of these repositories, and
         --drift-fails, as in the weekly run, they fail it.
         With --output, as in the workflow, it writes the matrix of the jobs
         `downstream (NAME)` into that file: each repository whose update REF
-        changes against BASE, or every one without a base.
+        changes against BASE, or every one without a base. When REF changes no
+        file of GETS against BASE, nothing that a repository gets, it updates none
+        and passes at once.
     python3 downstream.py --only NAME --work DIR [--head REF] [--base REF]
         updates only the repository of tests/answers/NAME.yml and keeps in DIR its
         clone updated to REF and the tree to compare it with: the update to BASE, or
@@ -31,7 +33,8 @@ answers of each of these repositories, and
     python3 downstream.py --checks NAME --work DIR [--prepare COMMAND]
         runs the repository's own `bash scripts/check.sh` on the trees that --only
         kept, after COMMAND, which installs its tools. When they fail, it makes the
-        fixes of the fix bot, `python3 .github/blueprint.py fix run`, and runs them
+        fixes of the fix bot, `python3 .github/blueprint.py fix run`, takes back each
+        one that the bot leaves to a person on the update pull request, and runs them
         again; when they still fail, it runs them on the tree to compare with. It
         fails when only the update fails them, or fails a step that the other tree
         passes, and names the repository, the step and what failed; when both fail
@@ -40,9 +43,10 @@ answers of each of these repositories, and
         writes tests/answers/ anew from the answers of each repository on GitHub, and
         the file of a new canary of .github/fleet.toml.
 
-The Downstream workflow runs it in each pull request that changes what the
-repositories get from the blueprint, and every week, when answers that differ fail
-the run and the run keeps those of --answers for the fix bot.
+The Downstream workflow runs it in each pull request, where its check `downstream
+gate` holds the merge until the update of every repository passes, and every week,
+when answers that differ fail the run and the run keeps those of --answers for the
+fix bot.
 https://github.com/Dennis-Otto/repo-blueprint
 """
 
@@ -72,7 +76,8 @@ from jinja2.sandbox import SandboxedEnvironment
 
 import reference
 from blueprint.coach import PREFIX as COACH_PREFIX
-from blueprint.migrate import moved_lines
+from blueprint.fixes import allowed, runs_with_rights, written_by
+from blueprint.migrate import MOVABLE, moved_lines
 from blueprint.update import BRANCH, MARKERS
 
 ROOT = Path(__file__).resolve().parent
@@ -104,6 +109,41 @@ COMMITTER = (
     "commit.gpgsign=false",
 )
 
+# What a repository gets from the blueprint, or what the update of one runs with, as
+# globs of GitHub's path filters: the questions and the template, what the template
+# takes in from the blueprint, the answers of tests/answers/ and this script. The check
+# downstream gate, which the rules of main require, needs a run of every pull request,
+# so the workflow has no path filter: a pull request that changes none of these files
+# updates no repository, and the run ends before it clones one (decision 1410). A test
+# keeps every file that the template takes in here.
+GETS = (
+    "copier.yml",
+    "template/**",
+    "includes/**",
+    "stacks/**",
+    "blueprint.py",
+    "blueprint/**",
+    ".github/**",
+    ".devcontainer/**",
+    ".githooks/**",
+    "scripts/**",
+    "LICENSES/**",
+    "lychee.toml",
+    ".vale.ini",
+    # The Ruff of the blueprint, which every repository gets in
+    # .github/ruff-requirements.txt.
+    "requirements-dev.txt",
+    # The pictures of the page of the automation, which every repository gets.
+    "docs/images/diagrams/how-a-repository-looks-after-itself*.svg",
+    "docs/images/diagrams/from-a-change-to-a-release*.svg",
+    "downstream.py",
+    "tests/answers/**",
+)
+NOTHING = (
+    "The commit changes nothing that a repository gets from the blueprint, so no "
+    "update of a repository changes either, and no repository is updated."
+)
+TITLE = "## The update of each repository that takes the blueprint"
 # The files that every job `downstream (NAME)` runs with beside the update of its
 # repository, which no update shows: a pull request that changes one runs every job.
 EVERY_LEG = {
@@ -542,12 +582,13 @@ def summary(
     repository run, in its job downstream (NAME), or that they needn't."""
     against = f", and against {short(base)}" if base is not None else ""
     lines = [
-        "## The update of each repository that takes the blueprint",
+        TITLE,
         "",
         "Each repository of `tests/answers/`, cloned and updated as its blueprint bot "
         f"does, from the version that it has to {short(head)}{against}. A conflict "
-        "that the update leaves needs a change of the template, or a line in the "
-        "changelog that says how a repository resolves it.",
+        "that the update leaves needs a change of the template that keeps what the "
+        "repository changed, or a change of the repository first, since the check "
+        "`downstream gate` holds the pull request until each update passes.",
         "",
     ]
     columns = ["Repository", "Has", "Files of the update", "Conflicts"]
@@ -661,6 +702,14 @@ def changed_files(root: Path, head: str, base: str | None) -> set[str] | None:
     return set(names.split("\0")[:-1])
 
 
+def gets(changed: set[str] | None) -> bool:
+    """Whether the commit changes what a repository gets from the blueprint: every run
+    without a base does, as the repositories and their tools move on their own."""
+    return changed is None or any(
+        written_by(glob, path) for glob in GETS for path in changed
+    )
+
+
 def plan(updates: Sequence[Update], changed: set[str] | None) -> None:
     """Whether the job downstream (NAME) of each repository runs its checks, and why:
     every one without a base, as the tools and the repositories move on their own;
@@ -704,6 +753,9 @@ class Outcome:
     output: str
     # Whether they passed or failed only after the fixes of the fix bot.
     fixed: bool = False
+    # The fixes that the fix bot leaves to a person on the update pull request, each
+    # path with the reason, which these checks ran without.
+    left: list[str] = field(default_factory=list)
 
     @property
     def step(self) -> str:
@@ -808,11 +860,13 @@ def check(
     commands: Commands,
     env: Mapping[str, str],
     fix_base: str = "",
+    update: bool = False,
 ) -> Outcome:
     """The checks of one tree: its tools, scripts/check.sh, and when it fails, the
     fixes of the fix bot and scripts/check.sh once more, if they changed a file. The
     fixes of an update run against fix_base, the commit of the repository that it is
-    on, as the fix step of the CI sets FIX_BASE to the main of a pull request."""
+    on, as the fix step of the CI sets FIX_BASE to the main of a pull request. On the
+    update, only the fixes that the fix bot commits onto its pull request count."""
     if commands.prepare:
         status, output = stream(
             folder, [commands.bash, "-c", commands.prepare], env, f"{what}: its tools"
@@ -826,12 +880,59 @@ def check(
     # A fix that fails leaves the failure of the checks as it is.
     fixing = {**env, "FIX_BASE": fix_base} if fix_base else env
     stream(folder, [commands.bash, "-c", commands.fix], fixing, f"{what}: the fixes")
+    left = take_back(folder, before) if update else []
     if snapshot(folder) == before:
-        return Outcome(False, steps_of(output), output)
+        return Outcome(False, steps_of(output), output, left=left)
     status, output = stream(
         folder, [commands.bash, CHECKS], env, f"{what}: {CHECKS} after the fixes"
     )
-    return Outcome(not status, steps_of(output), output, fixed=True)
+    return Outcome(not status, steps_of(output), output, fixed=True, left=left)
+
+
+def left_by_the_bot(path: str, kept: bool) -> str:
+    """Why the fix bot leaves the fix of a file to a person on the update pull request
+    of a repository, or nothing when it commits it: it changes only files that the
+    commit has and keeps, outside .git and the workflows, and on an update, which
+    merges unread, none that decides what a workflow runs or runs with its rights but
+    the files of MOVABLE, which a migration moves (blueprint/fixes.py, decision 0142)."""
+    if not kept:
+        return "the fix bot changes files, it adds or deletes none"
+    if not allowed(path):
+        return "a path that the fix bot never writes"
+    if runs_with_rights(path) and path not in MOVABLE:
+        return (
+            "decides what a workflow runs, and the update merges unread, so the fix "
+            "bot leaves its fix to a person"
+        )
+    return ""
+
+
+def take_back(folder: Path, before: str) -> list[str]:
+    """Take back the fixes since the tree before that the fix bot wouldn't commit onto
+    the update pull request, and name each file with the reason: checks that pass
+    only with them would pass here and stay red there."""
+    git(folder, "add", "--all")
+    fields = git(
+        folder, "diff-index", "--cached", "--name-only", "--no-renames", "-z", before
+    )
+    committed = set(
+        git(folder, "ls-tree", "-r", "-z", "--name-only", "HEAD").split("\0")[:-1]
+    )
+    known = set(
+        git(folder, "ls-tree", "-r", "-z", "--name-only", before).split("\0")[:-1]
+    )
+    left = []
+    for path in fields.split("\0")[:-1]:
+        kept = path in committed and (folder / path).is_file()
+        reason = left_by_the_bot(path, kept)
+        if not reason:
+            continue
+        if path in known:
+            git(folder, "checkout", before, "--", path)
+        else:
+            git(folder, "rm", "--quiet", "--force", "--", path)
+        left.append(f"{path}: {reason}")
+    return left
 
 
 def steps_of(output: str) -> list[str]:
@@ -950,7 +1051,7 @@ def run_checks(name: str, work: Path, commands: Commands, summary: Path | None) 
     else:
         commit = as_pull_request(head)
         env = surroundings(work, name, repository)
-        outcome = check(head, repository, commands, env, commit)
+        outcome = check(head, repository, commands, env, commit, update=True)
         failed = not outcome.passed
         row = "pass, after the fixes of the fix bot" if outcome.fixed else "pass"
         if failed:
@@ -1002,11 +1103,17 @@ def verdict(
         )
         return f"fail in {code(outcome.step)}: {'; '.join(found)}; the tree to compare with has no tools"
     if failed:
+        left = ""
+        if outcome.left:
+            left = (
+                " The fix bot leaves these fixes to a person there: "
+                f"{'; '.join(outcome.left)}."
+            )
         print(
             f"::error title=The checks of {repository}::The update fails the checks "
             f"of {repository} in {what}. Its update pull request will fail the same "
             f"way, while {compared} passes "
-            f"{'them' if against.passed else f'the step {outcome.step}'}."
+            f"{'them' if against.passed else f'the step {outcome.step}'}.{left}"
         )
         return f"fail in {code(outcome.step)}: {'; '.join(found)}"
     print(
@@ -1227,6 +1334,14 @@ def main(
     except Failed as error:
         print(f"downstream.py: {error}", file=sys.stderr)
         return 2
+    changed = changed_files(root, head, base)
+    if not arguments.only and not gets(changed):
+        print(NOTHING)
+        add_to(arguments.summary, f"{TITLE}\n\n{NOTHING}\n")
+        if arguments.output:
+            with arguments.output.open("a", encoding="utf-8") as file:
+                file.write(outputs([]))
+        return 0
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temporary:
         # The long path: Copier compares the folder with the path that Git names,
         # which a short name of Windows, as TEMP has it, doesn't match.
@@ -1235,7 +1350,7 @@ def main(
         if arguments.only:
             return keep_one(root, arguments, head, base, work, sleep)
         updates = try_all(root, head, base, arguments.source, work, sleep)
-    plan(updates, changed_files(root, head, base))
+    plan(updates, changed)
     add_to(arguments.summary, summary(updates, head, base))
     if arguments.output:
         with arguments.output.open("a", encoding="utf-8") as file:

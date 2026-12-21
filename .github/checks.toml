@@ -988,10 +988,13 @@ markers, also in a page, and its blueprint bot turns auto-merge off. A workflow 
 script with a conflict breaks the checks or the bots of the repository as well, until
 someone resolves it by hand on `blueprint/update`, in every repository."""
 fix = """Change the template so that the update keeps what the repository changed in
-the file, or bring that change into the template itself. When the conflict is the
-right change, say in the changelog how a repository resolves it: this check is not
-required, so the pull request can merge, and its errors name each repository that
-will need that commit. Run the same update on your machine:"""
+the file, such as in a part of the project between the marked lines of a page, or
+bring that change into the template itself. Where the repository changed a file of
+the blueprint that it shouldn't, move its change out of that file first, in a pull
+request of the repository. The check *downstream gate*, which the rules of `main`
+require, fails with this one, so the pull request merges, and a release brings it to
+the repositories, only once every update passes. Run the same update on your
+machine:"""
 commands = ["python3 downstream.py --base origin/main"]
 docs = "CONTRIBUTING.md#tests"
 autofix = """How a template takes up a change that a repository made is the decision
@@ -1011,18 +1014,26 @@ the update in a run without a pull request. Or it fails a step there that the ot
 tree passes. The error names the repository, the step and what failed, such as a
 conflict in a page, a test of the repository that reads a file of the blueprint, or a
 new file of the blueprint that a configuration of the repository doesn't know; the log
-shows the output of each run of the checks. When the step that failed comes before the
-checks, such as one that installs the tools, a download failed or hung: that usually
-passes when the job runs again. A failure that the other tree has as well only warns:
-it is the repository's."""
+shows the output of each run of the checks. A fix of the fix bot counts only where the
+bot commits it onto the update pull request: the error names each fix that it leaves
+to a person there, such as one of a workflow, and the checks ran without it. When the
+step that failed comes before the checks, such as one that installs the tools, a
+download failed or hung: that usually passes when the job runs again. A failure that
+the other tree has as well only warns: it is the repository's."""
 why = """The Rollout brings every release to the repository within minutes, and its update
 pull request runs the same checks: they would fail there, after the release, and the
-update would wait for a commit by hand on `blueprint/update`."""
-fix = """Change the template so that the repository keeps passing, such as by keeping
-what it changed in a page, or say in the changelog what the repository changes with
-the update, such as its own test or configuration: this check is not required, so the
-pull request can merge, and the error names the repository that will need that commit.
-Clone the repository, and run its checks on its update on your machine with its tools:"""
+update would wait for a commit by hand on `blueprint/update`. The check *downstream
+gate*, which the rules of `main` require, fails with this one, so the pull request
+doesn't merge until the update passes."""
+fix = """Make the update pass without a commit by hand. Change the template so that the
+repository keeps passing, such as by keeping what it changed in a page. Where the
+update needs a file of the project changed, add a migration to `MIGRATIONS` of
+`blueprint/migrate.py`, which the fix bot commits onto the update, for a file of
+`MOVABLE`; a new path comes there one release before its first migration. Where the
+bot may not commit the change, such as in a workflow of the project, or where a test
+of the repository copies or reads a file of the blueprint, change the repository
+first, in a pull request of its own that passes with and without the update. Clone the
+repository, and run its checks on its update on your machine with its tools:"""
 commands = [
   "python3 downstream.py --only NAME --work ../downstream --base origin/main",
   "python3 downstream.py --checks NAME --work ../downstream",
@@ -1030,6 +1041,23 @@ commands = [
 docs = "CONTRIBUTING.md#tests"
 autofix = """The fixes of the fix bot run before a failure counts; what the template or the
 repository must change after them is the decision of a person."""
+
+[check."downstream gate"]
+title = "The update of every repository that takes the blueprint"
+problem = """The job `downstream` or a job `downstream (…)` failed: the update of a
+repository of `tests/answers/` failed or leaves a conflict that the pull request brings,
+or the repository's own checks fail only on its update. This check only sums them up;
+the errors of the job that failed name the repository, the file or the step, and what
+failed."""
+why = """The rules of `main` require this check, so that no release brings a change
+to the repositories that stops their update pull requests, each of which would then
+wait for a commit by hand on `blueprint/update`."""
+fix = """Fix what the job `downstream` or `downstream (…)` that failed names; this one
+passes with it. It passes at once when the pull request changes nothing that a
+repository gets from the blueprint."""
+docs = "CONTRIBUTING.md#tests"
+autofix = """It passes once `downstream` and every `downstream (…)` that runs
+passes."""
 
 [check."mutation plan"]
 title = "The plan of the mutation tests"

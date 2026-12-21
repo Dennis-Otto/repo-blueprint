@@ -141,6 +141,9 @@ required_checks = [
   # Every variant and every update of the Variants workflow, which the release pull
   # request skips.
   "variants",
+  # The update of every repository that takes the blueprint, with its own checks,
+  # which passes in a minute when the pull request changes nothing that they get.
+  "downstream gate",
   # The fuzzing of every target, which passes in seconds when the pull request
   # changes nothing that the targets read.
   "fuzz",
