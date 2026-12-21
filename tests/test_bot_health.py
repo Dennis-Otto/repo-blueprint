@@ -4749,9 +4749,16 @@ EMPTY_COMMIT = "Detected empty commit - aborting git push"
 REFRESH = "renovate/pip-compile-refresh"
 # The group of the blueprint's own refresh of requirements-dev.txt.
 GROUPED = "renovate/lock-file-maintenance-the-tools-of-the-blueprint's-tests"
+# The refreshes of npm and Composer, and the groups of the blueprint's own refreshes of
+# .github/a11y and .github/prose, on which locks --refresh runs (decision 1399).
+NPM_REFRESH = "renovate/lock-file-maintenance"
+COMPOSER_REFRESH = "renovate/composer-lock-file-maintenance"
+A11Y = "renovate/lock-file-maintenance-the-tools-of-the-accessibility-check"
+PROSE = "renovate/lock-file-maintenance-the-tools-of-the-prose-check"
 BLUEPRINT = "Dennis-Otto/repo-blueprint"
 APP = "Dennis-Otto/issue-assistant"
 SITE = "Dennis-Otto/dennis-otto.github.io"
+NEXTCLOUD_APP = "Dennis-Otto/paperless-sync"
 
 
 def empty_commit(repository: str, branch: str) -> str:
@@ -4775,7 +4782,15 @@ def public(github: FakeGitHub, *repositories: str) -> None:
     """Public repositories without an open pull request of the branches of the test."""
     for repository in repositories:
         github.others[repository] = {"private": False}
-        for branch in (REFRESH, GROUPED, "renovate/lock-file-maintenance-other"):
+        for branch in (
+            REFRESH,
+            GROUPED,
+            NPM_REFRESH,
+            COMPOSER_REFRESH,
+            A11Y,
+            PROSE,
+            "renovate/lock-file-maintenance-other",
+        ):
             github.others[open_pulls_of(repository, branch)] = []
 
 
@@ -4825,19 +4840,65 @@ def test_renovate_leaves_out_the_empty_commit_of_a_refresh_with_nothing_to_bring
     assert github.state_of(number)["quiet"] == 2
 
 
+def test_renovate_leaves_out_the_empty_commit_of_a_refresh_of_npm_or_composer(
+    github: FakeGitHub, tmp_path: Path
+) -> None:
+    # locks --refresh builds the lock files of npm and Composer again from those of
+    # main (decision 1399): a weekly refresh with nothing left to bring is empty, as
+    # that of pip-compile, also in the blueprint's groups of npm.
+    public(github, SITE, NEXTCLOUD_APP, BLUEPRINT)
+    log = tmp_path / "problems.json"
+    lines = [
+        empty_commit(SITE, NPM_REFRESH),
+        empty_commit(NEXTCLOUD_APP, COMPOSER_REFRESH),
+        empty_commit(BLUEPRINT, PROSE),
+        empty_commit(BLUEPRINT, A11Y),
+        empty_commit(BLUEPRINT, NPM_REFRESH),
+        empty_commit(BLUEPRINT, COMPOSER_REFRESH),
+    ]
+    log.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    summary = renovate_report(api_of(github), REPO, [log], RUN)
+
+    week = "the weekly refresh has no version a week old to bring"
+    closed = "and no pull request of the branch is open"
+    assert summary == (
+        "Renovate logged 6 warnings that need nothing: an empty commit of "
+        f"{NPM_REFRESH} in {SITE} and {BLUEPRINT}: {week}, {closed}; an empty commit "
+        f"of {COMPOSER_REFRESH} in {NEXTCLOUD_APP} and "
+        f"{BLUEPRINT}: the weekly refresh has no new version to bring, {closed}; an "
+        f"empty commit of {A11Y} in {BLUEPRINT}: {week}, {closed}; an empty commit of "
+        f"{PROSE} in {BLUEPRINT}: {week}, {closed}.\n\n"
+        "Renovate logged no other warning and no error.\n"
+    )
+    assert writes(github) == []
+
+
 @pytest.mark.parametrize(
     ("repository", "branch"),
     [
         # A security update that can't land, as in #212 and #384.
         (APP, "renovate/pypi-pillow-vulnerability"),
-        # A group of another refresh, as that of npm, where no locks --refresh runs.
+        # A group that the list doesn't know, whose refresh may run no locks --refresh.
         (BLUEPRINT, "renovate/lock-file-maintenance-other"),
-        # The group of the blueprint's own refresh, in another repository.
+        # The groups of the blueprint's own refreshes, in another repository.
         (APP, GROUPED),
+        (APP, A11Y),
+        (APP, PROSE),
+        # A refresh that waits for the maintainer, where no locks --refresh runs.
+        (APP, "renovate/review-lock-file-maintenance"),
         # Renovate itself, which names no repository.
         ("", REFRESH),
     ],
-    ids=["security update", "other group", "group elsewhere", "no repository"],
+    ids=[
+        "security update",
+        "other group",
+        "group elsewhere",
+        "accessibility group elsewhere",
+        "prose group elsewhere",
+        "refresh for review",
+        "no repository",
+    ],
 )
 def test_renovate_lists_the_empty_commit_of_any_other_branch(
     github: FakeGitHub, tmp_path: Path, repository: str, branch: str
@@ -4854,18 +4915,19 @@ def test_renovate_lists_the_empty_commit_of_any_other_branch(
     assert summary.endswith("\nOpened #1.\n")
 
 
+@pytest.mark.parametrize("branch", [REFRESH, NPM_REFRESH, COMPOSER_REFRESH])
 def test_renovate_lists_the_empty_commit_of_a_refresh_whose_pull_request_is_open(
-    github: FakeGitHub, tmp_path: Path
+    github: FakeGitHub, tmp_path: Path, branch: str
 ) -> None:
     # Renovate couldn't commit to the branch of an open pull request.
     public(github, APP)
-    github.others[open_pulls_of(APP, REFRESH)] = [{"number": 445}]
+    github.others[open_pulls_of(APP, branch)] = [{"number": 445}]
     log = tmp_path / "problems.json"
-    log.write_text(empty_commit(APP, REFRESH) + "\n", encoding="utf-8")
+    log.write_text(empty_commit(APP, branch) + "\n", encoding="utf-8")
 
     summary = renovate_report(api_of(github), REPO, [log], RUN)
 
-    assert f"| WARN | `{EMPTY_COMMIT}` | `{REFRESH}` |  | 1 |" in summary
+    assert f"| WARN | `{EMPTY_COMMIT}` | `{branch}` |  | 1 |" in summary
     assert "need nothing" not in summary
 
 
