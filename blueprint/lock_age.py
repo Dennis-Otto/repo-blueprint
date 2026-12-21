@@ -17,7 +17,8 @@ passes when a package-lock.json is beside it: each version that npm takes withou
 is in that lock file, whose versions the check dates (decision 1297). Any other change
 of a package.json holds the refresh. A version of main that the refresh replaces only
 with versions released before it, such as the fix of a vulnerability that npm's
-refresh resolves back, holds it for as long as it does, however old that version is.
+refresh resolves back when `blueprint.py locks --refresh` can't build it again from
+main (decision 1398), holds it for as long as it does, however old that version is.
 
 The refresh of Composer merges by itself with versions of any age (decision 0174):
 Composer has no cooldown, and the time of a version in composer.lock comes from
@@ -267,8 +268,9 @@ def added(
             continue
         # npm's refresh resolves each range anew from the versions a week old, and
         # takes back a young version that main got within the range, such as the fix
-        # of a vulnerability: the refresh holds for as long as it does, also once
-        # that version is a week old, until Renovate builds the refresh anew. Nothing
+        # of a vulnerability, when locks --refresh can't build it again from main: the
+        # refresh holds for as long as it does, also once that version is a week old,
+        # until Renovate builds the refresh anew. Nothing
         # dates a version of Composer, so nothing tells whether its refresh takes one
         # back.
         staying = {package for package, _ in new}
