@@ -58,7 +58,7 @@ the bot merges it itself, as the release app, but only once every check of its h
 passed, those that no rule requires too, every required one among them, no run of its
 head still runs, none of them kept fixes that a bot is to commit onto its branch, and
 the bots made every commit of it, each signed, as Renovate merges no branch that
-someone else changed (decision 1398).
+someone else changed (decision 1399).
 """
 
 from __future__ import annotations
@@ -706,10 +706,10 @@ class Line:
         """A pull request that Renovate merges itself, up to date with base and whose
         checks ended: the bot merges it, or says why not, which leaves its place to the
         next one; False while it is behind, which the line brings up to date, or while
-        its checks run behind the one in flight. It merges
-        only once every check of its head passed, the required ones among them, no run
-        of its head still runs and none of them kept fixes for a bot, and the bots made
-        every commit of it, as Renovate merges no branch that someone else changed."""
+        its checks run behind the one in flight. It merges only once every check of its
+        head passed, the required ones among them, no run of its head still runs and
+        none of them kept fixes for a bot, and the bots made every commit of it, as
+        Renovate merges no branch that someone else changed."""
         if self.commits_behind(pull):
             return False
         base = code(self.base)

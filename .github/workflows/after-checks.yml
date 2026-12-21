@@ -1722,7 +1722,7 @@ jobs:
     # passed, also those that no rule requires. The branch bot merges it in its place,
     # so a check that passed for the head of a pull request of Renovate starts the job
     # too, and it starts the bot only for one without auto-merge whose description says
-    # that Renovate merges it (decision 1398).
+    # that Renovate merges it (decision 1399).
     if: >-
       !github.event.repository.fork &&
       contains(fromJSON('["pull_request", "pull_request_target"]'), github.event.workflow_run.event) &&
