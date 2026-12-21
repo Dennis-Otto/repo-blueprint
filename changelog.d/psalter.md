@@ -1,3 +1,0 @@
-### Features
-
-- **A new Psalm in a Nextcloud app fixes what it finds in a docblock or a cast:** when `check (php)` fails, the fix bot runs Psalter, the fixer of Psalm, and commits its fixes onto the pull request, also onto Renovate's, so that an update of Psalm that only finds a needless `@var`, a redundant cast, `list<empty>` or a docblock that contradicts its signature (`UnnecessaryVarAnnotation`, `RedundantCast`, `LegacySyntax`, `MismatchingDocblockParamType`, `MismatchingDocblockReturnType`) passes and merges by itself. Psalter fixes only those, whose fixes change neither what the code does nor a type that it declares; every other finding, such as `InvalidNullableReturnType`, stays with a person.
