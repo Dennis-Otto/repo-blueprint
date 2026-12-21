@@ -5,12 +5,12 @@ config:
 ---
 flowchart TB
     accTitle: How the weekly refresh of the lock files merges
-    accDescr: On Mondays Renovate refreshes the lock files of every package manager. npm takes only versions released at least a week before. After Renovate, blueprint.py compiles the lock files of pip-compile again from uploads at least a week old, and keeps what main pins, such as the fix of a vulnerability. The check dependency-review asks PyPI and the registry of npm when each version that the refresh adds came out. Once every one is at least a week old and every check passes, the refresh merges on its own; a younger one holds it, and the check names it. The refresh of Composer brings the newest versions, of any age, as nothing that their publisher can't set dates them: the check names each one, and the refresh merges on its own once every check passes. The refresh of any other package manager waits for the maintainer on a branch of its own.
+    accDescr: On Mondays Renovate refreshes the lock files of every package manager. After Renovate, blueprint.py builds the lock files of npm again from those of main, from versions released at least a week before, and compiles those of pip-compile again from uploads at least a week old; both keep what main has younger than that, such as the fix of a vulnerability, and npm and Composer keep each package that an update of its own moves, such as Biome or Psalm. The check dependency-review asks PyPI and the registry of npm when each version that the refresh adds came out. Once every one is at least a week old and every check passes, the refresh merges on its own; a younger one holds it, and the check names it. The refresh of Composer brings the newest versions, of any age, as nothing that their publisher can't set dates them: the check names each one, and the refresh merges on its own once every check passes. The refresh of any other package manager waits for the maintainer on a branch of its own.
 
     monday(["Renovate refreshes the lock files, on Mondays"])
-    npm["npm: only versions<br>released a week before"]
+    npm["npm: blueprint.py builds them again<br>from main, from versions a week old,<br>and keeps what main has younger"]
     pip["pip-compile: blueprint.py compiles<br>them again from uploads a week<br>old, and keeps what main pins"]
-    composer["Composer: the newest versions,<br>of any age, which nothing dates"]
+    composer["Composer: the newest versions,<br>of any age, which nothing dates;<br>what an update of its own moves stays"]
     other["Any other package manager:<br>the newest versions"]
     age{"Is every version that the<br>refresh adds a week old?"}
     merge["Merges on its own<br>once every check passes"]

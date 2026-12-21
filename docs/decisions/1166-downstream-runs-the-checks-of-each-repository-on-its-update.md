@@ -1,6 +1,6 @@
 # Downstream runs the checks of each repository on its update
 
-- Status: accepted
+- Status: accepted, amended by [1410](1410-downstream-is-a-required-check.md), with which the check *downstream gate* holds a pull request until the update of every repository passes its checks, with only the fixes that the fix bot commits onto an update
 - Date: 2026-11-29
 - Replaces three parts of [0039](0039-try-every-change-on-the-repositories-that-take-the-blueprint.md) and builds on [1169](1169-every-conflict-that-a-pull-request-brings-fails-downstream.md)
 

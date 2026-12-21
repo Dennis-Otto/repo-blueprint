@@ -1,6 +1,6 @@
 # Every conflict that a pull request brings fails Downstream, in a page as well
 
-- Status: accepted
+- Status: accepted, amended by [1410](1410-downstream-is-a-required-check.md), with which the check *downstream gate* holds a pull request until it brings no conflict
 - Date: 2026-11-28
 - Amends [0039](0039-try-every-change-on-the-repositories-that-take-the-blueprint.md)
 
