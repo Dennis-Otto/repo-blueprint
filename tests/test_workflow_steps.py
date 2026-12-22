@@ -43,6 +43,8 @@ from workflow_steps import (
     workflow,
 )
 
+from blueprint.github import NO_ANSWER
+
 pytestmark = pytest.mark.skipif(
     BASH is None, reason="the steps run in bash, Git Bash on Windows"
 )
@@ -1152,18 +1154,39 @@ def test_a_check_that_passed_starts_the_branch_bot_where_main_wants_reviews(
     )
 
 
-def test_a_branch_bot_that_never_starts_after_a_check_that_passed_says_so(
+def test_a_branch_bot_that_github_refuses_to_start_after_a_check_that_passed_says_so(
     tmp_path: Path,
 ) -> None:
     done = start_the_branch_bot(
         tmp_path,
-        Answer(re.escape("workflow run update-branches.yml"), err="HTTP 502", code=1),
+        Answer(re.escape("workflow run update-branches.yml"), err="HTTP 403", code=1),
         conclusion="success",
         reviews="on",
     )
 
     assert done.returncode == 1
     assert "branches after CI (python) passed; its next run" in done.stdout
+
+
+@pytest.mark.parametrize("conclusion", ["success", "failure"])
+def test_the_start_of_the_branch_bot_sits_out_an_outage(
+    tmp_path: Path, conclusion: str
+) -> None:
+    # The next run of the branch bot catches up, so nothing is left for a person, and
+    # the run mails no one (decision 0136).
+    done = start_the_branch_bot(
+        tmp_path,
+        Answer(r"workflow run update-branches\.yml.*", err="HTTP 502", code=1),
+        conclusion=conclusion,
+        reviews="on",
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert done.stubbed == ["sleep 10", "sleep 20", "sleep 40"]
+    assert done.stdout.startswith("::notice title=GitHub is unavailable::")
+    assert "so the branch bot didn't start; its next run catches up." in done.stdout
+    assert "::error" not in done.stdout
+    assert done.summary == ""
 
 
 def test_a_check_that_passed_for_what_renovate_merges_itself_starts_the_branch_bot(
@@ -1212,7 +1235,7 @@ def test_a_check_that_passed_sits_out_an_outage_of_github(tmp_path: Path) -> Non
     assert done.returncode == 0, done.stderr
     assert done.called("workflow run") == []
     assert "::notice title=GitHub is unavailable::" in done.stdout
-    assert "merges what Renovate merges itself" in done.stdout
+    assert "so the branch bot didn't start; its next run catches up." in done.stdout
 
 
 # The end of the description of a pull request of Renovate, about its configuration.
@@ -1299,16 +1322,16 @@ def test_the_start_of_the_branch_bot_tries_again_when_github_fails(
     assert done.stubbed == ["sleep 10"]
 
 
-def test_a_branch_bot_that_github_never_starts_fails_with_what_follows(
+def test_a_branch_bot_that_github_refuses_to_start_fails_with_what_follows(
     tmp_path: Path,
 ) -> None:
     done = start_the_branch_bot(
-        tmp_path, Answer(re.escape(START_THE_BRANCH_BOT), err="HTTP 502", code=1)
+        tmp_path, Answer(re.escape(START_THE_BRANCH_BOT), err="HTTP 403", code=1)
     )
 
     assert done.returncode == 1
-    assert done.commands == [START_THE_BRANCH_BOT] * 3
-    assert done.stubbed == ["sleep 10", "sleep 20"]
+    assert done.commands == [START_THE_BRANCH_BOT]
+    assert done.stubbed == []
     assert (
         "::error title=The branch bot didn't start::GitHub didn't start Update "
         "branches after CI (python) failed; its next run, after a merge or on its "
@@ -4196,13 +4219,16 @@ OUTAGE_JOBS = {
         "rerun",
         "report",
         "release",
+        "branches",
+        "renovate-fix",
         "cancelled",
         "stopped",
+        "findings-failed",
         "fixes",
         "own-branch",
         "diagrams",
     ),
-    "renovate-fix.yml": ("apply",),
+    "renovate-fix.yml": ("decide", "engine", "apply"),
     "update-branches.yml": ("update",),
 }
 PROBE = "Tell an outage of GitHub from a refused token"
@@ -4210,12 +4236,74 @@ GH_CALL = re.compile(r"(?<![\w-])gh (?!help\b)\w+")
 
 
 def test_the_bots_share_one_copy_of_the_helpers_for_an_outage() -> None:
-    copies = {name: workflow(name)["env"]["OUTAGE"] for name in OUTAGE_JOBS}
+    copies = {
+        path.name: found["env"]["OUTAGE"]
+        for path in sorted((ROOT / ".github/workflows").glob("*.yml"))
+        for found in [workflow(path.name)]
+        if "OUTAGE" in (found.get("env") or {})
+    }
+    assert set(copies) == set(OUTAGE_JOBS)
     assert len(set(copies.values())) == 1
     [helpers] = set(copies.values())
     for function in ("unavailable", "calls", "tried", "once", "given_up"):
         assert f"{function}()" in helpers
     assert "trap unavailable EXIT" in helpers
+
+
+# What the GitHub CLI prints when GitHub failed or gave no answer.
+NO_ANSWERS = (
+    "HTTP 503: Service Unavailable (https://api.github.com/repos/o/r)",
+    "gh: Server Error (HTTP 500)",
+    # The lookup of its address failed; gh tells it in words of its own.
+    "error connecting to api.github.com\ncheck your internet connection or"
+    " https://githubstatus.com",
+    'Get "https://api.github.com/repos/o/r": dial tcp 140.82.121.6:443: i/o timeout',
+    'Get "https://api.github.com/repos/o/r": context deadline exceeded',
+    'Get "https://api.github.com/repos/o/r": net/http: TLS handshake timeout',
+    'Get "https://api.github.com/repos/o/r": EOF',
+    'Get "https://api.github.com/repos/o/r": unexpected EOF',
+    "read tcp 10.1.0.4:39532->140.82.121.6:443: read: connection reset by peer",
+    "dial tcp 140.82.121.6:443: connect: connection refused",
+    "dial tcp 140.82.121.6:443: connect: network is unreachable",
+    "dial tcp 140.82.121.6:443: connect: no route to host",
+    "http2: server sent GOAWAY and closed the connection",
+    "stream error: stream ID 3; INTERNAL_ERROR; received from peer",
+    "gh: Something went wrong while executing your query. Please include `FC97` when"
+    " reporting this issue.",
+)
+# Answers of GitHub, which another try doesn't change.
+REFUSALS = (
+    "gh: Not Found (HTTP 404)",
+    "HTTP 403: Resource not accessible by integration",
+    "HTTP 422: Validation Failed",
+    "no artifact matches any of the names or patterns provided",
+    "run 5 cannot be rerun; This workflow is already running",
+)
+
+
+@pytest.mark.parametrize("said", [*NO_ANSWERS, *REFUSALS])
+def test_the_bots_in_bash_try_again_only_when_github_gave_no_answer(
+    tmp_path: Path, said: str
+) -> None:
+    done = run_step(
+        tmp_path,
+        "after-checks.yml",
+        "fixes",
+        PROBE,
+        answers=[
+            Answer(THE_REPOSITORY, err=f"{said}\n", code=1, once=True),
+            Answer(THE_REPOSITORY, "o/r\n"),
+        ],
+        stubs={"sleep": recording("sleep")},
+    )
+
+    # Whether GitHub refused the token or failed for a moment, the probe fails the job;
+    # only after no answer has it asked once more.
+    assert done.returncode == 1
+    assert done.stubbed == (["sleep 10"] if said in NO_ANSWERS else [])
+    # Whatever the bots in Python take for no answer, those in bash do as well.
+    if NO_ANSWER.search(said):
+        assert said in NO_ANSWERS
 
 
 @pytest.mark.parametrize(

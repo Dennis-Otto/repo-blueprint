@@ -1965,7 +1965,7 @@ def bot_answers(
     return [
         downloaded,
         Answer(r"api repos/o/r/commits/abc1234def --jq .*", f"{message}\n"),
-        exact("api repos/o/r/git/ref/heads/feature --jq .object.sha", f"{head}\n"),
+        exact("api repos/o/r/pulls/7 --jq .head.sha", f"{head}\n"),
         exact("api repos/o/r/git/ref/heads/bot/diagrams", code=0 if exists else 1),
         exact("api repos/o/r/git/ref/heads/bot/diagrams-next", code=0 if left else 1),
         Answer(r"api --method .*"),
@@ -2150,6 +2150,60 @@ def test_the_diagram_bot_leaves_a_branch_that_moved_on(tmp_path: Path) -> None:
     assert not result.called("api graphql")
 
 
+@runs_a_copy_of_the_tool
+@needs_bash
+@pytest.mark.parametrize(
+    ("then", "code", "summary"),
+    [
+        # The fix bot, whose job runs beside this one after the same run of Lint, was
+        # first: the checks of its commit draw the diagrams again. That failed the bot,
+        # and the pull request read that a person has to draw them.
+        (
+            "f00ba4",
+            0,
+            "feature moved on from abc1234; the checks of its new head draw the "
+            "diagrams again.\n",
+        ),
+        # Any other refusal is a failure.
+        ("abc1234def", 1, ""),
+    ],
+)
+def test_a_commit_of_diagrams_that_lost_the_race_to_another_is_no_failure(
+    tmp_path: Path, then: str, code: int, summary: str
+) -> None:
+    folder = kept(tmp_path / "kept", {"docs/images/diagrams/steps.svg": "<svg >\n"})
+    shutil.copytree(folder, tmp_path / "runner/diagrams")
+    asked = "api repos/o/r/pulls/7 --jq .head.sha"
+
+    result = run_step(
+        COMMIT,
+        with_tools(tmp_path / "main"),
+        tmp_path,
+        SLEEP,
+        [
+            Answer(re.escape(asked), "abc1234def\n", once=True),
+            exact(asked, f"{then}\n"),
+            Answer(
+                r"api graphql --input .*",
+                err='gh: Expected branch to point to "abc1234def" but it did not.\n',
+                code=1,
+            ),
+            *bot_answers(),
+        ],
+        APP_SLUG="app",
+        BRANCH="feature",
+        NUMBER="7",
+        SHA="abc1234def",
+        URL="https://github.com/o/r/actions/runs/5",
+        HEADLINE=HEADLINE,
+    )
+
+    assert result.returncode == code, result.stdout + result.stderr
+    assert result.summary == summary
+    assert len(result.called("api graphql")) == 1
+    assert not result.called("pr comment")
+
+
 FAILED = (
     "after-checks.yml",
     "diagrams",
@@ -2158,10 +2212,7 @@ FAILED = (
 
 
 @needs_bash
-@pytest.mark.parametrize(("number", "target"), [("7", "7"), ("", "feature")])
-def test_a_diagram_bot_that_fails_says_so_on_the_pull_request(
-    tmp_path: Path, number: str, target: str
-) -> None:
+def test_a_diagram_bot_that_fails_says_so_on_the_pull_request(tmp_path: Path) -> None:
     # The failed check promised the bot's commit; without it, the pull request learns
     # what to do itself.
     # Not when Harden-Runner couldn't block, which stopped the job (decision 0134).
@@ -2176,14 +2227,13 @@ def test_a_diagram_bot_that_fails_says_so_on_the_pull_request(
         tmp_path,
         {},
         [Answer(r"pr comment .*")],
-        BRANCH="feature",
-        NUMBER=number,
+        NUMBER="7",
         URL="https://github.com/o/r/actions/runs/8",
     )
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert result.commands == [
-        f"pr comment {target} --body The diagram bot couldn't commit the diagrams"
+        "pr comment 7 --body The diagram bot couldn't commit the diagrams"
         " of this pull request; the summary of its run says why"
         " (https://github.com/o/r/actions/runs/8). Run"
         " `bash scripts/diagrams.sh --extract` with Docker and commit what it changes,"
@@ -2246,7 +2296,7 @@ def test_a_diagram_bot_without_the_key_of_the_app_says_so_on_the_pull_request(
         tmp_path,
         {},
         [
-            Answer(r"api .*repos/o/r/git/ref/heads/feature .*", f"{head}\n"),
+            exact("api repos/o/r/pulls/7 --jq .head.sha", f"{head}\n"),
             Answer(r"pr view 7 --json comments .*", comments),
             Answer(r"pr comment .*"),
         ],
@@ -2299,7 +2349,7 @@ def test_the_diagram_bot_sits_out_an_outage_in_its_fetch(tmp_path: Path) -> None
 
 @needs_bash
 def test_the_diagram_bot_sits_out_an_outage_before_its_commit(tmp_path: Path) -> None:
-    head = r"api repos/o/r/git/ref/heads/feature .*"
+    head = r"api repos/o/r/pulls/7 .*"
     folder = kept(tmp_path / "kept", {"docs/images/diagrams/steps.svg": "<svg >\n"})
     shutil.copytree(folder, tmp_path / "runner/diagrams")
 
@@ -2368,7 +2418,6 @@ def test_the_diagram_bot_says_it_failed_only_once_while_github_fails(
         tmp_path,
         SLEEP,
         [Answer(r"pr comment .*", err="HTTP 502: Bad Gateway\n", code=1)],
-        BRANCH="feature",
         NUMBER="7",
         URL="https://github.com/o/r/actions/runs/8",
     )

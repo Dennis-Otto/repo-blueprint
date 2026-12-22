@@ -115,6 +115,7 @@ from blueprint.fixes import (
     report_kept,
     run_until_done,
     suggest,
+    waits_for,
     watched,
     writes_in,
 )
@@ -1016,6 +1017,7 @@ def fix_bot_command(
                 arguments.folder,
                 downloader(api, repo),
                 workflows,
+                waits=waits_for(arguments.event, number),
             )
             decided = plan(
                 api,

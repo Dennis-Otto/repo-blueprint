@@ -88,6 +88,7 @@ from blueprint.fixes import (
     suggest,
     suggestions_of,
     text_fixed,
+    waits_for,
     watched,
     why_unread,
     writes_in,
@@ -1457,6 +1458,53 @@ def test_the_bot_waits_for_the_other_checks_that_fix_and_takes_all_their_fixes(
         "README.md": b"# Fixed\n",
         "app.py": b"x = 2\n",
     }
+
+
+@pytest.mark.parametrize(
+    ("event", "number", "looks"),
+    [
+        # On a branch of the repository, the end of each run starts a job of its own, so
+        # the job gives its runner back after one more look, which a list of GitHub that
+        # is some seconds behind needs.
+        ("pull_request", 42, 1),
+        # A run of a fork that passes starts no job, nor does one of the week of main; a
+        # run of main can name a pull request, one from main into another branch.
+        ("pull_request", None, 28),
+        ("push", None, 28),
+        ("schedule", 42, 28),
+    ],
+)
+def test_the_bot_waits_only_where_no_job_follows_the_last_run(
+    tmp_path: Path, event: str, number: int | None, looks: int
+) -> None:
+    github = FakeGitHub()
+    github.runs = [
+        run_of(1, "Lint"),
+        run_of(2, "CI (python)", status="in_progress", conclusion=""),
+    ]
+    for each in github.runs:
+        each["event"] = event
+    github.artifacts = {1: [{"name": "fixes-markdown"}]}
+    github.downloads = {(1, "fixes-markdown"): {"README.md": b"# Fixed\n"}}
+    waited: list[float] = []
+    api = api_of(github)
+
+    found = collect(
+        api,
+        REPO,
+        1,
+        SHA,
+        event,
+        "main",
+        tmp_path,
+        downloader(api, REPO),
+        WATCHED,
+        waited.append,
+        waits_for(event, number),
+    )
+
+    assert waited == [30] * looks
+    assert found.late == ("CI (python)",)
 
 
 def test_the_bot_waits_only_a_while(tmp_path: Path) -> None:
@@ -3495,15 +3543,17 @@ def test_the_job_after_the_run_that_ends_last_commits_every_fix_once(
     conclusion: str,
     paths: set[str],
 ) -> None:
-    monkeypatch.setattr(blueprint.fixes, "WAITS", 0)
+    monkeypatch.setattr(blueprint.fixes, "WAIT", 0)
     github = a_commit_with_a_late_run()
     root = homedarts(tmp_path)
     output = tmp_path / "output"
 
-    # The job after Lint has waited as long as it may, and commits nothing.
+    # The job after Lint looks once more, gives its runner back and commits nothing.
     assert one_job(root, github, output, "1") == ""
     said = capsys.readouterr().out
-    assert said.startswith(f"Still running after the wait for {SHA[:7]}: `Docker E2E`.")
+    assert said.startswith(f"Still running for {SHA[:7]}: `Docker E2E`.")
+    looks = [call for call in github.calls if "/actions/runs?head_sha=" in call]
+    assert len(looks) == 2
     assert github.writes() == [
         call for call in github.writes() if call.startswith("gh run download")
     ]
@@ -3580,7 +3630,7 @@ def test_a_commit_of_the_bot_counts_only_once_its_run_has_ended(
     # The commit before was the bot's as well, so this is its last one in a row: it goes
     # to all the fixes of the commit, not to a part that leaves none for what ends later,
     # and a stop waits as well until it is certain that there is something to stop for.
-    monkeypatch.setattr(blueprint.fixes, "WAITS", 0)
+    monkeypatch.setattr(blueprint.fixes, "WAITS_ON_A_BRANCH", 0)
     github = a_commit_with_a_late_run()
     github.commits[SHA] = bot_commit("b" * 40)
     github.commits["b" * 40] = bot_commit("c" * 40)
@@ -3668,9 +3718,7 @@ def test_a_late_run_on_main_leaves_the_pull_request_of_its_fixes_open(
         fix_collect_of_main(root, github, folder, output, "push") == "action=\npull=\n"
     )
     said = capsys.readouterr().out
-    assert said.startswith(
-        f"Still running after the wait for {SHA[:7]}: `CI (home-assistant)`."
-    )
+    assert said.startswith(f"Still running for {SHA[:7]}: `CI (home-assistant)`.")
     assert "#7 stays open" in said
 
     # They pass as well: main needs the fixes no more.
@@ -4919,30 +4967,30 @@ def test_a_failed_job_after_a_run_that_did_not_fail_says_nothing_without_a_findi
 
 @needs_bash
 @pytest.mark.parametrize(
-    ("failed", "issue", "last"),
+    ("status", "issue", "last"),
     [
         (
-            "true",
+            "failure",
             "",
             "issue create --title The fix bot fails on main --label maintenance --body ",
         ),
-        ("true", "7", "issue edit 7 --body "),
+        ("failure", "7", "issue edit 7 --body "),
         (
-            "false",
+            "success",
             "7",
             "issue close 7 --comment The fix bot passes again: https://run/9",
         ),
-        ("false", "", ""),
+        ("success", "", ""),
     ],
 )
 def test_the_fix_bot_of_main_keeps_one_issue_of_its_failures(
-    tmp_path: Path, failed: str, issue: str, last: str
+    tmp_path: Path, status: str, issue: str, last: str
 ) -> None:
     done = run_fix_bot_step(
         tmp_path,
         "Keep the issue of the fix bot of main current",
         (Answer(r"issue list --state open .*", f"{issue}\n" if issue else ""), WRITES),
-        FAILED=failed,
+        STATUS=status,
         URL="https://run/9",
     )
 
@@ -4953,6 +5001,27 @@ def test_the_fix_bot_of_main_keeps_one_issue_of_its_failures(
         assert made[-1].startswith(last)
     else:
         assert made == made[:1]
+
+
+@needs_bash
+def test_a_fix_bot_of_main_that_was_cancelled_leaves_its_issue_as_it_is(
+    tmp_path: Path,
+) -> None:
+    # A job at its time limit ends as cancelled, and its last steps still run: it closed
+    # the issue with the words that the bot passes again.
+    step = step_in(workflow_steps.job("after-checks.yml", "fixes"), KEEPS)
+    assert step["env"]["STATUS"] == "${{ job.status }}"
+
+    done = run_fix_bot_step(
+        tmp_path,
+        KEEPS,
+        (Answer(r"issue list --state open .*", "7\n"), WRITES),
+        STATUS="cancelled",
+        URL="https://run/9",
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert done.commands == []
 
 
 # The steps of the fix bot in bash in an outage of GitHub, as on 9 November 2026:
@@ -4970,8 +5039,8 @@ KEEPS = "Keep the issue of the fix bot of main current"
     ("step", "failing", "variables"),
     [
         (SAYS, r"pr view 42 .*", {"PULL": "42", "SHA": SHA, "URL": "https://run/9"}),
-        (KEEPS, r"issue list .*", {"FAILED": "true", "URL": "https://run/9"}),
-        (KEEPS, r"issue list .*", {"FAILED": "false", "URL": "https://run/9"}),
+        (KEEPS, r"issue list .*", {"STATUS": "failure", "URL": "https://run/9"}),
+        (KEEPS, r"issue list .*", {"STATUS": "success", "URL": "https://run/9"}),
     ],
 )
 def test_a_step_of_the_fix_bot_ends_with_a_notice_when_github_keeps_failing(
@@ -5009,7 +5078,7 @@ def test_the_issue_of_the_fix_bot_of_main_stays_open_after_an_outage(
         "fixes",
         KEEPS,
         answers=(Answer(r"issue list --state open .*", "7\n"), WRITES),
-        env={"FAILED": "false", "URL": "https://run/9"},
+        env={"STATUS": "success", "URL": "https://run/9"},
         files={"$RUNNER_TEMP/github-sat-out": ""},
     )
 
@@ -5033,14 +5102,14 @@ def test_the_issue_of_the_fix_bot_of_main_stays_open_after_an_outage(
             KEEPS,
             (Answer(r"issue list --state open .*", "7\n"),),
             r"issue close 7 .*",
-            {"FAILED": "false", "URL": "https://run/9"},
+            {"STATUS": "success", "URL": "https://run/9"},
         ),
         (
             "fixes",
             KEEPS,
             (Answer(r"issue list --state open .*", ""),),
             r"issue create .*",
-            {"FAILED": "true", "URL": "https://run/9"},
+            {"STATUS": "failure", "URL": "https://run/9"},
         ),
         (
             "own-branch",
@@ -5091,7 +5160,7 @@ def test_an_issue_of_the_fix_bot_that_github_fails_to_edit_is_edited_again(
             Answer(edit, err="HTTP 502: Bad Gateway\n", code=1, once=True),
             WRITES,
         ),
-        env={"FAILED": "true", "URL": "https://run/9"},
+        env={"STATUS": "failure", "URL": "https://run/9"},
         stubs=SLEEP,
     )
 
@@ -5278,7 +5347,7 @@ def test_a_check_that_outlasts_the_wait_holds_the_command_back(
     assert len(waits) == 28
     assert found == Command(
         "",
-        "Still running after the wait for aaaaaaa: `CI (python)`. The bot commits "
+        "Still running for aaaaaaa: `CI (python)`. The bot commits "
         "nothing yet, so that one commit holds every fix: say `/fix` again once they "
         "have ended.\n",
     )

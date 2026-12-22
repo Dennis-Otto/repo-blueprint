@@ -15826,10 +15826,13 @@ BLUEPRINTS = {
 }
 
 
-def run_the_release_step(tmp_path: Path, source: str) -> workflow_steps.StepResult:
+def run_the_release_step(
+    tmp_path: Path, source: str, *first: Answer
+) -> workflow_steps.StepResult:
     """The step of the blueprint bot that finds the release to update to, with the
     fake gh, which knows the releases of the blueprint and of a fork, and their names
-    as GitHub spells them."""
+    as GitHub spells them, and fails as gh does for a repository without a release;
+    the answers first come before those."""
     answers = [
         answer
         for name, tag in BLUEPRINTS.items()
@@ -15838,6 +15841,8 @@ def run_the_release_step(tmp_path: Path, source: str) -> workflow_steps.StepResu
             exact(
                 f"release view --repo {name} --json tagName --jq .tagName",
                 f"{tag}\n" if tag else "",
+                err="" if tag else "release not found\n",
+                code=0 if tag else 1,
             ),
         )
     ]
@@ -15852,8 +15857,9 @@ def run_the_release_step(tmp_path: Path, source: str) -> workflow_steps.StepResu
         "blueprint-update.yml",
         "update",
         "Find the latest published release of the blueprint",
-        answers=[*answers, not_found],
+        answers=[*first, *answers, not_found],
         files={".copier-answers.yml": f"_commit: v1.0.0\n_src_path: {source}\n"},
+        stubs={"sleep": workflow_steps.recording("sleep")},
     )
 
 
@@ -15918,6 +15924,46 @@ def test_the_blueprint_bot_needs_a_published_release(tmp_path: Path) -> None:
     assert "::error::The blueprint Someone/new has no published release" in (
         done.stdout
     )
+    assert done.stubbed == []
+
+
+@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+def test_the_blueprint_bot_asks_for_the_release_again_when_github_fails(
+    tmp_path: Path,
+) -> None:
+    # One 502 failed the weekly run, which mails the maintainer.
+    done = run_the_release_step(
+        tmp_path,
+        "gh:Someone/blueprint",
+        *(
+            Answer(call, err="HTTP 502: Bad Gateway\n", code=1, once=True)
+            for call in (
+                r"api repos/Someone/blueprint .*",
+                r"release view .*",
+                r"release view .*",
+            )
+        ),
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert done.outputs == {"source": "Someone/blueprint", "tag": "v0.3.0"}
+    assert done.stubbed == ["sleep 10", "sleep 10", "sleep 20"]
+
+
+@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+def test_the_blueprint_bot_fails_when_github_keeps_failing_the_release(
+    tmp_path: Path,
+) -> None:
+    done = run_the_release_step(
+        tmp_path,
+        "gh:Someone/blueprint",
+        Answer(r"release view .*", err="HTTP 502: Bad Gateway\n", code=1),
+    )
+
+    assert done.returncode == 1
+    assert done.stderr.count("HTTP 502") == 3
+    assert "no published release" not in done.stdout
+    assert done.outputs == {}
 
 
 @pytest.mark.parametrize("kind", KINDS)
@@ -18915,19 +18961,14 @@ def test_a_check_that_failed_for_good_starts_the_branch_bot() -> None:
         "REVIEWS": "${{ vars.REVIEWS_OF_MAIN }}",
         "NUMBER": "${{ github.event.workflow_run.pull_requests[0].number }}",
         "SHA": "${{ github.event.workflow_run.head_sha }}",
-        "INSTEAD": (
-            "the branch bot didn't start; its next run, after a merge or on its "
-            "schedule, merges what Renovate merges itself"
-        ),
+        "INSTEAD": "the branch bot didn't start",
     }
-    # It asks GitHub as every bot in bash does, and sits out an outage.
-    assert 'eval "$OUTAGE"' in start["run"]
     assert '"$REVIEWS" != on' in start["run"]
     assert "${{" not in start["run"]
     # A check that failed names its run, so that the bot moves its line on past it; one
     # that passed names none, as the bot then merges what passed.
     assert 'fields=(--field after="$RUN" --field attempt="$ATTEMPT")' in start["run"]
-    assert 'gh workflow run update-branches.yml "${fields[@]}"' in start["run"]
+    assert 'tried gh workflow run update-branches.yml "${fields[@]}"' in start["run"]
     assert job["steps"][-1]["name"] == WAIT_FOR_DOCKER
 
 
@@ -19663,6 +19704,8 @@ def job_expression(condition: str) -> Callable[[dict[str, Any]], bool]:
     )
     python = python.replace("github.event.repository.default_branch", "'main'")
     python = python.replace("github.repository", "'owner/repo'")
+    # The head of the default branch, on which the bots after the checks run.
+    python = python.replace("github.sha", "run['main']")
     python = re.sub(
         r"github\.event\.workflow_run\.([\w.]+)",
         lambda found: f"run[{found[1]!r}]",
@@ -19689,6 +19732,7 @@ def run_of_a_check(**fields: Any) -> dict[str, Any]:
         "head_branch": "feat/x",
         "head_repository.full_name": "owner/repo",
         "heads": ["new"],
+        "main": "merged",
     } | fields
 
 
@@ -19718,9 +19762,38 @@ def test_a_run_of_a_replaced_commit_starts_no_job_after_the_checks(
     assert runs(fork)
     if name == "coach":
         assert not runs(run_of_a_check(event="push", heads=[]))
-    else:
-        # A run of main names no pull request either, and it stays as it was.
-        assert runs(run_of_a_check(event="push", head_branch="main", heads=[]))
+        return
+    # A run of main names no pull request either: the event names the head of main, so
+    # that a run which the push after it cancelled starts no job.
+    main = {"event": "push", "head_branch": "main", "heads": []}
+    assert runs(run_of_a_check(**main, main="new"))
+    assert not runs(run_of_a_check(**main, main="newer"))
+
+
+@pytest.mark.parametrize("project", ["blueprint", *KINDS])
+@pytest.mark.parametrize(
+    ("name", "check"), [("rerun", "CI (python)"), ("stopped", "CodeQL")]
+)
+def test_the_first_try_of_a_run_of_a_fork_is_its_second_attempt(
+    projects: dict[str, Path], project: str, name: str, check: str
+) -> None:
+    # GitHub holds each run of a pull request from a fork, and an approval starts it as
+    # its second attempt (decision 0099): with the first alone, no run of a fork ever
+    # got its one more try.
+    root = ROOT if project == "blueprint" else projects[project]
+    runs = job_expression(
+        condition_of(workflow_steps.job("after-checks.yml", name, root))
+    )
+    fork = {"heads": [], "head_repository.full_name": "someone/repo"}
+    failed = {"name": check, "conclusion": "failure"}
+    assert runs(run_of_a_check(**failed))
+    assert not runs(run_of_a_check(**failed, run_attempt=2))
+    assert runs(run_of_a_check(**failed, **fork))
+    assert runs(run_of_a_check(**failed, **fork, run_attempt=2))
+    assert not runs(run_of_a_check(**failed, **fork, run_attempt=3))
+    # A run of a schedule or by hand has no head to compare.
+    weekly = {"event": "schedule", "head_branch": "main", "heads": []}
+    assert runs(run_of_a_check(**failed, **weekly, main="newer"))
 
 
 @pytest.mark.parametrize("project", ["blueprint", *KINDS])
@@ -20059,7 +20132,8 @@ def test_the_bot_for_cancelled_checks_only_starts_the_runs_of_the_head_again() -
     main = (
         "(github.event.workflow_run.event == 'push' &&"
         " github.event.workflow_run.head_branch == github.event.repository.default_branch &&"
-        " github.event.workflow_run.head_repository.full_name == github.repository)"
+        " github.event.workflow_run.head_repository.full_name == github.repository &&"
+        " github.event.workflow_run.head_sha == github.sha)"
     )
     # A run for the head of a pull request; a run for a commit that a newer one replaced
     # starts no job at all, and a run from a fork asks GitHub in the step.
@@ -20092,6 +20166,16 @@ def test_the_bot_for_cancelled_checks_only_starts_the_runs_of_the_head_again() -
 CANCELLED_STEP = "Run the checks of the head of a pull request or of main again"
 
 
+def pulls_of(head: str) -> str:
+    """The call that asks GitHub for the open pull request of a branch, by its owner and
+    name. By the commit, GitHub names none from a fork: commits/SHA/pulls answered []
+    for each open pull request from a fork of cli/cli and copier-org/copier."""
+    return (
+        rf"api --method GET repos/o/r/pulls -f state=open -f head={re.escape(head)}"
+        r" -f per_page=100 --jq .+"
+    )
+
+
 def run_the_bot_for_cancelled_checks(
     tmp_path: Path,
     pull: str,
@@ -20103,8 +20187,9 @@ def run_the_bot_for_cancelled_checks(
     tests: str = "false",
     state: str = "completed 1",
     rerun: Answer | None = None,
+    held: str = "",
 ) -> tuple[list[str], str]:
-    # gh answers as the API does, after the filters of jq. With the head of main, the
+    # A run from a fork has the conclusion held at its first attempt. gh answers as the API does, after the filters of jq. With the head of main, the
     # run is one of a push to main.
     done = workflow_steps.run_step(
         tmp_path,
@@ -20112,7 +20197,8 @@ def run_the_bot_for_cancelled_checks(
         "cancelled",
         CANCELLED_STEP,
         answers=[
-            Answer(r"api repos/o/r/commits/abc1234def/pulls --jq .+", f"{pull}\n"),
+            Answer(pulls_of("someone:feature" if held else "o:feature"), f"{pull}\n"),
+            exact("api repos/o/r/actions/runs/5/attempts/1 --jq .conclusion", held),
             Answer(r"api repos/o/r/git/ref/heads/main --jq \.object\.sha", f"{head}\n"),
             Answer(
                 r"api repos/o/r/actions/workflows/3/runs\?head_sha=abc1234def"
@@ -20141,6 +20227,7 @@ def run_the_bot_for_cancelled_checks(
             "SHA": "abc1234def",
             "EVENT": "pull_request" if head is None else "push",
             "BRANCH": "feature" if head is None else "main",
+            "HEAD_REPO": "someone/r" if held else "o/r",
         },
     )
     assert done.returncode == 0, done.stderr
@@ -20243,6 +20330,27 @@ def test_the_bot_for_cancelled_checks_leaves_other_jobs_that_ran_out_of_time(
 
 
 @pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+@pytest.mark.parametrize(
+    ("held", "again"),
+    [
+        # A person approved the run, so its second attempt is its first try.
+        ("action_required", True),
+        # GitHub held no run of this fork: the second attempt is its one more try.
+        ("cancelled", False),
+    ],
+)
+def test_the_bot_for_cancelled_checks_tries_a_run_of_a_fork_once_more(
+    tmp_path: Path, held: str, again: bool
+) -> None:
+    calls, written = run_the_bot_for_cancelled_checks(
+        tmp_path, "136", "", OUT_OF_TIME, attempt=2, state="completed 2", held=held
+    )
+
+    assert ("run rerun 5 --failed" in calls) == again
+    assert ("for the head of #136 ran out of time" in written) == again
+
+
+@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
 @pytest.mark.parametrize("state", ["in_progress 2", "completed 2"])
 def test_the_bot_for_cancelled_checks_leaves_a_run_that_ran_again_already(
     tmp_path: Path, state: str
@@ -20308,6 +20416,7 @@ def cancelled_on_main(tmp_path: Path, *answers: Answer) -> workflow_steps.StepRe
             "SHA": "abc1234def",
             "EVENT": "push",
             "BRANCH": "main",
+            "HEAD_REPO": "o/r",
         },
         stubs={"sleep": workflow_steps.recording("sleep")},
     )
@@ -23029,6 +23138,8 @@ def run_after_the_checks(
         answers=gh_answers(answers),
         env={
             "RUN": "5",
+            # The report follows a run that passed when it ran again.
+            "ATTEMPT": "2" if job == "report" else "1",
             "NAME": "CI (python)",
             "WHEN": "2026-10-12T09:20:00Z",
             "BRANCH": "feature",
@@ -23112,12 +23223,10 @@ def runs_of_the_branch(*before: int, conclusion: str = "failure") -> dict[str, o
     }
 
 
-# The heads that GitHub names for the commit of the run, abc1234def: it is the head of
+# The heads that GitHub names for the branch of the run of abc1234def: it is the head of
 # pull request 7 and of main, so the bots run its failed jobs again.
 STILL_THE_HEAD: dict[str, object] = {
-    "repos/o/r/commits/abc1234def/pulls": [
-        {"number": 7, "state": "open", "head": {"sha": "abc1234def"}}
-    ],
+    "repos/o/r/pulls": [{"number": 7, "state": "open", "head": {"sha": "abc1234def"}}],
     "repos/o/r/git/ref/heads/main": {"object": {"sha": "abc1234def"}},
 }
 
@@ -23493,7 +23602,8 @@ def test_the_flaky_test_bot_runs_no_job_again_that_failed_in_a_step_that_cant_pa
             f"Each job of CI (php) that broke failed in a step of scripts/check.sh {SETTLED}"
             ", so they don't run again:\n"
             + "".join(
-                f"- check (php {leg}), in {where}\n" for leg, where in enumerate(failed)
+                f"- `check (php {leg})`, in {where}\n"
+                for leg, where in enumerate(failed)
             )
             + "CI (php) failed for good, so the branch bot moves its line on.\n"
         )
@@ -23650,7 +23760,7 @@ def test_the_branch_bot_that_doesnt_start_fails_the_flaky_test_bot(
     assert not done.called("run rerun")
 
 
-# The pull requests that GitHub names for the commit of the run, abc1234def, when a
+# The pull requests that GitHub names for the branch of the run of abc1234def, when a
 # newer push replaced it, as in paperless-sync#486, or when its pull request closed.
 NOT_THE_HEAD = {
     "replaced": [{"number": 7, "state": "open", "head": {"sha": "fedcba9"}}],
@@ -23665,10 +23775,10 @@ NOT_AGAIN = "is not the head of an open pull request any more"
     ("event", "head", "again"),
     [
         # The run of the head of a pull request, of a fork too, runs again.
-        ("pull_request", STILL_THE_HEAD["repos/o/r/commits/abc1234def/pulls"], True),
+        ("pull_request", STILL_THE_HEAD["repos/o/r/pulls"], True),
         (
             "pull_request_target",
-            STILL_THE_HEAD["repos/o/r/commits/abc1234def/pulls"],
+            STILL_THE_HEAD["repos/o/r/pulls"],
             True,
         ),
         # The run of a commit that a newer push replaced would cancel the run for the
@@ -23686,7 +23796,7 @@ def test_the_flaky_test_bot_runs_only_the_run_of_the_head_of_a_pull_request_agai
         "rerun",
         "Run the failed jobs once more",
         {
-            "repos/o/r/commits/abc1234def/pulls": head,
+            "repos/o/r/pulls": head,
             "repos/o/r/actions/runs/5/attempts/1/jobs": {
                 "jobs": [job_of_a_run(11, "test (3.12)", "failure")]
             },
@@ -23699,13 +23809,94 @@ def test_the_flaky_test_bot_runs_only_the_run_of_the_head_of_a_pull_request_agai
     )
 
     assert ("run rerun 5 --failed" in calls) == again
-    # It asks for the head last, just before the rerun.
-    assert "repos/o/r/commits/abc1234def/pulls" in calls[-1 - again]
+    # It asks for the head last, just before the rerun, by the branch of the fork, as
+    # GitHub names no pull request of a fork for its commit.
+    assert re.fullmatch(pulls_of("fork:feature"), calls[-1 - again])
     if not again:
         assert summary == (
             f"abc1234 {NOT_AGAIN}, so the failed jobs of its run of CI (python) don't "
             "run again.\n"
         )
+
+
+@WITH_JQ
+@pytest.mark.parametrize(
+    ("held", "again"),
+    [
+        # A person approved the run, so its second attempt is its first try.
+        ("action_required", True),
+        # GitHub held no run of this fork: the second attempt was its one more try.
+        ("failure", False),
+    ],
+)
+def test_the_flaky_test_bot_runs_the_failed_jobs_of_a_fork_once_more(
+    tmp_path: Path, held: str, again: bool
+) -> None:
+    calls, summary, _ = run_a_bot_after_the_checks(
+        tmp_path,
+        "rerun",
+        "Run the failed jobs once more",
+        {
+            **STILL_THE_HEAD,
+            "repos/o/r/actions/runs/5/attempts/1": {"conclusion": held},
+            "repos/o/r/actions/runs/5/attempts/2/jobs": {
+                "jobs": [job_of_a_run(11, "test (3.12)", "failure")]
+            },
+            "repos/o/r/actions/workflows/3/runs": runs_of_the_branch(),
+        },
+        CONCLUSION="failure",
+        ATTEMPT="2",
+        EVENT="pull_request",
+        HEAD_REPO="fork/r",
+    )
+
+    assert ("run rerun 5 --failed" in calls) == again
+    if not again:
+        assert summary == (
+            "CI (python) ran again already, and its failed jobs get one more try only.\n"
+        )
+        # It read nothing of the run after that.
+        assert len(calls) == 1
+
+
+@WITH_JQ
+@pytest.mark.parametrize(
+    ("name", "shown"),
+    [
+        ("test (3.12)", "- `test (3.12)`\n"),
+        # A pull request names its jobs as it likes, and a maintainer reads the summary.
+        (
+            "`</li>` ![](https://example.org/x.png)",
+            "- `</li> ![](https://example.org/x.png)`\n",
+        ),
+    ],
+)
+def test_the_flaky_test_bot_shows_the_names_of_the_jobs_as_code(
+    tmp_path: Path, name: str, shown: str
+) -> None:
+    _, summary, _ = run_a_bot_after_the_checks(
+        tmp_path,
+        "rerun",
+        "Run the failed jobs once more",
+        {
+            "repos/o/r/actions/runs/5/attempts/1/jobs": {
+                "jobs": [job_of_a_run(11, name, "failure")]
+            },
+            "repos/o/r/check-runs/11/annotations": annotations_of_a_job(EXITED),
+            "repos/o/r/actions/workflows/3/runs": runs_of_the_branch(2),
+            "repos/o/r/actions/runs/2/jobs": {
+                "jobs": [job_of_a_run(21, name, "failure")]
+            },
+            "workflow run": "",
+        },
+        CONCLUSION="failure",
+        EVENT="pull_request",
+    )
+
+    assert summary.startswith(
+        "The same jobs of CI (python) broke for the commit before, so they don't run "
+        f"again:\n{shown}"
+    )
 
 
 @WITH_JQ
@@ -23809,6 +24000,8 @@ def test_the_bot_for_stopped_checks_takes_the_other_checks_once() -> None:
 
 # The run of a pull request, for its commit abc1234def.
 OF_THE_PULL_REQUEST = {
+    "ATTEMPT": "1",
+    "HEAD_REPO": "o/r",
     "EVENT": "pull_request",
     "BRANCH": "feature",
     "SHA": "abc1234def",
@@ -23840,7 +24033,7 @@ def run_the_bot_for_stopped_checks(
                 f"{message}\n{EXITED}\n",
             ),
             Answer(r"api repos/o/r/actions/runs/5 --jq .+", f"{state}\n"),
-            Answer(r"api repos/o/r/commits/abc1234def/pulls --jq .+", "7\n"),
+            Answer(pulls_of("o:feature"), "7\n"),
             exact("run rerun 5 --failed"),
         ],
         env={"RUN": "5", "NAME": "Pull request title", **OF_THE_PULL_REQUEST},
@@ -23871,6 +24064,41 @@ def test_the_bot_for_stopped_checks_runs_only_a_job_again_that_harden_runner_sto
 
 
 @pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+@pytest.mark.parametrize(
+    ("held", "again"), [("action_required", True), ("failure", False)]
+)
+def test_the_bot_for_stopped_checks_runs_a_job_of_a_fork_again(
+    tmp_path: Path, held: str, again: bool
+) -> None:
+    # The second attempt is the first try of a run that a person approved.
+    done = workflow_steps.run_step(
+        tmp_path,
+        "after-checks.yml",
+        "stopped",
+        "Run the jobs again that failed outside the code",
+        answers=[
+            exact("api repos/o/r/actions/runs/5/attempts/1 --jq .conclusion", held),
+            Answer(r"api repos/o/r/actions/runs/5/attempts/2/jobs .+", "11\n"),
+            Answer(r"api repos/o/r/check-runs/11/annotations .+", STOPPED_BY_THE_CHECK),
+            Answer(r"api repos/o/r/actions/runs/5 --jq .+", "completed 2\n"),
+            Answer(pulls_of("fork:feature"), "7\n"),
+            exact("run rerun 5 --failed"),
+        ],
+        env={
+            "RUN": "5",
+            "NAME": "CodeQL",
+            **OF_THE_PULL_REQUEST,
+            "ATTEMPT": "2",
+            "HEAD_REPO": "fork/r",
+        },
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert bool(done.called("run rerun")) == again
+    assert ("ran again already" in done.summary) != again
+
+
+@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
 def test_the_bot_for_stopped_checks_tolerates_a_run_that_started_again(
     tmp_path: Path,
 ) -> None:
@@ -23883,7 +24111,7 @@ def test_the_bot_for_stopped_checks_tolerates_a_run_that_started_again(
             Answer(r"api repos/o/r/actions/runs/5/attempts/1/jobs .+", "11\n"),
             Answer(r"api repos/o/r/check-runs/11/annotations .+", STOPPED_BY_THE_CHECK),
             Answer(r"api repos/o/r/actions/runs/5 --jq .+", "completed 1\n"),
-            Answer(r"api repos/o/r/commits/abc1234def/pulls --jq .+", "7\n"),
+            Answer(pulls_of("o:feature"), "7\n"),
             Answer(
                 r"run rerun 5 --failed",
                 err="run 5 is already running",
@@ -23910,7 +24138,7 @@ def test_the_bot_for_stopped_checks_fails_when_github_refuses_the_rerun(
             Answer(r"api repos/o/r/actions/runs/5/attempts/1/jobs .+", "11\n"),
             Answer(r"api repos/o/r/check-runs/11/annotations .+", STOPPED_BY_THE_CHECK),
             Answer(r"api repos/o/r/actions/runs/5 --jq .+", "completed 1\n"),
-            Answer(r"api repos/o/r/commits/abc1234def/pulls --jq .+", "7\n"),
+            Answer(pulls_of("o:feature"), "7\n"),
             Answer(r"run rerun 5 --failed", err="HTTP 403: forbidden", code=1),
         ],
         env={"RUN": "5", "NAME": "CodeQL", **OF_THE_PULL_REQUEST},
@@ -23927,7 +24155,7 @@ def test_the_bot_for_stopped_checks_fails_when_github_refuses_the_rerun(
         # A newer push to the pull request replaced the commit, or it closed.
         (
             "pull_request",
-            r"commits/abc1234def/pulls",
+            pulls_of("o:main"),
             (
                 "",
                 f"{NOT_AGAIN}, so the failed jobs of its run of CodeQL don't run again.",
@@ -23936,7 +24164,7 @@ def test_the_bot_for_stopped_checks_fails_when_github_refuses_the_rerun(
         # A newer push to main replaced the commit.
         (
             "push",
-            r"git/ref/heads/main",
+            r"api repos/o/r/git/ref/heads/main --jq .+",
             (
                 "fedcba9\n",
                 "is no longer the head of main, so the failed jobs of its run of "
@@ -23961,7 +24189,7 @@ def test_the_bot_for_stopped_checks_leaves_the_run_of_a_replaced_commit_alone(
             Answer(r"api repos/o/r/actions/runs/5/attempts/1/jobs .+", "11\n"),
             Answer(r"api repos/o/r/check-runs/11/annotations .+", STOPPED_BY_THE_CHECK),
             Answer(r"api repos/o/r/actions/runs/5 --jq .+", "completed 1\n"),
-            Answer(rf"api repos/o/r/{head} --jq .+", answer),
+            Answer(head, answer),
         ],
         env={
             "RUN": "5",
@@ -24007,14 +24235,16 @@ def run_the_bot_for_stopped_checks_on_docs(
             Answer(r"api repos/o/r/check-runs/11/annotations .+", f"{EXITED}\n"),
             Answer(r"api repos/o/r/actions/runs/5 --jq .+", "completed 1\n"),
             Answer(r"api repos/o/r/git/ref/heads/main --jq .+", f"{tip}\n"),
-            Answer(r"api repos/o/r/commits/abc1234def/pulls --jq .+", "7\n"),
+            Answer(pulls_of("o:feature"), "7\n"),
             exact("run rerun 5 --failed"),
         ],
         env={
             "RUN": "5",
+            "ATTEMPT": "1",
             "NAME": "Docs",
             "EVENT": "push",
             "BRANCH": "main",
+            "HEAD_REPO": "o/r",
             "SHA": "abc1234def",
             "DEFAULT_BRANCH": "main",
             **env,
@@ -25118,6 +25348,45 @@ def only_looked_for_the_issue(calls: list[str]) -> bool:
     return [call.split(" --")[0] for call in calls if call.startswith("issue ")] == [
         "issue list"
     ]
+
+
+@WITH_JQ
+@pytest.mark.parametrize("attempt", [2, 3])
+def test_the_flaky_test_bot_counts_the_first_try_of_a_run_of_a_fork(
+    tmp_path: Path, attempt: int
+) -> None:
+    # GitHub held the run at its first attempt, and a person approved it: the second is
+    # its first try, which failed only when it needed a third.
+    done = run_after_the_checks(
+        tmp_path,
+        "report",
+        "Add the jobs that failed at first to the issue of flaky tests",
+        {
+            "repos/o/r/actions/runs/5/attempts/1": {"conclusion": "action_required"},
+            "repos/o/r/actions/runs/5/attempts/2": {"conclusion": "failure"},
+            "repos/o/r/actions/runs/5/attempts/2/jobs": {
+                "jobs": [
+                    job_of_a_run(11, "test (3.12)", "failure", ("Test", "failure"))
+                ]
+            },
+            "repos/o/r/check-runs/11/annotations": annotations_of_a_job(EXITED),
+            "repos/o/r/actions/jobs/11/logs": "",
+            "issue list": [],
+            "issue create": "https://github.com/o/r/issues/9\n",
+        },
+        URL="https://github.com/o/r/actions/runs/5",
+        ATTEMPT=str(attempt),
+        HEAD_REPO="fork/r",
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert bool(done.called("issue create")) == (attempt == 3)
+    if attempt == 2:
+        assert done.summary == (
+            "CI (python) passed at its first try, which a person approved; nothing to "
+            "report.\n"
+        )
+        assert len(done.commands) == 1
 
 
 @WITH_JQ
@@ -30270,6 +30539,9 @@ def test_every_project_draws_its_diagrams_as_pictures(
         "github.event.workflow_run.event == 'pull_request'",
         "github.event.workflow_run.conclusion == 'failure'",
         "github.event.workflow_run.head_repository.full_name == github.repository",
+        # A commit that a newer push replaced starts no job.
+        "contains(github.event.workflow_run.pull_requests.*.head.sha,"
+        " github.event.workflow_run.head_sha)",
     ):
         assert part in condition, part
     assert bot["environment"]["name"] == "release"
