@@ -55,8 +55,13 @@
   platformAutomerge: true,
   automergeType: "pr",
   automergeStrategy: "squash",
-  // Renovate keeps its own branches up to date with main.
-  rebaseWhen: "behind-base-branch",
+  // Renovate builds a branch anew when it conflicts with main or its versions change,
+  // not whenever it is behind: every run did that for each open update after each
+  // merge, and each time every check ran again, though only the first update of the
+  // line of the branch bot can merge next. The branch bot brings each one up to date
+  // in its turn, and the nightly look of the bot-health bot has one built anew whose
+  // checks failed on an older main (decision 1466 of the blueprint).
+  rebaseWhen: "conflicted",
 [% if renovate_runner == 'mend' and release_app %]  // The branch bot, the fix bot and the other bots commit onto its branches as the
   // release app, which Renovate would take for someone editing the branch: it would
   // stop rebasing it and bringing it new versions. So it takes their commits for its

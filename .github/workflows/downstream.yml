@@ -372,10 +372,13 @@ jobs:
   # The rules of main require this one check, not each repository: a matrix that its
   # condition skips reports none of its jobs, and the names of the repositories change.
   # Where the job downstream passed and found nothing to check, it is skipped as well,
-  # which GitHub counts as passed, and takes no runner to say so.
+  # which GitHub counts as passed, and takes no runner to say so. A run that a newer
+  # push cancelled ends without it, as cancelled, which is no pass: under always() it
+  # waited for a runner only to fail, and held up the run of the new commit (decision
+  # 1466).
   gate:
     name: downstream gate
-    if: ${{ always() && (needs.downstream.result != 'success' || needs.downstream.outputs.run == 'true') }}
+    if: ${{ !cancelled() && (needs.downstream.result != 'success' || needs.downstream.outputs.run == 'true') }}
     needs: [downstream, checks]
     runs-on: ubuntu-24.04
     timeout-minutes: 5

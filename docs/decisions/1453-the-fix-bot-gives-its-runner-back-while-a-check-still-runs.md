@@ -1,6 +1,6 @@
 # The fix bot gives its runner back while a check still runs
 
-- Status: accepted, amends [0112](0112-the-fix-bot-leaves-a-commit-to-the-run-that-ends-last.md)
+- Status: accepted, amends [0112](0112-the-fix-bot-leaves-a-commit-to-the-run-that-ends-last.md), amended by [1466](1466-a-runner-goes-to-what-can-still-change-a-merge.md), with which the job starts for a pull request only once the PR coach found that a check kept a fix
 - Date: 2026-12-22
 
 ## Context

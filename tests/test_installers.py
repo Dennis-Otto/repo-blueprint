@@ -86,7 +86,8 @@ def test_a_leg_that_may_fail_neither_fails_the_run_nor_cancels_the_others() -> N
         "contents": "read",
     }
     assert summary["needs"] == "build"
-    assert summary["if"].startswith("always() &&")
+    # Also after a leg failed, but not in a run that a newer push cancelled.
+    assert summary["if"].startswith("!cancelled() &&")
 
 
 def test_the_release_publishes_without_the_installers_that_it_may_go_without() -> None:

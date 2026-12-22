@@ -1060,10 +1060,13 @@ jobs:
           python3 "$script" coach explain "$CHECK"
 
   # The rules of main require this one check, not each variant: a matrix that its
-  # condition skips reports none of its legs.
+  # condition skips reports none of its legs. A run that a newer push cancelled ends
+  # without it: GitHub then lists it as cancelled, which is no pass, while under
+  # always() it waited for a runner only to fail, and the run of the new commit, which
+  # shares the group of the workflow, couldn't start before that (decision 1466).
   variants:
     name: variants
-    if: always()
+    if: ${{ !cancelled() }}
     needs: [plan, variant, pictures]
     runs-on: ubuntu-24.04
     timeout-minutes: 5

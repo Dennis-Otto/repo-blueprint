@@ -1,6 +1,6 @@
 # The fix bot leaves a commit to the run that ends last
 
-- Status: accepted, amended by [1453](1453-the-fix-bot-gives-its-runner-back-while-a-check-still-runs.md), with which the bot on a branch of the repository gives its runner back instead of waiting; the picture shows the rules of today
+- Status: accepted, amended by [1453](1453-the-fix-bot-gives-its-runner-back-while-a-check-still-runs.md), with which the bot on a branch of the repository gives its runner back instead of waiting; the picture shows the rules of today, and by [1466](1466-a-runner-goes-to-what-can-still-change-a-merge.md), with which the job starts for a pull request only once the PR coach found that a check kept a fix
 - Date: 2026-11-02
 
 ## Context

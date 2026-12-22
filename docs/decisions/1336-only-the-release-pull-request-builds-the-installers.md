@@ -1,6 +1,6 @@
 # Only the release pull request builds the installers, and the installed app has 15 minutes for the end-to-end test
 
-- Status: accepted, amends [1180](1180-an-electron-app-ships-its-installers-in-its-release.md)
+- Status: accepted, amends [1180](1180-an-electron-app-ships-its-installers-in-its-release.md), amended by [1466](1466-a-runner-goes-to-what-can-still-change-a-merge.md), with which the check `installers` ends with a run that a newer push cancelled
 - Date: 2026-12-14
 
 ## Context

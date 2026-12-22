@@ -131,11 +131,13 @@ jobs:
   # it isn't set. A leg of such a system that fails fails it; one of another system
   # only warns, with its reason, also one that no runner took (decision 1364). In the
   # pull request of a change it is skipped with the legs, which GitHub counts as
-  # passed, as fuzz in the release pull request.
+  # passed, as fuzz in the release pull request. A run that a newer push cancelled
+  # ends without it, as cancelled, which is no pass: under always() it waited for a
+  # runner only to fail, and held up the run of the new commit (decision 1466).
   installers:
     name: installers
     if: >-
-      always() &&
+      !cancelled() &&
       (github.event_name == 'workflow_dispatch' ||
       (startsWith(github.head_ref, 'release-please--') &&
       github.event.pull_request.head.repo.full_name == github.repository))

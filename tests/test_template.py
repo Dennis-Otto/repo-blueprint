@@ -13626,6 +13626,46 @@ def test_renovate_follows_an_action_pinned_to_a_branch_at_once(
         assert rules.index(f'groupName: "{group}"') < rule.start(), group
 
 
+# The group of what the workflows of every repository run, in the blueprint.
+WORKFLOW_TOOLS = "the tools of the workflows"
+
+
+def test_renovate_brings_what_every_project_gets_in_few_pull_requests() -> None:
+    # Each update that changes the project of every kind runs every leg of the Variants
+    # and the update of every repository, twice with the line of the branch bot: 39 pull
+    # requests took 158 hours of runners in two weeks (decision 1466).
+    own = renovate_rules((ROOT / ".github/renovate.json5").read_text(encoding="utf-8"))
+    rules = own["packageRules"]
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for rule in rules:
+        groups.setdefault(rule.get("groupName", ""), []).append(rule)
+    actions, images, uv = groups[WORKFLOW_TOOLS]
+    assert actions["matchManagers"] == ["github-actions"]
+    # An action that follows a branch comes from github-digest, at once, on its own.
+    assert "github-digest" not in actions["matchDatasources"]
+    assert images["matchDatasources"] == ["docker"]
+    assert uv["matchDepNames"] == ["uv"]
+    # A major version keeps a pull request of its own.
+    for rule in (actions, images):
+        assert "major" not in rule["matchUpdateTypes"]
+    # Renovate runs the tasks of the first update of a branch alone: a group holds only
+    # updates that need the same ones, so what pins.py writes stays apart, and so do the
+    # tools of npm.
+    assert not any("postUpgradeTasks" in rule for rule in groups[WORKFLOW_TOOLS])
+    [downloads] = groups["the downloads of the workflows"]
+    assert downloads["postUpgradeTasks"]["commands"] == ["python3 pins.py"]
+    assert rules.index(downloads) > rules.index(uv)
+    documents = groups["the tools of the documents"]
+    assert [rule["matchFileNames"] for rule in documents] == [
+        [".github/prose/**"],
+        [".github/a11y/**"],
+    ]
+    # Renovate itself comes once a week.
+    [renovate] = [rule for rule in rules if "schedule" in rule]
+    assert renovate["matchDepNames"] == ["ghcr.io/renovatebot/renovate"]
+    assert renovate["schedule"] == ["* 0-11 * * 1"]
+
+
 @pytest.mark.parametrize("kind", [*KINDS, "blueprint"])
 def test_renovate_brings_every_image_without_a_collision(
     projects: dict[str, Path], kind: str
@@ -13639,7 +13679,20 @@ def test_renovate_brings_every_image_without_a_collision(
     shared = renovate_rules(text)
     own = renovate_rules((root / ".github/renovate.json5").read_text(encoding="utf-8"))
     rules = [*shared["packageRules"], *own.get("packageRules", [])]
-    docker = [rule for rule in rules if rule.get("matchDatasources") == ["docker"]]
+    docker = [
+        rule
+        for rule in [*shared["packageRules"], *own.get("packageRules", [])]
+        if rule.get("matchDatasources") == ["docker"]
+    ]
+    if kind == "blueprint":
+        # Its images come with its actions and its uv, but for markdownlint-cli2, whose
+        # group is another one (decisions 1111 and 1466).
+        assert docker.pop() == {
+            "matchDatasources": ["docker"],
+            "matchDepNames": ["!davidanson/markdownlint-cli2"],
+            "matchUpdateTypes": ["minor", "patch", "digest", "pin", "pinDigest"],
+            "groupName": WORKFLOW_TOOLS,
+        }
     assert docker == [
         {
             "matchDatasources": ["docker"],
@@ -14479,7 +14532,10 @@ def test_the_weekly_refresh_of_the_lock_files_merges_by_itself_from_versions_a_w
                 ]
             }
         )
-    assert shared["rebaseWhen"] == "behind-base-branch"
+    # Behind main, an update waits for its turn in the line of the branch bot, rather
+    # than have Renovate build it anew, with every check, after each merge (decision
+    # 1466).
+    assert shared["rebaseWhen"] == "conflicted"
     # After the refresh of Composer, blueprint.py builds each composer.lock again from
     # that of main, so that each package that composer.json names waits for its own
     # update, such as a new Psalm (decision 1399).
@@ -14626,12 +14682,13 @@ def test_the_bot_health_bot_knows_each_refresh_whose_empty_commit_needs_nothing(
     # A group takes the refresh of the files that it matches, as Renovate names its
     # branch from the slug of its name, when the rule asks for no kind of update and
     # names no dependency; in the blueprint, those of pip-compile and npm alone.
-    groups = [
+    # Two rules can name one group, such as the tools of the documents.
+    groups = {
         f"renovate/lock-file-maintenance-{rule['groupName'].replace(' ', '-')}"
         for rule in own["packageRules"]
         if "groupName" in rule
         and {key for key in rule if key.startswith("match")} == {"matchFileNames"}
-    ]
+    }
     assert sorted(
         needless.branch
         for needless in NEEDLESS
@@ -20174,6 +20231,7 @@ def test_the_pr_coach_reads_the_checks_and_runs_no_code_of_the_pull_request() ->
         "checks": "read",
         "contents": "read",
         "pull-requests": "write",
+        "security-events": "read",
     }
     after = (ROOT / ".github/workflows/after-checks.yml").read_text(encoding="utf-8")
     assert (
@@ -20317,10 +20375,9 @@ def test_every_project_fixes_what_a_command_can_fix(
     after = (github / "workflows/after-checks.yml").read_text(encoding="utf-8")
     assert {name.replace("check", "CI"), "Lint"} <= watched_after_the_checks(after)
     bot = job_in(after, "fixes")
-    left_out = re.findall(r"!contains\(fromJSON\('(\[[^']*\])'\)", condition_of(bot))
-    assert len(left_out) == 2
-    for names in left_out:
-        assert not {name.replace("check", "CI"), "Lint"} & set(json.loads(names))
+    # Of main alone: for a pull request, the coach says whether a check kept a fix.
+    [left_out] = re.findall(r"!contains\(fromJSON\('(\[[^']*\])'\)", condition_of(bot))
+    assert not {name.replace("check", "CI"), "Lint"} & set(json.loads(left_out))
     assert "Dennis-Otto" not in values_of(bot)
     # The title and the entry of the changelog fix themselves in every kind as well: the
     # check of the title that starts them is among the workflows that it follows.
@@ -21687,7 +21744,7 @@ def test_only_an_electron_app_builds_its_installers(
     summary = workflow["jobs"]["installers"]
     assert (summary["name"], summary["if"], summary["needs"]) == (
         "installers",
-        f"always() && {by_release}",
+        f"!cancelled() && {by_release}",
         "build",
     )
     assert job["name"] == "installers (${{ matrix.system }})"
@@ -28047,6 +28104,30 @@ SUPERSEDED = {
 }
 
 
+@pytest.mark.parametrize("project", ["blueprint", *KINDS])
+def test_no_job_of_a_run_that_a_newer_push_cancelled_waits_for_a_runner(
+    projects: dict[str, Path], project: str
+) -> None:
+    # Under always(), a job that sums up others starts in a run that a newer push
+    # cancelled as well: it waited for a runner, up to half an hour, only to fail, and
+    # the run of the new commit shares the group of the workflow, so it couldn't start
+    # before (decision 1466). Under !cancelled(), GitHub lists it as cancelled, which is
+    # no pass of a required check either.
+    root = ROOT if project == "blueprint" else projects[project]
+    looked = 0
+    for name, text in workflows(root).items():
+        workflow = parse(text)
+        if "pull_request" not in (workflow["on"] or {}):
+            continue
+        cancels = (workflow.get("concurrency") or {}).get("cancel-in-progress", False)
+        if not cancels:
+            continue
+        looked += 1
+        for job_id, job in workflow["jobs"].items():
+            assert "always()" not in condition_of(job), (name, job_id)
+    assert looked > 5
+
+
 RENDERS_ONE_AT_A_TIME = {
     "group": "${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch'"
     " && 'render' || github.run_id }}",
@@ -28226,7 +28307,7 @@ def test_one_check_stands_for_every_variant() -> None:
     assert gate["name"] == "variants"
     assert gate["needs"] == ["plan", "variant", "pictures"]
     # Also after a variant failed, so that the check reports the failure.
-    assert condition_of(gate) == "always()"
+    assert condition_of(gate) == "${{ !cancelled() }}"
     settings = tomllib.loads(
         (ROOT / ".github/repository.toml").read_text(encoding="utf-8")
     )
@@ -32136,8 +32217,10 @@ def test_after_the_checks_dismisses_the_accepted_alerts_of_a_pull_request() -> N
     first = job_in(after, "findings")
     # After each scan of a pull request from a branch of this repository whose commit
     # is still its head, whatever the scan found, as Findings ran before; never after
-    # the scan of a fork, which keeps its threads for a person, nor after one of main.
+    # the scan of a fork, which keeps its threads for a person, nor after one of main;
+    # and not once the coach found no open alert (decision 1466).
     assert condition_of(first) == (
+        "always() && needs.coach.outputs.alerts != 'false' && "
         "!github.event.repository.fork && "
         f"contains(fromJSON('{json.dumps(PULL_REQUEST_SCANS)}'), "
         "github.event.workflow_run.name) && "
@@ -33382,6 +33465,8 @@ def test_the_uv_of_the_workflows_follows_the_blueprint(
                 "matchDepNames": ["uv"],
                 "matchFileNames": [".github/workflows/**"],
                 "enabled": rule["enabled"],
+                # In the blueprint, with the actions and the images (decision 1466).
+                **({"groupName": WORKFLOW_TOOLS} if rule["enabled"] else {}),
             }
             enabled = rule["enabled"]
     assert enabled is (kind == "blueprint")
@@ -33809,7 +33894,7 @@ def test_the_downstream_workflow_updates_each_repository_read_only() -> None:
     # A run that found nothing to check skips the gate, which GitHub counts as passed;
     # a job that failed, was cancelled or found repositories to check runs it.
     assert gate["if"] == (
-        "${{ always() && (needs.downstream.result != 'success' ||"
+        "${{ !cancelled() && (needs.downstream.result != 'success' ||"
         " needs.downstream.outputs.run == 'true') }}"
     )
     assert "permissions" not in gate
