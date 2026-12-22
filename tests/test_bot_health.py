@@ -10,7 +10,7 @@ import re
 import subprocess
 import urllib.parse
 from collections.abc import Callable, Sequence
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -3070,6 +3070,29 @@ def write(root: Path, number: int, text: str) -> None:
     path.write_text(text, encoding="utf-8")
 
 
+def test_the_issue_of_a_workflow_with_a_run_name_has_the_name_of_the_workflow(
+    github: FakeGitHub, tmp_path: Path
+) -> None:
+    # GitHub gives a run the run-name of its workflow as its name: the issue of Renovate
+    # fix would be about one branch at one commit, and name no workflow under Actions.
+    title = "Renovate fix of renovate/x at 1234567"
+    github.workflows = [workflow(1, "Renovate fix")]
+    github.workflow_runs[1] = [
+        run_of(
+            9, name=title, path=".github/workflows/w1.yml", event="workflow_dispatch"
+        )
+    ]
+    github.jobs[9, 1] = [job_of_a_run(90, "decide", "failure")]
+
+    sweep(Api(github), REPO, tmp_path, NOW)
+
+    [issue] = github.issues.values()
+    assert issue["title"] == "Renovate fix fails on main"
+    assert "The workflow **Renovate fix** fails on `main`" in issue["body"]
+    assert "*Actions → Renovate fix*" in issue["body"]
+    assert title not in issue["body"]
+
+
 def test_the_daily_look_reports_what_the_events_missed(
     github: FakeGitHub, tmp_path: Path
 ) -> None:
@@ -3940,6 +3963,55 @@ def test_the_missed_time_of_several_schedules() -> None:
     assert Cron.parse("0 0 * * *") == Cron.parse("0 0 * * 0-7")
     assert Cron.parse("0 0 * * 0") != Cron.parse("0 0 * * *")
     assert date(2026, 10, 13).isoweekday() == 2
+
+
+def test_a_schedule_with_a_time_zone_is_due_in_that_zone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # GitHub reads timezone beside cron since 2026. Read as UTC, a cron of 4 o'clock in
+    # Berlin is due after its run began, so each daily look would start it once more.
+    zones = {
+        "Europe/Berlin": timezone(timedelta(hours=2)),
+        "America/New_York": timezone(timedelta(hours=-4)),
+    }
+    monkeypatch.setattr(bot_health, "ZoneInfo", zones.__getitem__)
+    now = datetime(2026, 10, 13, 12, 0, tzinfo=UTC)
+
+    def due(*lines: str) -> tuple[datetime | None, bool]:
+        return missed_time("on:\n  schedule:\n" + "\n".join(lines) + "\n", now)
+
+    berlin = datetime(2026, 10, 13, 2, 0, tzinfo=UTC)
+    assert due('    - cron: "0 4 * * *"', '      timezone: "Europe/Berlin"') == (
+        berlin,
+        True,
+    )
+    # The other way around, without quotes, and with a comment between the two.
+    assert due(
+        "    - timezone: Europe/Berlin # with summer time",
+        "      # every night",
+        "",
+        "      cron: 0 4 * * *",
+    ) == (berlin, True)
+    # In New York, 4 o'clock of today was only 4 hours ago: yesterday's counts.
+    west = ("    - cron: '0 4 * * *'", "      timezone: America/New_York")
+    assert due(*west) == (datetime(2026, 10, 12, 8, 0, tzinfo=UTC), True)
+    # Each item has its own zone, and none that of a step of the workflow.
+    assert due(
+        *west,
+        '    - cron: "0 3 * * *"',
+        "  workflow_dispatch:",
+        "jobs:",
+        "  a:",
+        "    steps:",
+        "      - uses: a/zone@v1",
+        "        with:",
+        "          timezone: Europe/Berlin",
+    ) == (datetime(2026, 10, 13, 3, 0, tzinfo=UTC), True)
+    # A zone that nobody knows: the look says that it can't read the schedule.
+    assert due('    - cron: "0 4 * * *"', "      timezone: Mars/Olympus") == (
+        None,
+        False,
+    )
 
 
 def cron_of(text: str) -> Cron:

@@ -6032,9 +6032,11 @@ def test_the_release_app_has_every_permission_that_a_workflow_asks_for() -> None
         assert f"*{name}*" in paragraph, name
 
 
-def opener(body: bytes | Exception) -> Callable[[str], Any]:
-    def open_url(url: str) -> Any:
+def opener(body: bytes | Exception) -> Callable[..., Any]:
+    def open_url(url: str, timeout: float) -> Any:
         assert url == "https://api.reuse.software/status/github.com/Dennis-Otto/demo"
+        # Without one, a site that never answers would hold up the checklist for good.
+        assert timeout == blueprint.checklist.REUSE_TIMEOUT
         if isinstance(body, Exception):
             raise body
         return io.BytesIO(body)
@@ -6044,17 +6046,20 @@ def opener(body: bytes | Exception) -> Callable[[str], Any]:
 
 def test_the_reuse_status(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.undo()
-    assert reuse_compliant(REPO, opener(b'{"status": "compliant"}'))
-    assert not reuse_compliant(REPO, opener(b'{"status": "non-compliant"}'))
-    assert not reuse_compliant(REPO, opener(b"<html>"))
-    assert not reuse_compliant(REPO, opener(urllib.error.URLError("offline")))
+    assert reuse_compliant(REPO, opener(b'{"status": "compliant"}')) is True
+    assert reuse_compliant(REPO, opener(b'{"status": "non-compliant"}')) is False
+    # A site that is down says nothing about the repository, and fails no checklist.
+    assert reuse_compliant(REPO, opener(b"<html>")) is None
+    assert reuse_compliant(REPO, opener(urllib.error.URLError("offline"))) is None
+    assert reuse_compliant(REPO, opener(TimeoutError())) is None
     # An error as urlopen raises it, the answer of the server too: closed, as the
     # newest Python warns of one left open.
-    error = urllib.error.HTTPError(
-        "https://api.reuse.software", 503, "Unavailable", Message(), io.BytesIO(b"")
-    )
-    assert not reuse_compliant(REPO, opener(error))
-    assert error.closed
+    for code, answer in ((404, False), (429, None), (503, None)):
+        error = urllib.error.HTTPError(
+            "https://api.reuse.software", code, "An error", Message(), io.BytesIO(b"")
+        )
+        assert reuse_compliant(REPO, opener(error)) is answer
+        assert error.closed
 
 
 def test_a_repository_without_labels_toml(tmp_path: Path) -> None:

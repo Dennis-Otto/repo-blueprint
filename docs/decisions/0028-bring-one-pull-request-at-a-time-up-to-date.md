@@ -1,6 +1,6 @@
 # Bring one pull request at a time up to date, in the order of its auto-merge
 
-- Status: accepted, amended by [0099](0099-the-branch-bot-takes-forks-into-its-line-and-approves-only-its-own-heads.md), which takes pull requests from forks into the line, and by [0118](0118-a-bot-whose-pull-request-conflicts-builds-it-anew-at-once.md), which starts the bot of a pull request that conflicts, and by [1400](1400-the-branch-bot-merges-what-renovate-merges-itself.md), which takes the pull requests that Renovate merges itself into the line and merges them once every check of their head passed
+- Status: accepted, amended by [0099](0099-the-branch-bot-takes-forks-into-its-line-and-approves-only-its-own-heads.md), which takes pull requests from forks into the line, and by [0118](0118-a-bot-whose-pull-request-conflicts-builds-it-anew-at-once.md), which starts the bot of a pull request that conflicts, and by [1400](1400-the-branch-bot-merges-what-renovate-merges-itself.md), which takes the pull requests that Renovate merges itself into the line and merges them once every check of their head passed, and by [1444](1444-the-branch-bot-waits-for-a-gate-that-hasnt-reported-and-for-the-release.md), with which a required check that hasn't reported yet and the release pull request on the current `main` keep the others in line
 - Date: 2026-10-17
 
 ## Context
