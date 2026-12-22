@@ -593,7 +593,7 @@ TESTED = {
     (
         "pull-request-title.yml",
         "title",
-        "Check the title and set the label",
+        "Set the labels of the title",
     ): "test_workflow_steps.py",
     (
         "release.yml",
@@ -2641,15 +2641,23 @@ def app_keys(tmp_path_factory: pytest.TempPathFactory) -> dict[str, str]:
 
 
 def sign_the_app_id(
-    tmp_path: Path, certificate: str, *, key: str, confirmation: str = APP_ID
+    tmp_path: Path,
+    certificate: str,
+    *,
+    key: str,
+    confirmation: str = APP_ID,
+    status: str = "200",
+    openssl: str = "",
 ) -> StepResult:
     """Runs the step of the job sign of register-app.yml, whose curl downloads the
-    certificate."""
+    certificate and prints the status of the answer, or fails without one, and whose
+    openssl is that of the machine or the text of a stub."""
     issued = tmp_path / "issued.crt"
     issued.write_text(certificate, encoding="utf-8", newline="\n")
     download = (
         'while (($#)); do [[ "$1" == --output ]] && out="$2"; shift; done\n'
-        f'cp "{issued.as_posix()}" "$out"'
+        f'cp "{issued.as_posix()}" "$out"\n'
+        + (f"printf {status}" if status else "printf 000; exit 7")
     )
     return run_step(
         tmp_path,
@@ -2657,7 +2665,11 @@ def sign_the_app_id(
         "sign",
         SIGN_THE_APP_ID,
         env={"APP_PRIVATE_KEY": key, "CONFIRMATION": confirmation},
-        stubs={**PYTHON3, "curl": recording("curl", download)},
+        stubs={
+            **PYTHON3,
+            "curl": recording("curl", download),
+            **({"openssl": openssl} if openssl else {}),
+        },
         files={"appinfo/info.xml": f"<info>\n  <id>{APP_ID}</id>\n</info>\n"},
     )
 
@@ -2750,8 +2762,49 @@ def test_a_certificate_of_another_app_signs_nothing(
     done = sign_the_app_id(tmp_path, app_keys["other.crt"], key=app_keys["other.key"])
 
     assert done.returncode == 1
+    assert "is not one of demoapp: subject=" in done.stdout
     assert done.outputs == {}
     assert list(done.runner_temp.iterdir()) == []
+
+
+@WITH_OPENSSL
+@pytest.mark.parametrize(
+    ("status", "error"),
+    [
+        ("404", f"::error::Nextcloud has issued no certificate for {APP_ID} yet: "),
+        ("503", f"::error::GitHub didn't give the certificate of {APP_ID} from "),
+        ("", f"::error::GitHub didn't give the certificate of {APP_ID} from "),
+    ],
+)
+def test_a_certificate_that_isnt_there_is_named(
+    tmp_path: Path, app_keys: dict[str, str], status: str, error: str
+) -> None:
+    done = sign_the_app_id(
+        tmp_path, "404: Not Found", key=app_keys["app.key"], status=status
+    )
+
+    assert done.returncode == 1
+    assert error in done.stdout
+    assert ("(no answer)" in done.stdout) == (status == "")
+    assert done.outputs == {}
+    assert list(done.runner_temp.iterdir()) == []
+
+
+@WITH_OPENSSL
+def test_an_expired_certificate_signs_nothing(
+    tmp_path: Path, app_keys: dict[str, str]
+) -> None:
+    openssl = (
+        'if [[ "$*" == *-checkend* ]]; then echo "Certificate will expire"; exit 1; fi\n'
+        f'exec "{Path(str(OPENSSL)).as_posix()}" "$@"'
+    )
+    done = sign_the_app_id(
+        tmp_path, app_keys["app.crt"], key=app_keys["app.key"], openssl=openssl
+    )
+
+    assert done.returncode == 1
+    assert f"::error::The certificate of {APP_ID} in " in done.stdout
+    assert done.outputs == {}
 
 
 @pytest.mark.parametrize(
@@ -2776,13 +2829,15 @@ def test_no_app_id_is_signed_without_the_key_or_the_confirmation(
     assert done.outputs == {}
 
 
-def register_the_app_id(tmp_path: Path, **env: str) -> tuple[StepResult, Path]:
+def register_the_app_id(
+    tmp_path: Path, answer: str = "", **env: str
+) -> tuple[StepResult, Path]:
     """Runs the step of the job register of register-app.yml, whose curl keeps the
-    request that it posts."""
+    request that it posts, and then does what answer says."""
     request = tmp_path / "request.json"
     post = (
         'while (($#)); do [[ "$1" == --data-binary ]] && body="${2#@}"; shift; done\n'
-        f'cp "$body" "{request.as_posix()}"'
+        f'cp "$body" "{request.as_posix()}"\n{answer}'
     )
     done = run_step(
         tmp_path,
@@ -2822,6 +2877,28 @@ def test_the_app_store_gets_the_certificate_with_the_signed_app_id(
         "signature": "c2lnbmVk",
     }
     assert f"Registered {APP_ID} in the Nextcloud App Store." in done.summary
+    assert list(done.runner_temp.iterdir()) == []
+
+
+@WITH_JQ
+@WITH_OPENSSL
+def test_a_registration_that_the_app_store_refuses_says_what_to_do(
+    tmp_path: Path,
+) -> None:
+    done, _ = register_the_app_id(
+        tmp_path,
+        'echo \'{"detail":"Invalid token."}\'\n'
+        'echo "curl: (22) The requested URL returned error: 401" >&2\nexit 22',
+        APPSTORE_TOKEN="the token",
+        APP_ID=APP_ID,
+        CERTIFICATE="Y2VydGlmaWNhdGU=",
+        SIGNATURE="c2lnbmVk",
+    )
+
+    assert done.returncode == 1
+    assert '{"detail":"Invalid token."}' in done.stdout
+    assert f"::error::The App Store didn't register {APP_ID}" in done.stdout
+    assert done.summary == ""
     assert list(done.runner_temp.iterdir()) == []
 
 
@@ -3657,30 +3734,127 @@ MANAGED = [
 def test_the_title_sets_the_labels_of_its_kind_of_change(
     tmp_path: Path, title: str, branch: str, current: str, wanted: list[str]
 ) -> None:
-    done = run_step(
-        tmp_path,
+    checked = run_step(
+        tmp_path / "check",
         "pull-request-title.yml",
         "title",
-        "Check the title and set the label",
-        answers=[
-            exact("pr view 7 --json labels --jq .labels[].name", current),
-            Answer(r"pr edit 7 --(add|remove)-label \S+"),
-        ],
-        env={"NUMBER": "7", "TITLE": title, "BRANCH": branch},
+        "Check the title",
+        env={"TITLE": title, "BRANCH": branch},
+    )
+
+    # The title alone decides, without a question to GitHub.
+    assert checked.returncode == 0, checked.stderr
+    assert checked.outputs == {"labels": " ".join(wanted)}
+    assert checked.calls == []
+    assert not (checked.workspace / "pwned").exists()
+
+    done = set_the_labels(
+        tmp_path,
+        checked.outputs["labels"],
+        exact(CURRENT_LABELS, current),
+        Answer(r"pr edit 7 --.+"),
     )
 
     assert done.returncode == 0, done.stderr
     has = set(current.split())
-    assert sorted(done.called("pr edit")) == sorted(
-        [f"pr edit 7 --add-label {label}" for label in wanted if label not in has]
-        + [
-            f"pr edit 7 --remove-label {label}"
-            for label in has & set(MANAGED)
-            if label not in wanted
-        ]
+    add = [label for label in MANAGED if label in wanted and label not in has]
+    remove = [label for label in MANAGED if label in has and label not in wanted]
+    # One call for every label that changes, and none when they are right already.
+    change = [
+        *(["--add-label", ",".join(add)] if add else []),
+        *(["--remove-label", ",".join(remove)] if remove else []),
+    ]
+    assert done.called("pr edit") == (
+        [" ".join(["pr edit 7", *change])] if change else []
     )
     assert done.summary == f"Labels: {' '.join(wanted)}\n"
-    assert not (done.workspace / "pwned").exists()
+
+
+CURRENT_LABELS = "pr view 7 --json labels --jq .labels[].name"
+# The same call as a pattern, for an answer that fails.
+CURRENT_LABELS_FAIL = re.escape(CURRENT_LABELS)
+GATEWAY = "HTTP 504: 504 Gateway Timeout (https://api.github.com/graphql)\n"
+
+
+def set_the_labels(tmp_path: Path, labels: str, *answers: Answer) -> StepResult:
+    return run_step(
+        tmp_path,
+        "pull-request-title.yml",
+        "title",
+        "Set the labels of the title",
+        answers=answers,
+        env={"NUMBER": "7", "LABELS": labels},
+        stubs={"sleep": recording("sleep")},
+    )
+
+
+def test_the_labels_of_a_title_sit_out_a_moment_in_which_github_fails(
+    tmp_path: Path,
+) -> None:
+    done = set_the_labels(
+        tmp_path,
+        "bug",
+        Answer(CURRENT_LABELS_FAIL, err=GATEWAY, code=1, once=True),
+        exact(CURRENT_LABELS, "enhancement\n"),
+        Answer(r"pr edit 7 --.+", err=GATEWAY, code=1, once=True),
+        Answer(r"pr edit 7 --.+"),
+    )
+
+    assert done.returncode == 0, done.stderr
+    edit = "pr edit 7 --add-label bug --remove-label enhancement"
+    assert done.called("pr ") == [CURRENT_LABELS, CURRENT_LABELS, edit, edit]
+    assert done.stubbed == ["sleep 10", "sleep 10"]
+    assert done.summary == "Labels: bug\n"
+    assert "::notice" not in done.stdout
+
+
+@pytest.mark.parametrize("failing", ["view", "edit"])
+def test_an_outage_of_github_fails_no_title_that_is_right(
+    tmp_path: Path, failing: str
+) -> None:
+    # As in repo-blueprint on 2026-11-03 and in paperless-sync on 2026-11-29: the check
+    # failed, and the PR coach said that the title was no Conventional Commit.
+    done = set_the_labels(
+        tmp_path,
+        "maintenance",
+        *(
+            [Answer(CURRENT_LABELS_FAIL, err=GATEWAY, code=1)]
+            if failing == "view"
+            else []
+        ),
+        exact(CURRENT_LABELS),
+        Answer(r"pr edit 7 --.+", err=GATEWAY, code=1),
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert len(done.called(f"pr {failing} 7 ")) == 3
+    assert done.stubbed == ["sleep 10", "sleep 20"]
+    assert (
+        f"::notice title=GitHub is unavailable::GitHub kept failing ({GATEWAY.strip()})"
+        in done.stdout
+    )
+    assert done.summary == ""
+
+
+def test_a_label_that_the_repository_lacks_fails_by_its_own_name(
+    tmp_path: Path,
+) -> None:
+    done = set_the_labels(
+        tmp_path,
+        "enhancement",
+        exact(CURRENT_LABELS),
+        Answer(r"pr edit 7 --.+", err="'enhancement' not found\n", code=1),
+    )
+
+    assert done.returncode == 1
+    assert len(done.called("pr edit 7 ")) == 1
+    assert done.stubbed == []
+    # The PR coach explains the labels then, not the title.
+    explain = step("pull-request-title.yml", "title", "Explain the failure")
+    assert (
+        "${{ steps.labels.outcome == 'failure' && 'labels of the title' || '' }}"
+        in explain["env"]["FAILED"]
+    )
 
 
 def test_a_title_that_is_no_conventional_commit_fails_without_a_label(
@@ -3690,12 +3864,13 @@ def test_a_title_that_is_no_conventional_commit_fails_without_a_label(
         tmp_path,
         "pull-request-title.yml",
         "title",
-        "Check the title and set the label",
-        env={"NUMBER": "7", "TITLE": "Update stuff", "BRANCH": "patch-1"},
+        "Check the title",
+        env={"TITLE": "Update stuff", "BRANCH": "patch-1"},
     )
 
     assert done.returncode == 1
     assert done.stdout.startswith("::error::Use a Conventional Commit title")
+    assert done.outputs == {}
     assert done.calls == []
 
 
@@ -4027,6 +4202,7 @@ OUTAGE_JOBS = {
         "own-branch",
         "diagrams",
     ),
+    "renovate-fix.yml": ("apply",),
     "update-branches.yml": ("update",),
 }
 PROBE = "Tell an outage of GitHub from a refused token"

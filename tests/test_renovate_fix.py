@@ -1921,6 +1921,20 @@ def test_the_engine_job_keeps_the_files_that_the_engine_changed(tmp_path: Path) 
     assert change.files == {"src/a.py": b"x = 2\n", "src/new file.py": b"n\n"}
 
 
+@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+def test_a_git_that_fails_is_no_engine_that_changed_nothing(tmp_path: Path) -> None:
+    # Without the files of git that the job kept apart, git lists no change.
+    result = workflow_steps.run_step(
+        tmp_path,
+        WORKFLOW,
+        "engine",
+        "Collect the files that the engine changed",
+    )
+
+    assert result.returncode != 0
+    assert result.outputs == {}
+
+
 def test_the_workflow_has_a_template_that_renders_it_for_every_repository() -> None:
     template = ROOT / "template/.github/workflows/renovate-fix.yml.jinja"
     assert '"' + f".github/workflows/{WORKFLOW}" + '"' in template.read_text(

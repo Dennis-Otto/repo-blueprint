@@ -521,6 +521,10 @@ jobs:
           mkdir -p "$out/files"
           : > "$out/deleted"
           : > "$out/other"
+          # Into a file first: a git that fails fails the job here, rather than leave the
+          # change of the engine out as if there was none.
+          git --git-dir="$RUNNER_TEMP/git" --work-tree=. -c core.fsmonitor=false -c core.hooksPath=/dev/null \
+            status --porcelain=v1 -z --untracked-files=all --no-renames > "$RUNNER_TEMP/changed"
           while IFS= read -r -d '' entry; do
             status="${entry:0:2}"
             path="${entry:3}"
@@ -537,7 +541,7 @@ jobs:
             else
               printf '%s\n' "$path" >> "$out/other"
             fi
-          done < <(git --git-dir="$RUNNER_TEMP/git" --work-tree=. -c core.fsmonitor=false -c core.hooksPath=/dev/null status --porcelain=v1 -z --untracked-files=all --no-renames)
+          done < "$RUNNER_TEMP/changed"
           if [[ -f .renovate-fix/summary.md && ! -L .renovate-fix/summary.md ]]; then
             head -c 20000 .renovate-fix/summary.md > "$out/summary.md"
           fi
