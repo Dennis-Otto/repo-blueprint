@@ -42,3 +42,7 @@ The fix runs only where the engine of `.github/issue-assistant/config.toml` is `
 - Each try costs a run of the engine on the key of the issue assistant, at most 4 in 24 hours for each repository.
 - A fix that needs a workflow, a script of the CI or a file of the blueprint stays for a person, and so does an update that fails outside the code.
 - So does a fix that truly needs a suppression, a new setting of a check or a test taken out, as when an update removes what a test checks, and one that only names such a marker in a comment: the guard reads text, not meaning, and refuses rather than guesses.
+
+## Amendment of 2026-12-22
+
+The engine no longer gets the release notes and the advisories that Renovate quotes, only its list of the updates. A log comes from the code of the update, which reaches `main` with it anyway, while the notes of a project hold the words of anyone whose pull request it merged, whom nobody chose to trust, and the fix that they could steer merges and ships by itself. The checks and the guard of the files see no difference between a good change of the code of a project and a bad one that the tests pass. The code of the project, the versions and the errors are what a person starts from too; an update whose fix needs the notes stays for a person.

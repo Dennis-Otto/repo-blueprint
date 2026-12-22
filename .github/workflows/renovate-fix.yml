@@ -14,8 +14,8 @@ name: Renovate fix
 #   that passes again, a head that the engine tried already, an open fix of the same
 #   update and the cap of the day leave the update to a person, and the summary says
 #   why. Otherwise it writes the context of the engine: the task and its rules, the
-#   pull request as Renovate wrote it, with the release notes, and the errors and the
-#   end of the log of each job that broke.
+#   updates of the pull request as Renovate lists them, without the release notes that
+#   it quotes, and the errors and the end of the log of each job that broke.
 # - engine reads the head of the pull request and that context with the AI engine of
 #   the issue assistant, in the environment issue-assistant, which holds the key of the
 #   engine and no other secret, with a token that only reads, behind Harden-Runner. The
