@@ -57,7 +57,7 @@ A name without such a letter, such as one in Japanese, gives no default: Copier 
 
 - **Type:** text
 - **Asked:** always
-- **When Copier refuses an answer, it says:** Use lowercase letters, digits and hyphens, or the name of the website of an owner, such as dennis-otto.github.io.
+- **When Copier refuses an answer, it says:** Use lowercase letters, digits and hyphens, or the name of the website of an owner, such as dennis-otto.github.io. Rename an existing repository with another name first: GitHub leads its old address to the new one.
 - **Default:** a template of Copier, from the answers before it:
 
 ```text
