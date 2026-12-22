@@ -20,8 +20,11 @@ pull request of this repository as the release app, `fix suggest` suggests them 
 their lines of a pull request from a fork, which the bot after the checks never pushes
 to, and `fix main` keeps one pull request from bot/self-heal with the fixes of main,
 which merges itself.
-A run that still runs after the wait leaves the commit to the job after its own end: a
-commit now would cancel it, and use up a commit of the bot for a part of the fixes.
+On a branch of this repository, it doesn't wait for a run that still runs, and gives its
+runner back: a commit now would cancel that run, and use up a commit of the bot for a
+part of the fixes, and the end of each run starts a job of its own, the last of which
+makes the commit. Only a fork and main, whose runs that pass start no job, keep it
+waiting, and so does a person who asks for the fixes.
 Docs keeps a fix of main alone, and while it passes: the first run of the accessibility
 check with the line baseline = true of .github/a11y-accepted.toml, which accepts what
 the website has.
@@ -134,9 +137,13 @@ MOST_BYTES = 1_000_000
 SUGGESTIONS = 10
 SUGGESTION_LINES = 40
 SUGGESTED = "The fix bot: what the commands of the checks make of these lines."
-# How long the bot waits for the other checks of a commit that keep fixes.
+# How long the bot waits for the other checks of a commit that keep fixes: up to a
+# quarter of an hour where no job may follow the end of the last one. On a branch of the
+# repository, a job follows the end of each, so the bot only looks once more, as GitHub's
+# list of the runs may be some seconds behind the end that started the job.
 WAIT = 30
 WAITS = 28
+WAITS_ON_A_BRANCH = 1
 # The modes of the files that the bot may change: a file and an executable one. A
 # commit through the API keeps the mode of a file that it changes.
 FILE_MODES = frozenset({"100644", "100755"})
@@ -790,6 +797,13 @@ class Plan:
     unread: str = ""
 
 
+def waits_for(event: str, number: int | None) -> int:
+    """How often the job after a run waits for the other checks of its commit. A run
+    names its pull request, by number, only when that comes from a branch of this
+    repository, where the end of each of these checks starts a job of its own."""
+    return WAITS if event in MAIN_EVENTS or number is None else WAITS_ON_A_BRANCH
+
+
 def collect(
     api: Api,
     repo: str,
@@ -801,6 +815,7 @@ def collect(
     download: Download,
     workflows: Watched,
     wait: Callable[[float], None] = time.sleep,
+    waits: int | None = None,
 ) -> Collected:
     """Downloads the fixes of every workflow of the list for a commit into folder, one
     folder for each, once those that keep fixes have ended, so that one commit holds
@@ -810,7 +825,8 @@ def collect(
     with no fix can replace the job of one with. A run that started this job and ended
     without failing counts for nothing, whatever it kept, as the bot takes no fix of it;
     one that runs again still counts. Without run_id, at the command of a person, the bot
-    waits in any case: a check that still runs may keep a fix."""
+    waits in any case: a check that still runs may keep a fix. It waits waits times at
+    most, WAITS unless the caller says otherwise."""
     awaited = workflows.awaited(event)
     runs = runs_of(api, repo, sha, event, branch, workflows.listed)
     ended = {
@@ -828,7 +844,7 @@ def collect(
         )
     ):
         return Collected([])
-    for _ in range(WAITS):
+    for _ in range(WAITS if waits is None else waits):
         if all(found.status == "completed" for found in runs if found.name in awaited):
             break
         wait(WAIT)
@@ -890,7 +906,7 @@ def from_fork(pull: Json, repo: str) -> bool:
 def still_running(late: Iterable[str], sha: str) -> str:
     """The first words of the bot when it leaves its work to the job after these runs."""
     names = ", ".join(code(name, NAME_LENGTH) for name in late)
-    return f"Still running after the wait for {sha[:7]}: {names}."
+    return f"Still running for {sha[:7]}: {names}."
 
 
 def plan(

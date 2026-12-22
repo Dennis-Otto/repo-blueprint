@@ -1,6 +1,6 @@
 # The fix bot leaves a commit to the run that ends last
 
-- Status: accepted
+- Status: accepted, amended by [1453](1453-the-fix-bot-gives-its-runner-back-while-a-check-still-runs.md), with which the bot on a branch of the repository gives its runner back instead of waiting; the picture shows the rules of today
 - Date: 2026-11-02
 
 ## Context
@@ -30,7 +30,7 @@ Option 3, on a branch of the repository.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/diagrams/the-run-that-ends-last-commits.dark.svg">
-  <img src="../images/diagrams/the-run-that-ends-last-commits.svg" alt="The run that ends last commits: A check of a commit fails and keeps a fix. The job of the fix bot waits for the other checks of the commit that keep fixes, up to a quarter of an hour. When they have all ended, it makes one commit with every fix. When one still runs, it depends on where the fixes go. A suggestion on a fork and the pull request of main cancel no run, so they take what has ended. On a branch of the repository, the bot commits nothing, as a commit would cancel the run that still goes. The end of that run starts the job again, however it ended, and that job looks again. Once a job has made the commit, any other job of that commit finds a new head and commits nothing.">
+  <img src="../images/diagrams/the-run-that-ends-last-commits.svg" alt="The run that ends last commits: A check of a commit fails and keeps a fix, and its end starts a job of the fix bot. What the job does depends on where the fixes go. On a branch of the repository, it looks whether every check of the commit that keeps fixes has ended. While one still runs, it commits nothing, as a commit would cancel the run that still goes, and gives its runner back. The end of that run starts the next job, however it ended, and that job looks again. The job after the last of them makes one commit with every fix, and any other job of that commit finds a new head and commits nothing. A suggestion on a fork and the pull request of main cancel no run, and a run that passes there may start no job. So the job waits for the other checks, up to a quarter of an hour, and takes what has ended.">
 </picture>
 
 ### Why no fix gets lost
