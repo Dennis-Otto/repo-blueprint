@@ -813,14 +813,8 @@ TRIGGERS: dict[str, dict[str, Any]] = {
     # Only the release pull request and a run by hand build the installers, so a push
     # to main starts none (decision 1336).
     "installers.yml": {"pull_request": None},
-    "newest-node.yml": {
-        "push": {"branches": ["main"]},
-        "schedule": [{"cron": "40 3 * * 2"}],
-    },
-    "newest-php.yml": {
-        "push": {"branches": ["main"]},
-        "schedule": [{"cron": "55 3 * * 2"}],
-    },
+    "newest-node.yml": {"schedule": [{"cron": "40 3 * * 2,4,6"}]},
+    "newest-php.yml": {"schedule": [{"cron": "55 3 * * 2,4,6"}]},
     "properties.yml": {"schedule": [{"cron": "41 2 * * *"}]},
     "upstream.yml": {"schedule": [{"cron": "50 4 * * 3"}]},
 }
@@ -2604,7 +2598,10 @@ def keep_the_issue_of_a_bot(
         "report",
         step,
         answers=[
-            Answer(r"issue list --state open .*", f"{open_issue}\n"),
+            Answer(
+                r"api --paginate repos/o/r/issues\?state=open&per_page=100 --jq .*",
+                f"{open_issue}\n",
+            ),
             Answer(r"issue (create|edit|close) .*"),
         ],
         env=variables,
@@ -18318,12 +18315,13 @@ def test_a_template_cuts_parts_of_a_file_and_stops_when_they_are_gone(
 
 
 def moved(cron: str, slot: int) -> str:
-    """A cron of the blueprint in a slot of schedules: a weekly one as many days later,
-    and every one 8 minutes later for each, within its hour and never on the full one."""
+    """A cron of the blueprint in a slot of schedules: one of days of the week as many
+    days later, and every one 8 minutes later for each, within its hour and never on the full one."""
     minute, hour, day, month, weekday = cron.split(" ")
     minute = str((int(minute) - 1 + 8 * slot) % 59 + 1)
     if weekday != "*":
-        weekday = str((int(weekday) + slot) % 7)
+        days = sorted((int(each) + slot) % 7 for each in weekday.split(","))
+        weekday = ",".join(map(str, days))
     return " ".join([minute, hour, day, month, weekday])
 
 
@@ -18384,6 +18382,10 @@ def test_a_template_moves_each_schedule_of_a_workflow_into_the_slot_of_the_proje
     assert rendered(daily, 5) == daily.replace('"25 5', '"6 5').replace(
         '"10 */6', '"50 */6'
     )
+    # A schedule of several days of the week moves each of them.
+    thrice = workflow.replace('"47 4 * * 3"', '"25 3 * * 2,4,6"')
+    assert rendered(thrice, 0) == thrice
+    assert rendered(thrice, 3) == workflow.replace('"47 4 * * 3"', '"49 3 * * 0,2,5"')
     # A cron that the template can't move stops the render, rather than leaving the
     # times of the blueprint in a repository.
     message = (
@@ -22781,16 +22783,24 @@ def test_the_check_of_a_release_finds_the_zip_of_the_extension(
     assert said in result.stdout
 
 
+# The open issues of the repository, which a bot looks through for its own.
+OPEN_ISSUES = "repos/o/r/issues?state=open&per_page=100"
+
+
 def gh_answers(answers: Mapping[str, object]) -> list[Answer]:
     """How the fake gh answers the steps of the bots, by the answers of a test: a call
     of the API by its path, such as repos/o/r/pulls/7/files or graphql, any other
-    command by its first two words, such as issue list, with JSON through the filter
+    command by its first two words, such as issue view, with JSON through the filter
     of --jq as gh prints it, or with a text as it is. An answer whose key ends in
-    .error is the error of gh, which fails. A call that starts the failed jobs again,
-    comments or opens an issue needs no answer."""
+    .error is the error of gh, which fails. OPEN_ISSUES answers the look of a bot for
+    its own issue, with issues that a bot opened unless they name another author. A
+    call that starts the failed jobs again, comments or opens an issue needs no
+    answer."""
     found = []
     for key, answer in answers.items():
         name = key.removesuffix(".error")
+        if name == OPEN_ISSUES and isinstance(answer, list):
+            answer = [{"user": {"type": "Bot"}, **issue} for issue in answer]
         pattern = (
             rf"{re.escape(name)}(?: .*)?"
             if " " in name
@@ -24281,7 +24291,7 @@ def test_the_report_of_flaky_tests_comments_only_once_when_github_fails(
         FLAKY_REPORT_STEP,
         {
             **FIRST_ATTEMPT,
-            "issue list": [{"number": 7, "title": "Flaky tests"}],
+            OPEN_ISSUES: [{"number": 7, "title": "Flaky tests"}],
             "issue comment.error": "HTTP 502: Bad Gateway\n",
         },
         {"sleep": workflow_steps.recording("sleep")},
@@ -24308,7 +24318,7 @@ def test_the_report_of_flaky_tests_waits_when_github_keeps_failing_the_annotatio
         {
             "repos/o/r/check-runs/11/annotations.error": GATEWAY_TIMEOUT,
             **FIRST_ATTEMPT,
-            "issue list": [],
+            OPEN_ISSUES: [],
             "issue create": "https://github.com/o/r/issues/9\n",
         },
         {"sleep": workflow_steps.recording("sleep")},
@@ -24625,7 +24635,7 @@ def test_the_flaky_test_bot_names_the_step_the_test_and_the_error(
         "Add the jobs that failed at first to the issue of flaky tests",
         {
             **FIRST_ATTEMPT,
-            "issue list": [],
+            OPEN_ISSUES: [],
             "issue create": "https://github.com/o/r/issues/9\n",
         },
         URL="https://github.com/o/r/actions/runs/5",
@@ -24679,7 +24689,7 @@ def test_the_flaky_test_bot_names_the_jobs_own_error_before_the_coachs(
                 EXITED, "Error: the image   could not\nbe pulled"
             ),
             "repos/o/r/check-runs/16/annotations": coached_first(EXITED),
-            "issue list": [],
+            OPEN_ISSUES: [],
             "issue create": "https://github.com/o/r/issues/9\n",
         },
         URL="https://github.com/o/r/actions/runs/5",
@@ -24713,7 +24723,7 @@ def test_the_flaky_test_bot_reads_a_log_with_colors_with_every_gh(
         "Add the jobs that failed at first to the issue of flaky tests",
         {
             **FIRST_ATTEMPT,
-            "issue list": [],
+            OPEN_ISSUES: [],
             "issue create": "https://github.com/o/r/issues/9\n",
         },
         URL="https://github.com/o/r/actions/runs/5",
@@ -24753,7 +24763,7 @@ def test_the_flaky_test_bot_warns_of_a_log_that_it_cannot_read(
             },
             "repos/o/r/check-runs/11/annotations": annotations_of_a_job(EXITED),
             "repos/o/r/actions/jobs/11/logs.error": "gh: Not Found (HTTP 404)\n",
-            "issue list": [],
+            OPEN_ISSUES: [],
             "issue create": "https://github.com/o/r/issues/9\n",
         },
         URL="https://github.com/o/r/actions/runs/5",
@@ -24793,7 +24803,7 @@ def test_the_flaky_test_bot_waits_for_one_log_that_github_keeps_failing(
             "repos/o/r/check-runs/12/annotations": annotations_of_a_job(EXITED),
             "repos/o/r/actions/jobs/11/logs.error": "HTTP 502: Bad Gateway\n",
             "repos/o/r/actions/jobs/12/logs.error": "HTTP 502: Bad Gateway\n",
-            "issue list": [],
+            OPEN_ISSUES: [],
             "issue create": "https://github.com/o/r/issues/9\n",
         },
         stubs={"sleep": workflow_steps.recording("sleep")},
@@ -24821,7 +24831,7 @@ def test_the_flaky_test_bot_of_a_project_reads_a_log_with_colors(
         "Add the jobs that failed at first to the issue of flaky tests",
         {
             **FIRST_ATTEMPT,
-            "issue list": [],
+            OPEN_ISSUES: [],
             "issue create": "https://github.com/o/r/issues/9\n",
         },
         root=projects[kind],
@@ -24854,7 +24864,7 @@ def test_the_flaky_test_bot_keeps_one_issue(tmp_path: Path) -> None:
         "Add the jobs that failed at first to the issue of flaky tests",
         {
             **FIRST_ATTEMPT,
-            "issue list": [
+            OPEN_ISSUES: [
                 {"number": 8, "title": "Flaky tests of the website"},
                 {"number": 7, "title": "Flaky tests"},
             ],
@@ -24891,12 +24901,7 @@ def test_the_flaky_test_bot_keeps_one_issue(tmp_path: Path) -> None:
     )
     # The comment comes first: a body that GitHub refused would lose no run.
     edits = [index for index, call in enumerate(calls) if call.startswith("issue ")]
-    assert [calls[index].split()[1] for index in edits] == [
-        "list",
-        "comment",
-        "view",
-        "edit",
-    ]
+    assert [calls[index].split()[1] for index in edits] == ["comment", "view", "edit"]
 
 
 @WITH_JQ
@@ -24916,7 +24921,7 @@ def test_the_flaky_test_bot_adds_the_counts_to_an_issue_that_has_none(
         "Add the jobs that failed at first to the issue of flaky tests",
         {
             **FIRST_ATTEMPT,
-            "issue list": [{"number": 7, "title": "Flaky tests"}],
+            OPEN_ISSUES: [{"number": 7, "title": "Flaky tests"}],
             "issue view 7": {"body": before},
             "issue edit 7": "",
         },
@@ -24946,7 +24951,7 @@ def test_the_flaky_test_bot_keeps_the_text_of_a_body_without_the_end_of_the_coun
         "Add the jobs that failed at first to the issue of flaky tests",
         {
             **FIRST_ATTEMPT,
-            "issue list": [{"number": 7, "title": "Flaky tests"}],
+            OPEN_ISSUES: [{"number": 7, "title": "Flaky tests"}],
             "issue view 7": {"body": "\n".join(before)},
             "issue edit 7": "",
         },
@@ -24976,7 +24981,7 @@ def test_the_flaky_test_bot_keeps_the_hundred_latest_counts(tmp_path: Path) -> N
         "Add the jobs that failed at first to the issue of flaky tests",
         {
             **FIRST_ATTEMPT,
-            "issue list": [{"number": 7, "title": "Flaky tests"}],
+            OPEN_ISSUES: [{"number": 7, "title": "Flaky tests"}],
             "issue view 7": {
                 "body": "\n".join(
                     [FLAKY_INTRO, "", FLAKY_MARK, "", *flaky_counts(*older)]
@@ -25003,9 +25008,9 @@ def only_looked_for_the_issue(calls: list[str]) -> bool:
     """Whether gh did nothing with an issue but look for that of flaky tests, which a
     run without a row of its own does, in case an issue holds only failures outside
     the code."""
-    return [call.split(" --")[0] for call in calls if call.startswith("issue ")] == [
-        "issue list"
-    ]
+    return any(f" {OPEN_ISSUES} " in call for call in calls) and not any(
+        call.startswith("issue ") for call in calls
+    )
 
 
 @WITH_JQ
@@ -25031,7 +25036,7 @@ def test_the_flaky_test_bot_reports_no_run_that_a_newer_one_cancelled(
             "repos/o/r/actions/runs/5/attempts/1": {"conclusion": "cancelled"},
             "repos/o/r/check-runs/11/annotations": annotations_of_a_job(RACED),
             "repos/o/r/check-runs/12/annotations": annotations_of_a_job(RACED),
-            "issue list": [],
+            OPEN_ISSUES: [],
         },
         URL="https://github.com/o/r/actions/runs/5",
     )
@@ -25060,7 +25065,7 @@ def test_the_flaky_test_bot_reports_no_job_that_failed_because_others_were_cance
             **variants_of_a_run(
                 "repos/o/r/actions/runs/5/attempts/1/jobs", leg, messages, 11
             ),
-            "issue list": [],
+            OPEN_ISSUES: [],
         },
         NAME="Variants",
         URL="https://github.com/o/r/actions/runs/5",
@@ -25088,7 +25093,7 @@ def test_the_flaky_test_bot_reports_the_job_of_a_cancelled_run_that_ran_out_of_t
                 (TIMED_OUT, CANCELLED),
                 11,
             ),
-            "issue list": [],
+            OPEN_ISSUES: [],
         },
         NAME="Variants",
         URL="https://github.com/o/r/actions/runs/5",
@@ -25275,7 +25280,7 @@ def report_of_jobs(
             "repos/o/r/check-runs/11/annotations": annotations,
             **logs,
             "repos/o/r/actions/workflows/3/runs": {"workflow_runs": []},
-            "issue list": [],
+            OPEN_ISSUES: [],
             "issue create": "https://github.com/o/r/issues/9\n",
             **answers,
         },
@@ -26325,7 +26330,7 @@ def older_issue(*comments: dict[str, object], body: str = "") -> dict[str, objec
     """The open issue 7 of flaky tests, which a bot before #1095 opened, with these
     comments."""
     return {
-        "issue list": [{"number": 7, "title": "Flaky tests"}],
+        OPEN_ISSUES: [{"number": 7, "title": "Flaky tests"}],
         "issue view 7": {
             "body": body
             or "\n".join(
@@ -26472,10 +26477,7 @@ def test_the_flaky_test_bot_judges_an_issue_once(tmp_path: Path) -> None:
 
     assert [
         call.split(" --")[0] for call in done.commands if call.startswith("issue ")
-    ] == [
-        "issue list",
-        "issue view 7",
-    ]
+    ] == ["issue view 7"]
     assert not any("/actions/jobs/21" in call for call in done.commands)
     assert not written_by(done)
 
@@ -26517,7 +26519,7 @@ def test_the_flaky_test_bot_reports_no_job_that_ran_out_of_time_after_its_steps(
                 ]
             },
             "repos/o/r/check-runs/11/annotations": annotations_of_a_job(OUT_OF_TIME),
-            "issue list": [],
+            OPEN_ISSUES: [],
         },
         NAME="Action test",
         URL="https://github.com/o/r/actions/runs/5",
@@ -26579,7 +26581,7 @@ def test_the_flaky_test_bot_reports_a_job_that_ran_out_of_time_in_a_step(
             "repos/o/r/check-runs/11/annotations": annotations_of_a_job(OUT_OF_TIME),
             "repos/o/r/check-runs/12/annotations": annotations_of_a_job(OUT_OF_TIME),
             **logs,
-            "issue list": [],
+            OPEN_ISSUES: [],
             "issue create": "https://github.com/o/r/issues/9\n",
         },
         URL="https://github.com/o/r/actions/runs/5",
@@ -26623,7 +26625,7 @@ def test_the_flaky_test_bot_reports_no_job_that_harden_runner_stopped(
             "repos/o/r/check-runs/11/annotations": annotations_of_a_job(
                 STOPPED_BY_THE_CHECK, EXITED
             ),
-            "issue list": [],
+            OPEN_ISSUES: [],
         },
         URL="https://github.com/o/r/actions/runs/5",
     )
@@ -26720,7 +26722,7 @@ def test_the_flaky_test_bot_reports_no_check_that_github_kept_failing(
             "repos/o/r/actions/jobs/13/logs": (
                 "FAILED tests/test_a.py::test_one - AssertionError: no\n"
             ),
-            "issue list": [],
+            OPEN_ISSUES: [],
             "issue create": "https://github.com/o/r/issues/9\n",
         },
         URL="https://github.com/o/r/actions/runs/5",
@@ -26777,7 +26779,7 @@ def test_the_flaky_test_bot_reports_a_job_that_failed_besides_github(
                 unavailable, EXITED, *others
             ),
             "repos/o/r/actions/jobs/14/logs": "",
-            "issue list": [],
+            OPEN_ISSUES: [],
             "issue create": "https://github.com/o/r/issues/9\n",
         },
         URL="https://github.com/o/r/actions/runs/5",
@@ -26815,7 +26817,7 @@ def test_the_flaky_test_bot_writes_names_and_logs_as_plain_code(
             ),
             "repos/o/r/check-runs/12/annotations": annotations_of_a_job("é" * 200),
             "repos/o/r/actions/jobs/11/logs": "FAILED tests/x.py::`@team` - z\n",
-            "issue list": [],
+            OPEN_ISSUES: [],
         },
         URL="https://github.com/o/r/actions/runs/5",
         BRANCH="`@team`\n# x",
@@ -26851,7 +26853,7 @@ def test_the_flaky_test_bot_names_no_branch_of_a_fork(tmp_path: Path) -> None:
         tmp_path,
         "report",
         "Add the jobs that failed at first to the issue of flaky tests",
-        {**FIRST_ATTEMPT, "issue list": []},
+        {**FIRST_ATTEMPT, OPEN_ISSUES: []},
         URL="https://github.com/o/r/actions/runs/5",
         BRANCH="`@team` [a](https://e.vil)",
         HEAD_REPO="fork/r",
@@ -26953,7 +26955,7 @@ def test_the_flaky_test_bot_names_the_step_that_other_tests_name_last(
                 "Browser step: Open the board\n"
                 "FAILED tests/test_a.py::test_b - AssertionError: no\n"
             ),
-            "issue list": [],
+            OPEN_ISSUES: [],
         },
         NAME="Docker E2E",
         URL="https://github.com/o/r/actions/runs/5",
@@ -27077,7 +27079,7 @@ def test_the_flaky_test_bot_names_the_step_of_the_worker_that_failed(
             "repos/o/r/actions/jobs/31/logs": workers,
             "repos/o/r/actions/jobs/32/logs": later,
             "repos/o/r/actions/jobs/33/logs": after,
-            "issue list": [],
+            OPEN_ISSUES: [],
         },
         NAME="Docker E2E",
         URL="https://github.com/o/r/actions/runs/5",
@@ -27234,9 +27236,6 @@ ON_PUSH_TO_MAIN = {
     # The bots whose newest run does all the work of an older one, in one group.
     "replaces": {
         "dashboard.yml",
-        "newest-node.yml",
-        "newest-php.yml",
-        "newest-python.yml",
         "settings.yml",
     },
     # They publish, commit or change GitHub, the website and the release among them:
@@ -27633,14 +27632,16 @@ def test_a_merge_runs_only_what_keeps_a_baseline_of_main() -> None:
         assert "schedule" in triggers(flows[name]), name
     # Every release carries an SBOM of its own; the weekly one is the repository's.
     assert set(triggers(flows["sbom.yml"])) == {"schedule", "workflow_dispatch"}
-    # After every merge: the coverage of main, the newest Python, Node and PHP, the
-    # analyses that code scanning compares pull requests with, the website, the release
-    # and the branch bot.
+    # The newest Python, Node and PHP three times a week, not after every merge, which took a
+    # runner for a quarter of an hour after each of them in an Electron app.
+    for name in ("newest-python.yml", "newest-node.yml", "newest-php.yml"):
+        assert set(triggers(flows[name])) == {"schedule", "workflow_dispatch"}, name
+        [line] = [line for line in triggers(flows[name])["schedule"] if "cron:" in line]
+        assert re.fullmatch(r'    - cron: "\d+ 3 \* \* 2,4,6"', line), name
+    # After every merge: the coverage of main, the analyses that code scanning compares
+    # pull requests with, the website, the release and the branch bot.
     for name in (
         "ci-python.yml",
-        "newest-python.yml",
-        "newest-node.yml",
-        "newest-php.yml",
         "codeql.yml",
         "zizmor.yml",
         "osv-scanner.yml",
@@ -28022,7 +28023,7 @@ def test_a_required_check_never_waits_for_a_path_filter(
 
 
 @pytest.mark.parametrize("project", ["blueprint", *KINDS])
-def test_the_newest_python_checks_main_and_every_week(
+def test_the_newest_python_checks_main_three_times_a_week(
     projects: dict[str, Path], project: str
 ) -> None:
     root = ROOT if project == "blueprint" else projects[project]
@@ -28036,7 +28037,7 @@ def test_the_newest_python_checks_main_and_every_week(
         newest = flows["newest-python.yml"]
         # Not in pull requests: a new Python breaks them all alike, and none waits for
         # this check. A workflow of its own, so that it leaves the CI of main green.
-        assert set(triggers(newest)) == {"push", "schedule", "workflow_dispatch"}
+        assert set(triggers(newest)) == {"schedule", "workflow_dispatch"}
         assert "\n    name: check (newest Python)\n" in newest
         # The newest release, not the older Python in the cache of the runner, which
         # setup-python takes without check-latest.
@@ -28052,7 +28053,7 @@ def test_the_newest_python_checks_main_and_every_week(
 
 
 @pytest.mark.parametrize("project", ["blueprint", *KINDS])
-def test_the_newest_node_checks_main_and_every_week(
+def test_the_newest_node_checks_main_three_times_a_week(
     projects: dict[str, Path], project: str
 ) -> None:
     root = ROOT if project == "blueprint" else projects[project]
@@ -28069,7 +28070,7 @@ def test_the_newest_node_checks_main_and_every_week(
     newest = flows["newest-node.yml"]
     # Not in pull requests, as the newest Python: a new Node breaks them all alike. The
     # blueprint starts it only by hand (decision 0179).
-    events = {"workflow_dispatch"} if project == "blueprint" else {"push", "schedule"}
+    events = {"workflow_dispatch"} if project == "blueprint" else {"schedule"}
     assert set(triggers(newest)) == {"workflow_dispatch", *events}
     assert "\n    name: check (newest Node)\n" in newest
     # The newest release of Node, where the CI takes the Node of .nvmrc.
@@ -28206,7 +28207,13 @@ def test_the_installed_app_gets_a_file_of_its_own_for_the_key_of_its_screen() ->
         # A failure opens the issue, or brings the open one up to date.
         ("failure", "", "issue create --title The checks fail with the newest Python"),
         ("failure", "7", "issue edit 7 --body"),
-        # The weekly run closes it once the checks pass again.
+        # So does a check that its time limit ended, such as one whose tests hang.
+        (
+            "cancelled",
+            "",
+            "issue create --title The checks fail with the newest Python",
+        ),
+        # The next run closes it once the checks pass again.
         ("success", "7", "issue close 7"),
         ("success", "", ""),
     ],
@@ -28218,7 +28225,7 @@ def test_a_failure_with_the_newest_python_keeps_an_issue_open(
     report = workflow_steps.job("newest-python.yml", "report")
     assert report["if"] == (
         "!cancelled() && github.ref == 'refs/heads/main' && "
-        "(needs.newest-python.result == 'failure' || github.event_name == 'schedule')"
+        "needs.newest-python.result != 'skipped'"
     )
     # Only the job without the code of the project may write issues.
     only_the_report_writes_issues("newest-python.yml")
@@ -28235,11 +28242,12 @@ def test_a_failure_with_the_newest_python_keeps_an_issue_open(
         assert calls == ""
         return
     assert calls.startswith(call), calls
-    assert (f"The latest failure: {RUN_URL}" in calls) == (result == "failure")
-    # The issue names the Python that failed.
-    assert ("fail with Python 3.15.1, the newest release," in calls) == (
-        result == "failure"
-    )
+    assert (f"The latest failure: {RUN_URL}" in calls) == (result != "success")
+    # The issue names the Python that failed, and how.
+    ends = {"failure": "fail", "cancelled": "run out of time"}
+    if result in ends:
+        named = f"check.sh {ends[result]} with Python 3.15.1, the newest release,"
+        assert named in calls
 
 
 @pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
@@ -28269,7 +28277,9 @@ def test_the_issue_of_the_newest_python_without_a_version(tmp_path: Path) -> Non
             "issue create --title The checks fail with the newest Node",
         ),
         ("failure", "", "7", "issue edit 7 --body"),
-        # The weekly run closes it once the checks pass again.
+        # So does a check that its time limit ended, such as one whose tests hang.
+        ("cancelled", "v26.1.0", "7", "issue edit 7 --body"),
+        # The next run closes it once the checks pass again.
         ("success", "v26.1.0", "7", "issue close 7"),
         ("success", "v26.1.0", "", ""),
     ],
@@ -28278,12 +28288,11 @@ def test_a_failure_with_the_newest_node_keeps_an_issue_open(
     tmp_path: Path, result: str, version: str, open_issue: str, call: str
 ) -> None:
     # Only a check that ran changes the issue: a run of the blueprint, which skips the
-    # check, or one that was cancelled, neither opens nor closes it.
+    # check, or one that a newer run cancelled, neither opens nor closes it.
     report = workflow_steps.job("newest-node.yml", "report")
     assert report["if"] == (
         "!cancelled() && github.ref == 'refs/heads/main' && "
-        "(needs.newest-node.result == 'failure' || "
-        "(needs.newest-node.result == 'success' && github.event_name == 'schedule'))"
+        "needs.newest-node.result != 'skipped'"
     )
     # Only the job without the code of the project may write issues.
     only_the_report_writes_issues("newest-node.yml")
@@ -28305,12 +28314,13 @@ def test_a_failure_with_the_newest_node_keeps_an_issue_open(
         return
     assert f"The latest failure: {RUN_URL}" in calls
     node = f"Node {version}, the newest release" if version else "the newest Node"
-    assert f"fail with {node}, which the users" in calls, calls
+    ends = "run out of time" if result == "cancelled" else "fail"
+    assert f"check.sh {ends} with {node}, which the users" in calls, calls
     assert "engines.node in package.json" in calls
 
 
 @pytest.mark.parametrize("project", ["blueprint", *KINDS])
-def test_the_newest_and_the_oldest_php_test_main_and_every_week(
+def test_the_newest_and_the_oldest_php_test_main_three_times_a_week(
     projects: dict[str, Path], project: str
 ) -> None:
     root = ROOT if project == "blueprint" else projects[project]
@@ -28328,7 +28338,7 @@ def test_the_newest_and_the_oldest_php_test_main_and_every_week(
     newest = flows["newest-php.yml"]
     # Not in pull requests, as the newest Python and Node: a new PHP breaks them all
     # alike. The blueprint starts it only by hand (decision 0179).
-    events = {"workflow_dispatch"} if project == "blueprint" else {"push", "schedule"}
+    events = {"workflow_dispatch"} if project == "blueprint" else {"schedule"}
     assert set(triggers(newest)) == {"workflow_dispatch", *events}
     names = [job["name"] for job in parse(newest)["jobs"].values()]
     assert names == [
@@ -28714,7 +28724,7 @@ NEWEST_PHP_ISSUE = (
             NEWEST_PHP_ISSUE,
             ["PHP 8.6.0, the newest", "no release of a package of require-dev"],
         ),
-        # The weekly run closes it once both pass, or the oldest has nothing to do.
+        # The next run closes it once both pass, or the oldest has nothing to do.
         ("success", "success", "7", "issue close 7", []),
         ("success", "same", "7", "issue close 7", []),
         ("success", "same", "", "", []),
@@ -28736,8 +28746,7 @@ def test_a_failure_with_the_newest_or_the_oldest_php_keeps_an_issue_open(
         "!cancelled() && github.ref == 'refs/heads/main' && "
         "(needs.newest.outputs.tests == 'failure' || "
         'contains(fromJSON(\'["failure", "nothing"]\'), needs.oldest.outputs.tests)'
-        " || (github.event_name == 'schedule' && needs.newest.outputs.tests =="
-        " 'success' && "
+        " || (needs.newest.outputs.tests == 'success' && "
         'contains(fromJSON(\'["success", "same"]\'), needs.oldest.outputs.tests)))'
     )
     only_the_report_writes_issues("newest-php.yml")
@@ -30002,9 +30011,11 @@ def test_every_website_is_checked_for_its_accessibility(
         "A page that leads to another address, by its refresh or its script, such as a "
         "page of an old address, is checked as it shows before it leaves,"
     ) in contributing
-    # The check docs runs it after the build and fails on what it finds: a pull
-    # request on the pages that differ from the digest of main, main and the weekly
-    # run on every page, which keep that digest for the pull requests.
+    # The check docs runs it after the build and fails on what it finds: a pull request
+    # on the pages that differ from the digest of main; a push to main on those that
+    # differ from the digest of the commit before, as its pull request opened them
+    # already, and on those that failed there; the weekly run and one by hand on every
+    # page. Each run on main keeps a digest for the next ones.
     docs = (root / ".github/workflows/docs.yml").read_text(encoding="utf-8")
     step = step_named(docs, "Check the accessibility of the website")
     assert "continue-on-error" not in step
@@ -30016,11 +30027,13 @@ def test_every_website_is_checked_for_its_accessibility(
     assert job_with(docs, step["name"])["timeout-minutes"] == 35
     assert step["if"] == "${{ !cancelled() && steps.build.outcome == 'success' }}"
     assert step["run"] == (
-        'if [[ "$EVENT" == pull_request ]]; then\n'
-        "  node .github/a11y/check.mjs site --changed-since site-digest.json\n"
-        "else\n"
-        "  node .github/a11y/check.mjs site --write-digest site-digest.json\n"
-        "fi\n"
+        'case "$EVENT" in\n'
+        "  pull_request) node .github/a11y/check.mjs site"
+        " --changed-since site-digest.json ;;\n"
+        "  push) node .github/a11y/check.mjs site --changed-since site-digest.json"
+        " --write-digest site-digest.json ;;\n"
+        "  *) node .github/a11y/check.mjs site --write-digest site-digest.json ;;\n"
+        "esac\n"
     )
     steps = job_with(docs, "Check the accessibility of the website")["steps"]
     runs = [each.get("run") for each in steps]
@@ -30030,20 +30043,27 @@ def test_every_website_is_checked_for_its_accessibility(
     tools = steps.index(install)
     digest = step_named(docs, "Restore the digest of the website of main")
     assert built < tools < steps.index(digest) < steps.index(step)
-    assert "github.event_name == 'pull_request'" in digest["if"]
+    assert (
+        """contains(fromJSON('["pull_request", "push"]'), github.event_name)"""
+        in digest["if"]
+    )
     assert digest["with"]["path"] == "site-digest.json"
     assert digest["with"]["key"] == (
-        "website-digest-${{ github.event.pull_request.base.sha }}-"
+        "website-digest-${{ github.event.pull_request.base.sha || github.event.before"
+        " }}-"
     )
     assert digest["with"]["restore-keys"] == "website-digest-"
-    keep = step_named(docs, "Keep the digest of the website for the pull requests")
+    keep = step_named(docs, "Keep the digest of the website for the next runs")
     assert steps.index(step) < steps.index(keep)
     assert keep["uses"].startswith("actions/cache/save@")
     assert "github.event_name != 'pull_request'" in keep["if"]
+    # Not the digest that the run restored, when the check never ran.
+    assert "steps.a11y.outcome != 'skipped'" in keep["if"]
     assert "github.ref == 'refs/heads/main'" in keep["if"]
     assert keep["with"]["path"] == "site-digest.json"
     assert (
-        keep["with"]["key"] == "website-digest-${{ github.sha }}-${{ github.run_id }}"
+        keep["with"]["key"]
+        == "website-digest-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}"
     )
     assert "/site-digest.json" in ignored
     # Every page each week, which publishes nothing.
@@ -30142,6 +30162,7 @@ def test_every_project_draws_its_diagrams_as_pictures(
     )
     assert "diagrams" in settings["branch"]["required_checks"]
     job = job_in(workflows(project)["lint.yml"], "diagrams")
+    assert job["needs"] == "lint"
     scripts = "\n".join(step.get("run", "") for step in job["steps"])
     assert "\n  bash scripts/diagrams.sh --extract\n" in scripts
     assert "\n  git checkout --quiet --detach HEAD^2\n" in scripts
@@ -32991,7 +33012,12 @@ def test_the_downstream_workflow_updates_each_repository_read_only() -> None:
     gate = job_in(parsed, "gate")
     assert gate["name"] == "downstream gate"
     assert gate["needs"] == ["downstream", "checks"]
-    assert gate["if"] == "always()"
+    # A run that found nothing to check skips the gate, which GitHub counts as passed;
+    # a job that failed, was cancelled or found repositories to check runs it.
+    assert gate["if"] == (
+        "${{ always() && (needs.downstream.result != 'success' ||"
+        " needs.downstream.outputs.run == 'true') }}"
+    )
     assert "permissions" not in gate
     summed = script_of(gate, "Require the update of every repository to pass")
     assert step_in(gate, "Require the update of every repository to pass")["env"] == {
@@ -36759,7 +36785,10 @@ def named_steps(job: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
 def test_the_stats_of_mutmut_run_once_for_every_part() -> None:
     stats, part, report = (mutation_job(i) for i in ("stats", "mutation", "report"))
     assert stats["needs"] == "plan"
-    assert condition_of(stats) == "needs.plan.outputs.kind == 'python'"
+    # Also behind the check of the mutants when it failed.
+    assert condition_of(stats) == (
+        "${{ !cancelled() && needs.plan.outputs.kind == 'python' }}"
+    )
     # A part waits for the stats; Infection, which has none, doesn't.
     assert part["needs"] == ["plan", "stats"]
     assert "(needs.stats.result == 'success' || needs.stats.result == 'skipped')" in (
@@ -37154,7 +37183,8 @@ def test_the_parts_and_the_report_hand_on_their_results() -> None:
     assert issue["name"] == "mutation issue"
     assert issue["needs"] == "report"
     assert condition_of(issue) == (
-        "${{ needs.report.result == 'success' && (github.event_name == "
+        # Behind the stats, which a Nextcloud app skips, it never ran without this.
+        "${{ !cancelled() && needs.report.result == 'success' && (github.event_name == "
         "'schedule' || (github.event_name == 'workflow_dispatch' && github.ref_name "
         "== github.event.repository.default_branch)) }}"
     )
@@ -37531,7 +37561,17 @@ def test_a_pull_request_that_changes_how_the_mutants_run_tries_them() -> None:
     assert triggers(workflow)["pull_request"] == []
     parsed = workflow_steps.workflow("mutation.yml")
     plan_job = job_in(parsed, "plan")
-    look = step_in(plan_job, LOOK_FOR_HOW_THE_MUTANTS_RUN)
+    # The job of the mutants, which looks at every pull request anyway, looks for the
+    # plan as well: any other pull request takes one runner, not two.
+    mutants = job_in(parsed, "mutants")
+    assert mutants["outputs"] == {"how": "${{ steps.how.outputs.plan }}"}
+    assert plan_job["needs"] == "mutants"
+    assert plan_job["if"] == (
+        "${{ !cancelled() && !github.event.repository.fork &&"
+        " (github.event_name != 'pull_request' || needs.mutants.outputs.how == 'true') }}"
+    )
+    look = step_in(mutants, LOOK_FOR_HOW_THE_MUTANTS_RUN)
+    assert look["id"] == "how"
     reads = re.search(r"reads=\(([^)]*)\)", look["run"])
     assert reads
     assert reads[1].split() == [
@@ -37539,11 +37579,7 @@ def test_a_pull_request_that_changes_how_the_mutants_run_tries_them() -> None:
         ".github/mutation-requirements.txt",
         "stacks/mutation/requirements.txt",
     ]
-    [checkout] = steps_using(plan_job, "actions/checkout")
-    assert checkout["with"] == {"persist-credentials": False, "fetch-depth": 2}
-    assert condition_of(step_in(plan_job, SPLIT_THE_CODE)) == (
-        "steps.changes.outputs.plan == 'true'"
-    )
+    assert "if" not in step_in(plan_job, SPLIT_THE_CODE)
     # The stats of a pull request take up to 25 minutes, its sample 12 more; every
     # week each takes hours. mutmut keeps the mutants it reached; Infection reports at
     # its end only, within the time of the job.
@@ -37589,7 +37625,9 @@ def test_the_check_of_the_mutants_reports_on_its_own(
     look = step_in(job, LOOK_FOR_MUTATED_CHANGES)
     assert look["id"] == "changes"
     assert look["env"] == {"EVENT": "${{ github.event_name }}"}
-    assert steps.index(look) == steps.index(checkout) + 1
+    # After the look for the plan, which fails nothing.
+    how = step_in(job, LOOK_FOR_HOW_THE_MUTANTS_RUN)
+    assert steps.index(checkout) + 2 == steps.index(how) + 1 == steps.index(look)
     # Each step after it sets up or checks only on a change, and the PR coach still
     # explains a failure.
     after = steps[steps.index(look) + 1 :]
@@ -37817,7 +37855,7 @@ def test_the_plan_runs_the_stats_for_a_change_of_how_the_mutants_run(
     done = workflow_steps.run_step(
         tmp_path,
         "mutation.yml",
-        "plan",
+        "mutants",
         LOOK_FOR_HOW_THE_MUTANTS_RUN,
         env={"EVENT": event},
         workspace=a_change(tmp_path, before, after),
@@ -37841,7 +37879,7 @@ def test_the_plan_runs_the_stats_without_the_commit_below_the_merge(
     done = workflow_steps.run_step(
         tmp_path,
         "mutation.yml",
-        "plan",
+        "mutants",
         LOOK_FOR_HOW_THE_MUTANTS_RUN,
         env={"EVENT": "pull_request"},
         workspace=shallow(a_change(tmp_path, CODE, [*CODE, "README.md"])),

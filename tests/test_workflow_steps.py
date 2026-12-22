@@ -49,6 +49,8 @@ pytestmark = pytest.mark.skipif(
 # gh filters the answers of the API with its own jq, which the fake gh and some steps
 # take from the machine; the runners of GitHub have it, Git for Windows doesn't.
 WITH_JQ = pytest.mark.skipif(shutil.which("jq") is None, reason="needs jq")
+# The look of a bot for its open issue, whose number the filter of --jq prints.
+OPEN_ISSUES = r"api --paginate repos/o/r/issues\?state=open&per_page=100 --jq .*"
 
 
 # The harness itself.
@@ -3419,11 +3421,11 @@ def test_a_picture_bot_takes_only_its_own_pull_request(
             "9",
             "issue close 9 --comment The weekly check finds no broken link any more.",
         ),
-        ("2", "9", "issue edit 9 --body "),
+        ("2", "9", "issue edit 9 --body-file "),
         (
             "2",
             "",
-            "issue create --title Broken links in the documentation --label documentation --body ",
+            "issue create --title Broken links in the documentation --label documentation --body-file ",
         ),
     ],
 )
@@ -3462,10 +3464,10 @@ def test_the_link_check_keeps_one_issue_of_broken_links(
         "issue",
         "Keep the issue of broken links current",
         answers=[
-            Answer(r"issue list --state open --search .*", f"{open_number}\n"),
+            Answer(OPEN_ISSUES, f"{open_number}\n"),
             Answer(r"issue (close|edit|create) .*"),
         ],
-        env={"EXIT_CODE": exit_code},
+        env={"EXIT_CODE": exit_code, "URL": RUN_URL},
         files={"$RUNNER_TEMP/links.md": "- [404] https://example.com/gone\n"},
     )
 
@@ -3475,10 +3477,212 @@ def test_the_link_check_keeps_one_issue_of_broken_links(
     if call:
         assert changed[0].startswith(call)
     if exit_code != "0":
-        assert changed[0].endswith(
-            "list them in .lycheeignore with the reason.\n\n"
-            "- [404] https://example.com/gone"
-        )
+        assert done.read_by("issue", "--body-file") == [
+            "The weekly link check found broken links. Fix them, or list them in"
+            " .lycheeignore with the reason.\n\n- [404] https://example.com/gone\n"
+        ]
+
+
+def test_a_long_report_of_broken_links_fits_into_its_issue(tmp_path: Path) -> None:
+    # GitHub refuses a text of more than 65,536 characters, as of a site that is down
+    # with hundreds of links to it, and the run failed without any issue.
+    line = f"- [ERROR] https://example.com/{'ü' * 40} | Failed: the site is down\n"
+    done = run_step(
+        tmp_path,
+        "links.yml",
+        "issue",
+        "Keep the issue of broken links current",
+        answers=[Answer(OPEN_ISSUES, "\n"), Answer(r"issue create .*")],
+        env={"EXIT_CODE": "2", "URL": RUN_URL},
+        files={"$RUNNER_TEMP/links.md": line * 1000},
+    )
+
+    assert done.returncode == 0, done.stderr
+    [body] = done.read_by("issue create", "--body-file")
+    assert len(body) < 65_536
+    end = (
+        "\nThe report is longer than an issue may be: the summary of"
+        f" [the run]({RUN_URL}) has the rest.\n"
+    )
+    assert body.endswith(line + end)
+    assert body.count(line) > 400
+
+
+# The bots that keep one open issue and find it by its title, each with its step and the
+# variables with which it closes that issue.
+KEEPS_AN_ISSUE = {
+    "diagrams.yml": (
+        "report",
+        "Keep the issue of the diagram bot current",
+        {"FAILED": "false"},
+    ),
+    "links.yml": (
+        "issue",
+        "Keep the issue of broken links current",
+        {"EXIT_CODE": "0"},
+    ),
+    "newest-node.yml": (
+        "report",
+        "Keep the issue of the newest Node current",
+        {"RESULT": "success", "VERSION": "v26.1.0"},
+    ),
+    "newest-php.yml": (
+        "report",
+        "Keep the issue of the newest and the oldest PHP current",
+        {
+            "NEWEST": "success",
+            "NEWEST_PHP": "8.6.0",
+            "OLDEST": "success",
+            "OLDEST_PHP": "8.2",
+            "PHPUNIT": "11.5.58",
+        },
+    ),
+    "newest-python.yml": (
+        "report",
+        "Keep the issue of the newest Python current",
+        {"RESULT": "success", "VERSION": "3.15.1"},
+    ),
+    "next-runner.yml": (
+        "report",
+        "Keep the issue of the next runner current",
+        {"RESULT": "success", "RUNNER": "ubuntu-26.04"},
+    ),
+    "after-checks.yml": (
+        "fixes",
+        "Keep the issue of the fix bot of main current",
+        {"FAILED": "false"},
+    ),
+}
+ISSUE_FILTER = re.compile(r"gh issue list\b|/issues\?")
+
+
+@WITH_JQ
+@pytest.mark.parametrize("name", KEEPS_AN_ISSUE)
+@pytest.mark.parametrize(
+    ("opener", "own"),
+    [
+        # A bot, whichever it was, and a person who belongs to the repository.
+        ({"user": {"type": "Bot"}, "author_association": "NONE"}, True),
+        ({"user": {"type": "User"}, "author_association": "OWNER"}, True),
+        ({"user": {"type": "User"}, "author_association": "MEMBER"}, True),
+        ({"user": {"type": "User"}, "author_association": "COLLABORATOR"}, True),
+        # Anybody else, whose issue stays as it is.
+        ({"user": {"type": "User"}, "author_association": "NONE"}, False),
+        ({"user": {"type": "User"}, "author_association": "CONTRIBUTOR"}, False),
+    ],
+)
+def test_a_bot_takes_only_an_issue_of_its_own(
+    tmp_path: Path, name: str, opener: dict[str, Any], own: bool
+) -> None:
+    job_id, title, passes = KEEPS_AN_ISSUE[name]
+    named = step(name, job_id, title)["env"]["TITLE"]
+    done = run_step(
+        tmp_path,
+        name,
+        job_id,
+        title,
+        answers=[
+            Answer(
+                OPEN_ISSUES,
+                json=[
+                    {"number": 9, "title": f"{named}?", "user": {"type": "Bot"}},
+                    {
+                        "number": 8,
+                        "title": named,
+                        "user": {"type": "Bot"},
+                        "pull_request": {},
+                    },
+                    {"number": 7, "title": named, **opener},
+                ],
+            ),
+            Answer(r"issue close 7 .*"),
+        ],
+        env={**passes, "URL": RUN_URL},
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert len(done.called("issue close 7")) == own
+    assert len(done.calls) == 1 + own
+
+
+def test_every_bot_finds_its_issue_by_the_same_filter() -> None:
+    # By the list of the open issues, which has an issue as soon as it is open, where the
+    # search of GitHub finds it later, and by its author as well as its title.
+    filters = set()
+    found: dict[str, list[str]] = {}
+    for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
+        parsed = parse(path.read_text(encoding="utf-8"))
+        for settings in parsed["jobs"].values():
+            for each in settings.get("steps", []):
+                script = str(each.get("run", ""))
+                if not ISSUE_FILTER.search(script):
+                    continue
+                assert "gh issue list" not in script, (path.name, each["name"])
+                assert script.count("/issues?") == script.count('--jq "$OWN_ISSUE"')
+                assert each["env"]["TITLE"]
+                assert '--title "$TITLE"' in script, (path.name, each["name"])
+                filters.add(parsed["env"]["OWN_ISSUE"])
+                found.setdefault(path.name, []).append(each["name"])
+    assert len(filters) == 1
+    assert {name: steps[-1] for name, steps in found.items()} == {
+        name: title for name, (_, title, _) in KEEPS_AN_ISSUE.items()
+    }
+
+
+# A job without a status function in its condition, such as !cancelled(), which GitHub
+# then skips behind any job that was skipped or failed, however far above it, also when
+# the job between them ran all the same.
+STATUS_FUNCTION = re.compile(r"\b(?:always|cancelled|failure|success)\(\)")
+# The jobs that need no function of their own, with the reason.
+SKIPPED_WITH_THE_JOBS_ABOVE = {
+    # The job publish takes no release without the job assets.
+    "release.yml": {"pypi", "npm", "ghcr", "nextcloud-appstore", "github-action"},
+}
+
+
+def silenced_jobs(parsed: Mapping[str, Any]) -> set[str]:
+    """The jobs of a workflow that a job which may be skipped keeps from running, though
+    the job between them runs all the same."""
+    jobs = parsed["jobs"]
+
+    def needs(name: str) -> list[str]:
+        found = jobs[name].get("needs", [])
+        return [found] if isinstance(found, str) else found
+
+    def above(name: str) -> set[str]:
+        return {far for near in needs(name) for far in {near, *above(near)}}
+
+    return {
+        name
+        for name in jobs
+        if needs(name) and not STATUS_FUNCTION.search(str(jobs[name].get("if", "")))
+        for between in above(name)
+        if STATUS_FUNCTION.search(str(jobs[between].get("if", "")))
+        and any("if" in jobs[far] for far in above(between))
+    }
+
+
+def test_no_job_is_skipped_for_one_far_above_it() -> None:
+    # The job of the issue of the mutation score never ran in a Nextcloud app: its report
+    # ran without the stats, which an app doesn't have, but GitHub skipped the issue
+    # behind them, in each weekly run, whatever the score did.
+    for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
+        parsed = parse(path.read_text(encoding="utf-8"))
+        assert silenced_jobs(parsed) == SKIPPED_WITH_THE_JOBS_ABOVE.get(
+            path.name, set()
+        ), path.name
+
+
+def test_the_jobs_that_a_skipped_one_silences_are_found() -> None:
+    jobs: dict[str, dict[str, Any]] = {
+        "plan": {},
+        "stats": {"needs": "plan", "if": "needs.plan.outputs.kind == 'python'"},
+        "report": {"needs": ["plan", "stats"], "if": "!cancelled()"},
+        "issue": {"needs": "report", "if": "needs.report.result == 'success'"},
+    }
+    assert silenced_jobs({"jobs": jobs}) == {"issue"}
+    jobs["issue"]["if"] = "!cancelled() && needs.report.result == 'success'"
+    assert silenced_jobs({"jobs": jobs}) == set()
 
 
 def test_the_weekly_report_is_posted_in_the_general_discussions(

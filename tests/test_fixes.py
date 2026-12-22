@@ -4424,10 +4424,20 @@ def test_lint_runs_on_main_every_week_without_the_image_of_its_diagrams() -> Non
     # The Diagrams workflow looks after the pictures of main: a weekly run, by its
     # schedule or as bot health starts it by hand, pulls no large image for them. The
     # job of a pull request, and of a run by hand on another branch, stays.
-    assert condition_of(workflow_steps.job("lint.yml", "diagrams")) == (
-        "github.event_name != 'schedule' &&"
+    # For a pull request, the job lint finds whether it changes a diagram: the job runs
+    # also when lint failed, or ended before it could tell.
+    diagrams = workflow_steps.job("lint.yml", "diagrams")
+    assert condition_of(diagrams) == (
+        "!cancelled() && github.event_name != 'schedule' &&"
         " github.ref_name != github.event.repository.default_branch"
+        " && needs.lint.outputs.diagrams != 'false'"
     )
+    assert diagrams["needs"] == "lint"
+    lint = workflow_steps.job("lint.yml", "lint")
+    assert lint["outputs"] == {"diagrams": "${{ steps.diagrams.outputs.changed }}"}
+    names = [step.get("name") for step in lint["steps"]]
+    # Before the linters, so that none of them can keep the answer.
+    assert names[2] == "Find whether the pull request changes a diagram"
 
 
 def test_a_weekly_run_starts_the_fix_bot_only_when_it_fails() -> None:
@@ -4494,6 +4504,8 @@ def permissions_of(step: dict[str, Any]) -> dict[str, str]:
 # gh answers the calls of the steps of the fix bot that write, and python3 runs no
 # tool: each call of it is written down.
 WRITES = Answer(r"(?:pr comment|issue (?:create|edit|close)) .*")
+# The look of a bot for its open issue, whose number the filter prints.
+OPEN_ISSUES = r"api --paginate repos/o/r/issues\?state=open&per_page=100 --jq .*"
 PR_COMMENTS = Answer(r"pr view \d+ --json comments --jq \.comments\[\]\.body")
 PYTHON3 = {"python3": workflow_steps.recording("python3")}
 
@@ -4844,14 +4856,14 @@ def test_the_fix_bot_of_main_keeps_one_issue_of_its_failures(
     done = run_fix_bot_step(
         tmp_path,
         "Keep the issue of the fix bot of main current",
-        (Answer(r"issue list --state open .*", f"{issue}\n" if issue else ""), WRITES),
+        (Answer(OPEN_ISSUES, f"{issue}\n" if issue else ""), WRITES),
         FAILED=failed,
         URL="https://run/9",
     )
 
     assert done.returncode == 0, done.stderr
     made = done.commands
-    assert made[0].startswith("issue list --state open --search")
+    assert re.fullmatch(OPEN_ISSUES, made[0], re.DOTALL)
     if last:
         assert made[-1].startswith(last)
     else:
@@ -4873,8 +4885,8 @@ KEEPS = "Keep the issue of the fix bot of main current"
     ("step", "failing", "variables"),
     [
         (SAYS, r"pr view 42 .*", {"PULL": "42", "SHA": SHA, "URL": "https://run/9"}),
-        (KEEPS, r"issue list .*", {"FAILED": "true", "URL": "https://run/9"}),
-        (KEEPS, r"issue list .*", {"FAILED": "false", "URL": "https://run/9"}),
+        (KEEPS, OPEN_ISSUES, {"FAILED": "true", "URL": "https://run/9"}),
+        (KEEPS, OPEN_ISSUES, {"FAILED": "false", "URL": "https://run/9"}),
     ],
 )
 def test_a_step_of_the_fix_bot_ends_with_a_notice_when_github_keeps_failing(
@@ -4911,7 +4923,7 @@ def test_the_issue_of_the_fix_bot_of_main_stays_open_after_an_outage(
         "after-checks.yml",
         "fixes",
         KEEPS,
-        answers=(Answer(r"issue list --state open .*", "7\n"), WRITES),
+        answers=(Answer(OPEN_ISSUES, "7\n"), WRITES),
         env={"FAILED": "false", "URL": "https://run/9"},
         files={"$RUNNER_TEMP/github-sat-out": ""},
     )
@@ -4934,14 +4946,14 @@ def test_the_issue_of_the_fix_bot_of_main_stays_open_after_an_outage(
         (
             "fixes",
             KEEPS,
-            (Answer(r"issue list --state open .*", "7\n"),),
+            (Answer(OPEN_ISSUES, "7\n"),),
             r"issue close 7 .*",
             {"FAILED": "false", "URL": "https://run/9"},
         ),
         (
             "fixes",
             KEEPS,
-            (Answer(r"issue list --state open .*", ""),),
+            (Answer(OPEN_ISSUES, ""),),
             r"issue create .*",
             {"FAILED": "true", "URL": "https://run/9"},
         ),
@@ -4990,7 +5002,7 @@ def test_an_issue_of_the_fix_bot_that_github_fails_to_edit_is_edited_again(
         "fixes",
         KEEPS,
         answers=(
-            Answer(r"issue list --state open .*", "7\n"),
+            Answer(OPEN_ISSUES, "7\n"),
             Answer(edit, err="HTTP 502: Bad Gateway\n", code=1, once=True),
             WRITES,
         ),

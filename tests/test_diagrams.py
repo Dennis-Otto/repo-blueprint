@@ -1758,37 +1758,58 @@ def test_a_changed_picture_is_checked_too(tmp_path: Path) -> None:
     assert files_of(tmp_path / "runner/diagrams") == {"files/README.md": readme}
 
 
-@runs_a_copy_of_the_tool
 @needs_bash
 @pytest.mark.parametrize(
-    ("change", "drawn", "message"),
+    ("change", "changed"),
     [
         # Text alone, and a block that only a page in the change mentions.
-        (
-            {"README.md": "# Demo\n\nA `mermaid` block is code.\n"},
-            False,
-            "The pull request changes no diagram.\n",
-        ),
-        (
-            {"docs/diagrams/steps.mmd": DIAGRAM + "\n"},
-            True,
-            "Every diagram is a picture of its source, as drawn.\n",
-        ),
+        ({"README.md": "# Demo\n\nA `mermaid` block is code.\n"}, False),
+        ({"src/app.py": "FENCE = '```mermaid'\n"}, False),
+        # A block, also in a quote, a picture that a page shows, a source, a picture and
+        # the script.
+        ({"docs/guide.md": "# Guide\n\n" + block(MERGES)}, True),
+        ({"docs/guide.md": "# Guide\n\n" + QUOTED}, True),
+        ({"README.md": picture("steps", Path("README.md"), "Steps")}, True),
+        ({"docs/diagrams/steps.mmd": DIAGRAM + "\n"}, True),
+        ({"docs/images/diagrams/steps.svg": "<svg other>\n"}, True),
+        ({"scripts/diagrams.sh": "# Updated\n"}, True),
     ],
 )
-def test_the_check_passes_when_every_diagram_is_a_picture(
-    tmp_path: Path, change: dict[str, str], drawn: bool, message: str
+def test_the_diagrams_take_a_runner_only_for_a_pull_request_that_changes_one(
+    tmp_path: Path, change: dict[str, str], changed: bool
 ) -> None:
+    root = repository(tmp_path / "repository", {**MAIN, "scripts/diagrams.sh": "#\n"})
+    commit(root, "Main")
+    # What main changed meanwhile is none of the pull request.
+    pull_request(root, change, main={"docs/images/diagrams/steps.dark.svg": "<svg >\n"})
+
+    result = run_step(
+        ("lint.yml", "lint", "Find whether the pull request changes a diagram"),
+        root,
+        tmp_path,
+        {},
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.outputs == {"changed": str(changed).lower()}
+    assert result.summary == (
+        "" if changed else "The pull request changes no diagram.\n"
+    )
+
+
+@runs_a_copy_of_the_tool
+@needs_bash
+def test_the_check_passes_when_every_diagram_is_a_picture(tmp_path: Path) -> None:
     root = with_tools(repository(tmp_path / "repository", MAIN))
     commit(root, "Main")
-    pull_request(root, change)
+    pull_request(root, {"docs/diagrams/steps.mmd": DIAGRAM + "\n"})
 
     result = run_step(DRAW, root, tmp_path, {"docker": DOCKER}, (), **FORK)
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert result.outputs == {}
-    assert result.summary == message
-    assert (tmp_path / "calls").exists() == drawn
+    assert result.summary == "Every diagram is a picture of its source, as drawn.\n"
+    assert (tmp_path / "calls").exists()
 
 
 @runs_a_copy_of_the_tool
@@ -2676,6 +2697,30 @@ def test_the_bot_of_main_closes_its_pull_request_once_main_is_fixed(
 
 
 REPORT = ("diagrams.yml", "report", "Keep the issue of the diagram bot current")
+# The look of a bot for its open issue, whose number the filter prints.
+OPEN_ISSUES = r"api --paginate repos/o/r/issues\?state=open&per_page=100 --jq .*"
+
+
+def test_the_report_counts_a_job_that_ran_out_of_time_as_failed() -> None:
+    # Its time limit makes a job cancelled, not failed: the weekly run said that the bot
+    # passes again and closed the issue. The second try of a push that failed, which the
+    # bot-health bot starts, closes it at once and not a week later.
+    broken = (
+        "contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')"
+    )
+    report = workflow_steps.job("diagrams.yml", "report")
+    assert workflow_steps.condition_of(report) == (
+        "!cancelled() && !github.event.repository.fork && "
+        f"({broken} || github.event_name != 'push' || github.run_attempt > 1)"
+    )
+    failed = workflow_steps.step(*REPORT)["env"]["FAILED"]
+    assert failed == f"${{{{ {broken} }}}}"
+
+
+def test_a_change_of_the_changelog_alone_starts_no_diagram_bot() -> None:
+    # Nearly every merge brings a fragment, and each took a runner that found nothing.
+    paths = workflow_steps.workflow("diagrams.yml")["on"]["push"]["paths"]
+    assert paths[:3] == ["**.md", "!CHANGELOG.md", "!changelog.d/**"]
 
 
 @needs_bash
@@ -2694,7 +2739,7 @@ REPORT = ("diagrams.yml", "report", "Keep the issue of the diagram bot current")
             "issue close 12 --comment The diagram bot passes again:"
             " https://github.com/o/r/actions/runs/6",
         ),
-        ("false", "", "issue list "),
+        ("false", "", "api --paginate "),
     ],
 )
 def test_a_failed_run_of_the_bot_keeps_one_issue(
@@ -2706,7 +2751,7 @@ def test_a_failed_run_of_the_bot_keeps_one_issue(
         tmp_path,
         {},
         [
-            Answer(r"issue list .*", f"{issue}\n"),
+            Answer(OPEN_ISSUES, f"{issue}\n"),
             Answer(r"issue (?:create|edit|close) .*"),
         ],
         FAILED=failed,
@@ -2715,10 +2760,8 @@ def test_a_failed_run_of_the_bot_keeps_one_issue(
 
     assert result.returncode == 0, result.stdout + result.stderr
     made = result.commands
-    assert made[0].startswith(
-        'issue list --state open --search "The diagram bot fails" in:title'
-    )
-    assert len(made) == (1 if last.startswith("issue list") else 2)
+    assert re.fullmatch(OPEN_ISSUES, made[0], re.DOTALL)
+    assert len(made) == (1 if last.startswith("api ") else 2)
     assert made[-1].startswith(last)
     if failed == "true":
         assert made[-1].endswith(
