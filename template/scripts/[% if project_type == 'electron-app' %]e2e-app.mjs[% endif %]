@@ -2,14 +2,23 @@
 // together, which the unit tests cover one by one. It fails when the window doesn't
 // open or its page reaches anything of Node, such as require or process, and then runs
 // the end-to-end test of the project, test/e2e.mjs, if it has one: its default export
-// gets the page of the first window and the app of Playwright.
+// gets the page of the first window and the app of Playwright. The app keeps its data in
+// a temporary folder of the run, so that the test neither reads nor changes the settings
+// of the app that its developer uses on the same machine, also while that one is open.
 //
 //   node scripts/e2e-app.mjs              the build in dist/, in the Electron of the packages
 //   node scripts/e2e-app.mjs --installed  the app that scripts/build-installers.sh
 //                                         unpacked into release/ on this system
 //
 // The blueprint keeps this file current: https://github.com/Dennis-Otto/repo-blueprint
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { _electron as electron } from "playwright-core";
@@ -59,10 +68,16 @@ if (!installed) {
   fetchElectron();
 }
 
-const app = await electron.launch(
-  installed ? { executablePath: installedApp(), args: [] } : { args: ["."] },
-);
+// Chromium's own switch, which Electron takes as the folder of app.getPath("userData").
+const data = mkdtempSync(path.join(tmpdir(), "e2e-app-"));
+const own = [`--user-data-dir=${data}`];
+let app;
 try {
+  app = await electron.launch(
+    installed
+      ? { executablePath: installedApp(), args: own }
+      : { args: [".", ...own] },
+  );
   const page = await app.firstWindow();
   await page.waitForLoadState("domcontentloaded");
   const exposed = await page.evaluate(() => ({
@@ -74,13 +89,13 @@ try {
       `The page reaches Node, which the sandbox keeps from it: ${JSON.stringify(exposed)}`,
     );
   }
-  const own = path.resolve("test", "e2e.mjs");
-  if (existsSync(own)) {
-    const { default: test } = await import(pathToFileURL(own).href);
+  const script = path.resolve("test", "e2e.mjs");
+  if (existsSync(script)) {
+    const { default: test } = await import(pathToFileURL(script).href);
     await test(page, app);
   }
   console.log(
-    `The ${installed ? "installed " : ""}app opens its window, its page reaches nothing of Node${existsSync(own) ? ", and test/e2e.mjs passes" : ""}.`,
+    `The ${installed ? "installed " : ""}app opens its window, its page reaches nothing of Node${existsSync(script) ? ", and test/e2e.mjs passes" : ""}.`,
   );
 } catch (error) {
   // Shown and counted, not thrown: a thrown error would end Node at once, before
@@ -89,5 +104,10 @@ try {
   console.error(error);
   process.exitCode = 1;
 } finally {
-  await app.close();
+  await app?.close();
+  try {
+    rmSync(data, { recursive: true, force: true, maxRetries: 10 });
+  } catch {
+    // Windows may still hold a file as the app ends; the folder is a temporary one.
+  }
 }

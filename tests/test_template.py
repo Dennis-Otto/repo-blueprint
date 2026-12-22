@@ -10841,6 +10841,19 @@ def test_secrets_stay_out_of_git(projects: dict[str, Path], kind: str) -> None:
         assert pattern in ignored, pattern
 
 
+@pytest.mark.parametrize("kind", KINDS)
+def test_what_coding_agents_keep_on_the_machine_stays_out_of_git(
+    projects: dict[str, Path], kind: str
+) -> None:
+    ignored = (projects[kind] / ".gitignore").read_text(encoding="utf-8").split("\n")
+    for pattern in (
+        "/.claude/settings.local.json",
+        "/.claude/worktrees/",
+        "/.playwright-mcp/",
+    ):
+        assert pattern in ignored, pattern
+
+
 def files_of_the_project() -> list[str]:
     """The patterns of _skip_if_exists in copier.yml: the files that belong to a
     project after its first copy, which an update never overwrites."""
@@ -10950,7 +10963,10 @@ AGENT_COMMANDS = {
         "`npx wrangler secret put NAME`",
     ],
     "container": ["docker run --rm demo-project:check --self-test"],
-    "generic": ["no build and no tests of its own"],
+    "generic": [
+        "The blueprint brings no build and no tests",
+        "in `scripts/check-project",
+    ],
 }
 
 
@@ -11078,6 +11094,9 @@ def test_the_step_of_a_project_annotates_what_the_pull_request_changes(
         ("CONTRIBUTING.md", ownership.RELEASES_END, "## Releases"),
         ("SUPPORT.md", ownership.SUPPORT_END, "## What happens with your issue"),
         ("SUPPORT.md", ownership.ISSUES_END, "## What happens with your issue"),
+        ("SECURITY.md", ownership.SECURITY_END, "## What happens next"),
+        ("GOVERNANCE.md", ownership.DECISIONS_END, "## Reviews"),
+        (".gitignore", ownership.IGNORED_END, "/.venv-docs/"),
     ],
 )
 @pytest.mark.parametrize(
@@ -11508,7 +11527,13 @@ def test_a_release_names_the_files_to_verify(projects: dict[str, Path]) -> None:
     # A project that no registry delivers verifies each asset, those of its own
     # scripts/release-assets.sh too, such as the zip of a browser extension.
     generic = security("generic")
-    assert "gh attestation verify <asset>" in generic
+    assert (
+        "--pattern 'demo-project.spdx.json'\ngh attestation verify demo-project.spdx.json"
+    ) in generic
+    # A name in < and > is a redirection of the shell, so no command holds one.
+    for kind in KINDS:
+        for block in re.findall(r"```sh\n(.*?)```", security(kind), re.DOTALL):
+            assert not re.search(r"<\w+>", block), kind
     assert "those that the project builds itself with `scripts/release-assets.sh`" in (
         generic
     )
@@ -12843,8 +12868,7 @@ def test_a_package_that_publishes_nowhere_speaks_of_no_registry(
         assert word not in what_a_project_says_of_its_delivery(nowhere), word
     # The commands that hold for any asset, as for a project that has no package.
     security = (nowhere / "SECURITY.md").read_text(encoding="utf-8")
-    assert "--pattern '<asset>'" in security
-    assert "gh attestation verify <asset> --repo" in security
+    assert ".spdx.json'\ngh attestation verify " in security
     contributing = (nowhere / "CONTRIBUTING.md").read_text(encoding="utf-8")
     assert "creates the release with its SBOM and signed provenance." in contributing
     # Its social preview installs it from GitHub.
@@ -12869,6 +12893,61 @@ def test_a_package_that_publishes_nowhere_speaks_of_no_registry(
     assert registry not in settings(nowhere)["repository"]["topics"]
     answers = (nowhere / ".copier-answers.yml").read_text(encoding="utf-8")
     assert load_yaml(answers)["publish_package"] is False
+
+
+def test_a_python_package_that_publishes_nowhere_says_how_to_install_it(
+    tmp_path: Path, projects: dict[str, Path]
+) -> None:
+    # pip builds it from the tag of a release; no registry has it.
+    nowhere = package_that_publishes_nowhere(tmp_path, "python-package")
+    install = "pip install git+https://github.com/Dennis-Otto/demo-project@vX.Y.Z\n"
+    for project, said in ((nowhere, True), (projects["python-package"], False)):
+        readme = (project / "README.md").read_text(encoding="utf-8")
+        assert (f"## Installation\n\n```sh\n{install}```\n" in readme) is said
+        assert "Describe here how to use the project." not in readme
+
+
+@pytest.mark.parametrize(
+    ("homepage", "package", "project"),
+    [
+        (
+            "https://octo-org.github.io/demo-project/",
+            "https://octo-org.github.io/demo-project/",
+            "https://octo-org.github.io/demo-project/",
+        ),
+        (
+            "",
+            "https://github.com/octo-org/demo-project#readme",
+            "https://github.com/octo-org/demo-project",
+        ),
+    ],
+)
+def test_npm_and_pypi_link_the_website_of_a_package(
+    tmp_path: Path, homepage: str, package: str, project: str
+) -> None:
+    answers: dict[str, Any] = {
+        "owner": "octo-org",
+        "project_name": "Demo Project",
+        "description": "A demo",
+        "homepage": homepage,
+    }
+    node = render(
+        tmp_path / "node", only=["package.json"], project_type="node-package", **answers
+    )
+    manifest = json.loads((node / "package.json").read_text(encoding="utf-8"))
+    assert manifest["homepage"] == package
+    python = render(
+        tmp_path / "python",
+        only=["pyproject.toml"],
+        project_type="python-package",
+        **answers,
+    )
+    urls = tomllib.loads((python / "pyproject.toml").read_text(encoding="utf-8"))
+    assert urls["project"]["urls"]["Homepage"] == project
+    # Beside the website, both name the repository.
+    repository = "https://github.com/octo-org/demo-project"
+    assert manifest["repository"]["url"] == f"git+{repository}.git"
+    assert urls["project"]["urls"]["Repository"] == repository
 
 
 def test_a_node_package_that_publishes_nowhere_is_private(
@@ -13714,21 +13793,39 @@ def test_an_update_of_playwright_gives_npm_no_release_age(
     assert not [message for message in remapped if "before" in message]
 
 
-def group_of(rules: list[dict[str, Any]], name: str, dep_type: str) -> Any:
-    # The groupName of a minor update of the npm package `name` of the dependency type
-    # `dep_type`, from the rules of Renovate in their order; a rule with a match of
-    # another kind, such as of a file, is left out.
+def group_of(
+    rules: list[dict[str, Any]],
+    name: str,
+    dep_type: str,
+    datasource: str = "npm",
+    manager: str = "npm",
+    file: str = "package.json",
+) -> Any:
+    # The groupName of a minor update of the package `name` of the dependency type
+    # `dep_type` in `file`, from the rules of Renovate in their order; a rule with a
+    # match of another kind, such as of the name of a dependency, is left out.
     group = None
     for rule in rules:
         matches = {key for key in rule if key.startswith("match")}
         known = {"matchManagers", "matchDepTypes", "matchPackageNames"}
-        if matches - known - {"matchUpdateTypes"} or "groupName" not in rule:
+        known |= {"matchUpdateTypes", "matchDatasources", "matchFileNames"}
+        if matches - known or "groupName" not in rule:
             continue
-        if "npm" not in rule.get("matchManagers", ["npm"]):
+        if manager not in rule.get("matchManagers", [manager]):
+            continue
+        if datasource not in rule.get("matchDatasources", [datasource]):
             continue
         if dep_type not in rule.get("matchDepTypes", [dep_type]):
             continue
         if "minor" not in rule.get("matchUpdateTypes", ["minor"]):
+            continue
+        # As Renovate reads a list of patterns: one with ! must not match, and one
+        # without it has to when there are any.
+        files = rule.get("matchFileNames", [file])
+        wanted = [pattern for pattern in files if not pattern.startswith("!")]
+        if wanted and not any(fnmatch.fnmatchcase(file, item) for item in wanted):
+            continue
+        if any(fnmatch.fnmatchcase(file, item[1:]) for item in files if item[0] == "!"):
             continue
         patterns = rule.get("matchPackageNames", [name])
         if any(fnmatch.fnmatchcase(name, pattern) for pattern in patterns):
@@ -13774,6 +13871,38 @@ def test_playwright_leaves_the_group_of_the_npm_tools(
         "matchUpdateTypes": ["minor", "patch"],
         "groupName": "Playwright of the Electron apps",
     }
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_an_image_of_playwright_moves_with_the_package_that_drives_it(
+    projects: dict[str, Path], kind: str
+) -> None:
+    # An image holds the browsers of one release, which only the package of the same
+    # release starts: in two pull requests, each fails until the other one has merged,
+    # so four repositories wrote these groups by hand. Playwright for Python has
+    # releases that Node never had, so one group of both would never agree.
+    text = (projects[kind] / ".github/renovate-blueprint.json5").read_text("utf-8")
+    rules = renovate_rules(text)["packageRules"]
+
+    def image(name: str, file: str = "tests/e2e/run.sh") -> Any:
+        return group_of(rules, name, "", "docker", "custom.regex", file)
+
+    def package(name: str, *found: str) -> Any:
+        return group_of(rules, name, "devDependencies", *found)
+
+    for name in ("playwright", "playwright-core", "@playwright/test"):
+        assert package(name) == "Playwright", name
+    assert image("mcr.microsoft.com/playwright") == "Playwright"
+    lock = "tests/e2e/requirements-browser.txt"
+    python = package("playwright", "pypi", "pip-compile", lock)
+    assert python == "Playwright for Python"
+    assert image("mcr.microsoft.com/playwright/python") == python
+    # The picture of the blueprint comes with the Playwright of the blueprint, and any
+    # other image or tool stays in its group.
+    social = ".github/social-preview/Dockerfile"
+    assert image("mcr.microsoft.com/playwright/python", social) == "the images"
+    assert image("ghcr.io/paperless-ngx/paperless-ngx") == "the images"
+    assert package("pytest", "pypi", "pip-compile", lock) in (None, "the Python tools")
 
 
 # It asks Git for the files of the repository, which the copy of the mutation tests
@@ -15596,6 +15725,10 @@ def test_the_tests_of_a_nextcloud_app_run_in_a_new_random_order(
     assert root.get("beStrictAboutOutputDuringTests") == "true"
     assert root.get("failOnRisky") == "true"
     assert root.get("failOnPhpunitDeprecation") == "true"
+    # No limit of PHP on their memory, as in the CI: its own of 128 MB stops the tests
+    # of a larger app with their coverage on the machine of a contributor.
+    [limit] = root.findall("php/ini[@name='memory_limit']")
+    assert limit.get("value") == "-1"
     # How to run an order again, which PHPUnit names as it starts.
     contributing = (project / "CONTRIBUTING.md").read_text(encoding="utf-8")
     assert "`vendor/bin/phpunit --random-order-seed 1734`" in contributing
@@ -20977,6 +21110,18 @@ EXTENSION_FILES = [
 ]
 
 
+@pytest.mark.parametrize("kind", NODE)
+def test_no_script_calls_what_it_looks_up_by_a_name_from_outside(
+    projects: dict[str, Path], kind: str
+) -> None:
+    # CodeQL raises a high alert for such a call without a check that the value is a
+    # function (js/unvalidated-dynamic-method-call), and the rules of main let no pull
+    # request with a high alert merge: the first one of every new Chrome extension.
+    for path in (projects[kind] / "scripts").glob("*.mjs"):
+        script = path.read_text(encoding="utf-8")
+        assert not re.search(r"\.get\([^()]*\)(\?\.)?\(", script), path.name
+
+
 @pytest.mark.parametrize("kind", KINDS)
 def test_only_a_chrome_extension_delivers_to_the_chrome_web_store(
     projects: dict[str, Path], kind: str
@@ -21161,6 +21306,60 @@ def test_chrome_for_testing_takes_only_a_version_and_an_address_of_its_list(
     assert len(downloads) == 1, calls
     assert not any(call.startswith("unzip ") for call in calls)
     assert not folder.exists()
+
+
+def test_chrome_for_testing_downloads_again_what_a_stopped_run_left_in_part(
+    projects: dict[str, Path], tmp_path: Path
+) -> None:
+    version = "150.0.7300.10"
+    url = f"{CHROME_STORAGE}/{version}/linux64/chrome-linux64.zip"
+    download = {"platform": "linux64", "url": url}
+    stable = {"version": version, "downloads": {"chrome": [download]}}
+    listing = tmp_path / "list.json"
+    listing.write_text(json.dumps({"channels": {"Stable": stable}}), encoding="utf-8")
+    chrome = tmp_path / f"cache/{version}/chrome-linux64/chrome"
+    # What a run that was stopped as it unpacked the zip left: the program, without
+    # the files that it starts with.
+    chrome.parent.mkdir(parents=True)
+    chrome.write_text("#!/bin/sh\n", encoding="utf-8")
+    chrome.chmod(0o755)
+    stubs = {
+        "curl": """\
+while (($# > 1)); do
+  if [[ "$1" == --output ]]; then output="$2"; fi
+  shift
+done
+case "$1" in
+*.json) cp "$LIST" "$output" ;;
+*) echo zip > "$output" ;;
+esac
+""",
+        "unzip": """\
+mkdir -p "$4/chrome-linux64"
+printf '#!/bin/sh\\n' > "$4/chrome-linux64/chrome"
+chmod +x "$4/chrome-linux64/chrome"
+echo data > "$4/chrome-linux64/icudtl.dat"
+""",
+        "uname": 'if [[ "$1" == -s ]]; then echo Linux; else echo x86_64; fi\n',
+    }
+
+    def downloads(folder: str) -> int:
+        (tmp_path / folder).mkdir()
+        result, calls = run_workflow_step(
+            tmp_path / folder,
+            f'bash scripts/chrome-for-testing.sh Stable "{chrome.parents[2].as_posix()}"\n',
+            projects["chrome-extension"],
+            stubs,
+            LIST=listing.as_posix(),
+        )
+        assert result.returncode == 0, result.stderr
+        assert result.stdout == f"{chrome.as_posix()}\n"
+        return sum(call.startswith("curl ") and call.endswith(url) for call in calls)
+
+    assert downloads("first") == 1
+    assert (chrome.parent / "icudtl.dat").is_file()
+    # A whole one is used again.
+    assert downloads("second") == 0
 
 
 @pytest.mark.parametrize("kind", ["node-package", "chrome-extension"])
@@ -21473,9 +21672,11 @@ def test_only_an_electron_app_builds_its_installers(
     # What electron-builder writes never reaches git.
     ignored = (project / ".gitignore").read_text(encoding="utf-8").split("\n")
     assert "/release/" in ignored
-    # The page of the installers, and its place in the menu of the website.
+    # The page of the installers, and its place in the menu of the website. Since macOS
+    # 15, only the settings of the system let an unsigned app through.
     releases = (project / "docs/releases.md").read_text(encoding="utf-8")
     assert "## Try the installers once" in releases
+    assert "*System Settings → Privacy & Security* with *Open Anyway*" in releases
     site = (project / "mkdocs.yml").read_text(encoding="utf-8")
     assert "Releases and installers: releases.md" in site
     security = (project / "SECURITY.md").read_text(encoding="utf-8")
@@ -21484,15 +21685,19 @@ def test_only_an_electron_app_builds_its_installers(
 
 # Playwright as far as scripts/e2e-app.mjs uses it: it makes playwright-artifacts-XXXXXX
 # in the temp folder for each app that it starts, and removes it only once the
-# processes of the app have ended, after close() has answered.
+# processes of the app have ended, after close() has answered. The app writes its
+# settings into the folder that it gets for its data, and keeps its arguments.
 FAKE_PLAYWRIGHT = """\
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
 export const _electron = {
-  async launch() {
+  async launch({ args }) {
     const artifacts = mkdtempSync(path.join(tmpdir(), "playwright-artifacts-"));
+    const [, data] = args.join("\\n").match(/^--user-data-dir=(.+)$/m);
+    writeFileSync(path.join(data, "settings.json"), "{}");
+    writeFileSync("arguments.json", JSON.stringify(args));
     const page = {
       async waitForLoadState() {},
       async evaluate() {
@@ -21554,6 +21759,11 @@ def test_the_end_to_end_test_of_an_electron_app_leaves_no_temp_folder(
     # its folder, as one that passes does.
     assert result.returncode == (1 if fails else 0), result.stderr
     assert ("The greeting is missing." in result.stderr) == fails
+    # The app keeps its data in a folder of the run, which goes with it, and never
+    # touches the settings of the app that its developer uses.
+    app, data = json.loads((tmp_path / "arguments.json").read_text("utf-8"))
+    assert app == "."
+    assert Path(data.removeprefix("--user-data-dir=")).parent == temp
     assert list(temp.iterdir()) == []
 
 
@@ -34406,6 +34616,17 @@ PARTS_IN_THEIR_SECTIONS = {
         "Within a few minutes, the issue assistant labels a new issue",
         "- **Questions** mark the issue as waiting for you.",
     ),
+    ownership.SECURITY_START: (
+        "Reporting a vulnerability",
+        "Include the affected release, the set-up, reproduction steps",
+        "## What happens next",
+    ),
+    ownership.DECISIONS_START: (
+        "Decisions",
+        "Decisions are discussed in public issues and pull requests",
+        "## Reviews",
+    ),
+    ownership.IGNORED_START: ("", "/.cache/", "# The bytecode of Python"),
 }
 
 
@@ -34424,7 +34645,7 @@ def test_each_part_of_the_project_is_empty_in_its_section_between_blank_lines(
         section, before, after = PARTS_IN_THEIR_SECTIONS[start]
         if section:
             assert f"\n{start}\n" in section_of(text, f"## {section}"), start
-        else:
+        elif name != ownership.IGNORED:
             assert text.index(start) < text.index("\n## ")
         place = lines.index(start)
         assert lines[place - 2].startswith(before), start
@@ -34444,7 +34665,8 @@ def test_every_part_of_the_template_has_its_notice() -> None:
         lines = path.read_text(encoding="utf-8", errors="replace").split("\n")
         starts = [line for line in lines if "and every update of the blueprint" in line]
         for start in starts:
-            end = start.split(" starts below ")[0] + " ends above this line. -->"
+            closes = " -->" if start.startswith("<!-- ") else ""
+            end = f"{start.split(' starts below ')[0]} ends above this line.{closes}"
             assert end in lines, start
             name = path.relative_to(ROOT / "template").as_posix().removesuffix(".jinja")
             found.setdefault(name, []).append((start, end))
@@ -34681,7 +34903,9 @@ def test_the_rules_for_agents_name_the_part_of_the_guide(
         " website and its releases goes between the two marked lines of its part in"
         " `CONTRIBUTING.md`" in agents
     )
-    assert "These six parts are the only lines of the two files that belong" in agents
+    assert "These nine parts are the only lines of the five files that belong" in agents
+    for name in ownership.PARTS:
+        assert f"`{name}`" in agents, name
     assert "`# zizmor: ignore[<audit>]` and the reason" in agents
     assert "the only lines of that file that belong to the project" not in agents
 

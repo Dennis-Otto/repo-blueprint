@@ -12,6 +12,9 @@ Please do not open a public issue, discussion or pull request for a suspected vu
 
 Include the affected release, the set-up, reproduction steps and the potential impact. Reports in English or German are welcome.
 
+<!-- The text of this project about its security starts below this line, and every update of the blueprint keeps it. -->
+<!-- The text of this project about its security ends above this line. -->
+
 ## What happens next
 
 | Step | Target |
@@ -88,8 +91,8 @@ gh attestation verify ./*.zip --repo {= owner =}/{= project_slug =} --signer-wor
 gh release download vX.Y.Z --repo {= owner =}/{= project_slug =} --pattern '*-win-x64.exe'
 gh attestation verify ./*-win-x64.exe --repo {= owner =}/{= project_slug =} --signer-workflow {= owner =}/{= project_slug =}/.github/workflows/build-release.yml --source-ref refs/heads/main --deny-self-hosted-runners[% elif publish_to == 'ghcr' %]
 gh attestation verify oci://ghcr.io/{= owner | lower =}/{= project_slug =}:X.Y.Z --repo {= owner =}/{= project_slug =} --signer-workflow {= owner =}/{= project_slug =}/.github/workflows/build-image.yml --source-ref refs/heads/main --deny-self-hosted-runners[% else %]
-gh release download vX.Y.Z --repo {= owner =}/{= project_slug =} --pattern '<asset>'
-gh attestation verify <asset> --repo {= owner =}/{= project_slug =} --signer-workflow {= owner =}/{= project_slug =}/.github/workflows/build-release.yml --source-ref refs/heads/main --deny-self-hosted-runners[% endif %]
+gh release download vX.Y.Z --repo {= owner =}/{= project_slug =} --pattern '{= project_slug =}.spdx.json'
+gh attestation verify {= project_slug =}.spdx.json --repo {= owner =}/{= project_slug =} --signer-workflow {= owner =}/{= project_slug =}/.github/workflows/build-release.yml --source-ref refs/heads/main --deny-self-hosted-runners[% endif %]
 ```
 
 `--signer-workflow` accepts only the provenance of the workflow that builds the release, `--source-ref` only that of a run for `main`, the only branch whose runs make releases, and `--deny-self-hosted-runners` only that of a runner of GitHub: an attestation that another workflow, another branch or a machine of someone else made for this repository fails.

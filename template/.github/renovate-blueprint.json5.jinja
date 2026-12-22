@@ -579,16 +579,6 @@
       groupName: "the npm tools",
     },
     {
-      // The packages of Playwright come without the week (decision 0168), and in the
-      // group of the npm tools Renovate gave npm the week of another tool as --before:
-      // npm found no Playwright that old, installed every tool again without
-      // --before and warned of it. In a group of their own, npm gets no --before.
-      matchManagers: ["npm"],
-      matchPackageNames: ["playwright", "playwright-core", "@playwright/**"],
-      matchUpdateTypes: ["minor", "patch"],
-      groupName: "Playwright",
-    },
-    {
       // The types follow the Node version of .nvmrc, not the newest Node.
       matchDepNames: ["@types/node"],
       matchUpdateTypes: ["major"],
@@ -624,5 +614,26 @@
       semanticCommitType: "fix",
     },
 [%- endif %]
+    {
+      // An image of Playwright holds the browsers of one release, which only the
+      // package of the same release starts, so both move in one pull request, those of
+      // Node here and those of Python below: Playwright for Python has releases of its
+      // own, and one group of both languages would hold two versions. The packages come
+      // without the week (decision 0168), and beside the npm tools Renovate gave npm the
+      // week of another tool as --before: npm found no Playwright that old, installed
+      // every tool again without --before and warned of it. In a group of their own,
+      // npm gets no --before.
+      matchDatasources: ["docker", "npm"],
+      matchPackageNames: ["mcr.microsoft.com/playwright", "playwright", "playwright-core", "@playwright/**"],
+      groupName: "Playwright",
+    },
+    {
+      // Not the image of the social preview, which the blueprint brings with its own
+      // Playwright and which moves with the other images.
+      matchDatasources: ["docker", "pypi"],
+      matchPackageNames: ["mcr.microsoft.com/playwright/python", "playwright"],
+      matchFileNames: ["!.github/social-preview/**"],
+      groupName: "Playwright for Python",
+    },
   ],
 }

@@ -12,7 +12,7 @@
   "private": true,
 [%- endif %]
   "description": {= description | to_json(ensure_ascii=False) =},
-  "homepage": "https://github.com/{= owner =}/{= project_slug =}#readme",
+  "homepage": {= (homepage or 'https://github.com/' ~ owner ~ '/' ~ project_slug ~ '#readme') | to_json =},
   "bugs": {
     "url": "https://github.com/{= owner =}/{= project_slug =}/issues"
   },
