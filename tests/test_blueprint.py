@@ -32,8 +32,10 @@ from blueprint.checklist import (
     Step,
     best_practices,
     bot_tools_allowed,
+    applied_step,
     change_answer,
     checklist,
+    describe_steps,
     moved_step,
     release_app_name,
     renovate,
@@ -5602,6 +5604,54 @@ def test_one_badge_of_openssf_best_practices_leads_to_the_other(
     ]
 
 
+@pytest.mark.parametrize(
+    ("other", "done"),
+    [
+        (None, None),
+        # A setting that every plan offers is open, whatever the plan lacks beside it.
+        (Drift("variable PUBLISH_TO", "pypi", None), False),
+        (Drift("security.dependabot_alerts", True, False), False),
+        # What only a person sets has a step of its own.
+        (
+            Drift("secret KEY of release", "set", "missing", manual="gh secret set"),
+            None,
+        ),
+    ],
+    ids=["the plan alone", "a variable", "a switch", "a secret"],
+)
+def test_a_private_repository_lacks_more_than_its_plan(
+    other: Drift | None, done: bool | None
+) -> None:
+    drift = [
+        Drift("ruleset Protect main", "present", "missing"),
+        Drift("pages", "on", "off"),
+        *([other] if other else []),
+    ]
+
+    assert applied_step(drift, private=True).done is done
+    # A public repository has the rulesets and the website, whatever the plan.
+    assert applied_step(drift).done is False
+
+
+def test_a_step_that_is_done_says_nothing_more() -> None:
+    steps = [
+        Step("One", True, "how"),
+        Step("Two", False, "first\nsecond"),
+        Step("Three", None, "look"),
+        Step("Four", False),
+    ]
+
+    assert describe_steps(steps).splitlines() == [
+        "  ✔ One",
+        "  ✘ Two",
+        "      first",
+        "      second",
+        "  · Three",
+        "      look",
+        "  ✘ Four",
+    ]
+
+
 def test_the_checklist_leaves_a_switch_that_github_keeps_off_neutral(
     github: FakeGitHub,
     root: Path,
@@ -5986,6 +6036,20 @@ def test_the_checklist_links_the_mend_app_and_leaves_its_rule_to_the_blueprint(
         "https://github.com/apps/renovate/installations/new",
     ]
     assert not [path for _, path in github.calls if path.startswith("users/")]
+
+
+def test_a_repository_that_took_the_mend_app_needs_no_release_app_for_it(
+    github: FakeGitHub, root: Path
+) -> None:
+    (root / ".copier-answers.yml").write_text(
+        "renovate_runner: mend\n", encoding="utf-8"
+    )
+
+    step = renovate(Api(github), REPO, root, no_app=True)
+
+    # The answer is given: nothing to change, only the app to install.
+    assert step == renovate(Api(github), REPO, root)
+    assert "--data renovate_runner=mend" not in step.how
 
 
 @pytest.mark.parametrize(
