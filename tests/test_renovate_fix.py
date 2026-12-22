@@ -23,7 +23,7 @@ from shell import BASH
 
 from blueprint import cli, renovate_fix
 from blueprint.checklist import Step, renovate_fix_step
-from blueprint.fixes import OPT_OUT, blob_sha
+from blueprint.fixes import MOST_BYTES, OPT_OUT, blob_sha
 from blueprint.github import Api
 from blueprint.overrides import FOOTER
 from blueprint.pr_report import END, START, override_of
@@ -35,7 +35,6 @@ from blueprint.renovate_fix import (
     ENGINE_JOB,
     ENGINE_STEP,
     MARK,
-    MOST_BYTES,
     MOST_FILES,
     MOST_LINES,
     MOST_PER_DAY,
