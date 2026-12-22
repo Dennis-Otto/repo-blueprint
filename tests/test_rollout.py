@@ -526,6 +526,82 @@ def test_a_repository_that_fails_holds_up_none_after_it(rollout: Rollout) -> Non
     assert started == ["o/a", "o/b", "o/b", "o/b", "o/c"]
 
 
+def check_run(status: str, conclusion: str = "") -> dict[str, str]:
+    return {"__typename": "CheckRun", "status": status, "conclusion": conclusion}
+
+
+def commit_status(state: str) -> dict[str, str]:
+    return {"__typename": "StatusContext", "state": state}
+
+
+PASSED = "The checks of its update pull request passed."
+FAILED = "The checks of its update pull request failed; it waits for the maintainer."
+
+
+@pytest.mark.skipif(shutil.which("jq") is None, reason="the filter of gh needs jq")
+@pytest.mark.parametrize(
+    ("state", "checks", "looks", "summary"),
+    [
+        (
+            "OPEN",
+            [
+                check_run("COMPLETED", "SUCCESS"),
+                check_run("COMPLETED", "SKIPPED"),
+                check_run("COMPLETED", "NEUTRAL"),
+                commit_status("SUCCESS"),
+            ],
+            0,
+            PASSED,
+        ),
+        ("OPEN", [check_run("COMPLETED", "FAILURE")], 0, FAILED),
+        ("OPEN", [commit_status("ERROR")], 0, FAILED),
+        # A check that waits or runs decides later, whatever the others say, and so
+        # does a pull request whose checks haven't started.
+        (
+            "OPEN",
+            [check_run("COMPLETED", "FAILURE"), check_run("QUEUED")],
+            15,
+            "still ran after 15 minutes",
+        ),
+        ("OPEN", [commit_status("EXPECTED")], 15, "still ran after 15 minutes"),
+        ("OPEN", [], 15, "still ran after 15 minutes"),
+        ("MERGED", [check_run("IN_PROGRESS")], 0, "No update pull request is open"),
+    ],
+)
+def test_the_checks_of_an_update_are_read_as_github_lists_them(
+    rollout: Rollout,
+    state: str,
+    checks: list[dict[str, str]],
+    looks: int,
+    summary: str,
+) -> None:
+    # With the filter of the workflow, which the tests below replace by its outcome.
+    pull = {
+        "state": state,
+        "statusCheckRollup": checks,
+        "url": "https://github.com/o/b/pull/9",
+    }
+    rollout.first = [Answer(r"pr view .*", json=pull)]
+    found = workflow_steps.step(
+        "rollout.yml",
+        "rollout",
+        "Wait for the blueprint bot, and for the checks of its pull request",
+    )
+
+    result = rollout.run(
+        "Wait for the blueprint bot",
+        REPOSITORY="o/b",
+        RUN="",
+        LAST="false",
+        CHECKS=found["env"]["CHECKS"],
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert summary in result.summary
+    assert slept(result) == ["sleep 60"] * looks
+    assert ("::warning::" in result.stdout) == (summary == FAILED)
+
+
 def wait(rollout: Rollout, run: str = "123", last: str = "false") -> StepResult:
     return rollout.run(
         "Wait for the blueprint bot",

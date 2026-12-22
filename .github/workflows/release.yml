@@ -49,9 +49,14 @@ on:
 
 permissions: {}
 
+# One run at a time, each in its turn, first in, first out: without the queue, GitHub
+# keeps one waiting run and cancels it for the next, so a merge during a release, whose
+# build takes up to an hour, took the place of the daily run, or of one started by hand
+# to release at once (decision 0076).
 concurrency:
   group: release
   cancel-in-progress: false
+  queue: max
 
 # The GitHub CLI of the jobs sends no telemetry to GitHub.
 env:
@@ -372,7 +377,22 @@ jobs:
         run: |
           set -euo pipefail
           version="$(jq -r '.["."]' .release-please-manifest.json)"
-          draft="$(gh release view "v$version" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null || true)"
+          # gh says "release not found" where there is none. GitHub fails for a moment
+          # now and then, so it asks three times; without an answer the job fails, as it
+          # would otherwise end green and leave the draft as it is.
+          draft=""
+          for attempt in 1 2 3; do
+            if draft="$(gh release view "v$version" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2> "$RUNNER_TEMP/error")" ||
+              grep -qF "release not found" "$RUNNER_TEMP/error"; then
+              break
+            fi
+            cat "$RUNNER_TEMP/error" >&2
+            if ((attempt == 3)); then
+              echo "::error::GitHub didn't say whether v$version is still a draft that this run has to finish. Run the job again."
+              exit 1
+            fi
+            sleep $((attempt * 10))
+          done
           if [[ "$draft" != true ]]; then
             echo "No draft of v$version to finish."
             exit 0

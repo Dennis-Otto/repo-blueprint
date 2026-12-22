@@ -12008,17 +12008,23 @@ def test_actionlint_knows_the_next_runner() -> None:
 
 
 @pytest.mark.parametrize("kind", KINDS)
-def test_actionlint_ignores_only_the_queue_of_the_issue_assistant(
+def test_actionlint_ignores_only_the_queue_of_three_workflows(
     projects: dict[str, Path], kind: str
 ) -> None:
     config = (projects[kind] / ".github/actionlint.yaml").read_text(encoding="utf-8")
     assert config == (ROOT / ".github/actionlint.yaml").read_text(encoding="utf-8")
-    # actionlint 1.7.12 doesn't know the queue of a concurrency group, which the issue
-    # assistant uses since 1.3.0: only that message, and only in its workflow.
+    # actionlint 1.7.12 doesn't know the queue of a concurrency group: only that
+    # message, and only in the workflows that have one.
     paths = config[config.index("\npaths:\n") + 1 :]
     assert paths.startswith(
-        "paths:\n  .github/workflows/issue-assistant.yml:\n    ignore:\n"
+        "paths:\n  .github/workflows/{issue-assistant,publish-store,release}.yml:\n"
+        "    ignore:\n"
     )
+    assert {
+        path.stem
+        for path in (ROOT / ".github/workflows").glob("*.yml")
+        if "\n  queue: max\n" in path.read_text(encoding="utf-8")
+    } == {"issue-assistant", "publish-store", "release"}
     ignored = [
         line.strip() for line in paths.splitlines() if line.strip().startswith("- ")
     ]
@@ -19325,7 +19331,7 @@ PARTS = {
         "dco",
         "ownership",
     ],
-    "conventional title": ["conventional title", "changelog"],
+    "conventional title": ["conventional title", "labels of the title", "changelog"],
     "home-assistant": ["hacs", "hassfest", "oldest-home-assistant"],
     "dependency-review": [
         "dependency-review",
@@ -22384,6 +22390,73 @@ def test_the_state_of_the_store_decides_what_a_run_delivers(
         "How to fix a problem of the store: https://example.org/releases.md"
         "#when-a-run-fails"
     ) in summary or not fails
+
+
+LATEST_TAG = "release view --json tagName --jq .tagName"
+
+
+def find_the_latest_release(
+    tmp_path: Path, *answers: Answer, tag: str = ""
+) -> workflow_steps.StepResult:
+    return workflow_steps.run_step(
+        tmp_path,
+        "publish-store.yml",
+        "status",
+        "Find the latest release",
+        answers=[
+            *answers,
+            Answer(
+                r"release view v1\.2\.3 --json isDraft,isPrerelease .*", "release\n"
+            ),
+        ],
+        env={"INPUT_TAG": tag},
+        stubs={"sleep": workflow_steps.recording("sleep")},
+    )
+
+
+@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+def test_the_store_gets_the_latest_release_or_the_tag_of_a_person(
+    tmp_path: Path,
+) -> None:
+    down = Answer(re.escape(LATEST_TAG), err="HTTP 502\n", code=1, once=True)
+    latest = find_the_latest_release(
+        tmp_path / "latest", down, workflow_steps.exact(LATEST_TAG, "v1.2.3\n")
+    )
+    assert latest.returncode == 0, latest.stderr
+    assert latest.outputs == {"tag": "v1.2.3", "explicit": ""}
+    assert latest.stubbed == ["sleep 10"]
+
+    given = find_the_latest_release(tmp_path / "given", tag="v1.2.3")
+    assert given.returncode == 0, given.stderr
+    assert given.outputs == {"tag": "v1.2.3", "explicit": "true"}
+    assert LATEST_TAG not in given.commands
+
+
+@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+def test_the_store_tells_an_outage_from_a_repository_without_a_release(
+    tmp_path: Path,
+) -> None:
+    # An error of GitHub counted as no release: the run of a release ended green, and
+    # the store didn't get it.
+    none = find_the_latest_release(
+        tmp_path / "none",
+        Answer(re.escape(LATEST_TAG), err="release not found\n", code=1),
+    )
+    assert none.returncode == 0, none.stderr
+    assert none.outputs == {}
+    assert none.summary == "The repository has no release yet.\n"
+    assert none.stubbed == []
+
+    down = find_the_latest_release(
+        tmp_path / "down", Answer(re.escape(LATEST_TAG), err="HTTP 502\n", code=1)
+    )
+    assert down.returncode == 1
+    assert down.outputs == {}
+    assert (
+        "::error title=Chrome Web Store::GitHub didn't name the latest release"
+        in down.stdout
+    )
+    assert down.stubbed == ["sleep 10", "sleep 20"]
 
 
 def test_the_store_workflow_signs_in_alike_and_only_where_it_talks_to_the_store() -> (
@@ -27240,7 +27313,8 @@ ON_PUSH_TO_MAIN = {
         "settings.yml",
     },
     # They publish, commit or change GitHub, the website and the release among them:
-    # a run that started ends, and only the newest of those that wait for it runs.
+    # a run that started ends, and only the newest of those that wait for it runs, but
+    # for the release, where each run has its turn.
     "waits": {"diagrams.yml", "docs.yml", "labels.yml", "release.yml"},
     # A push of a few files starts them, or their jobs wait for each other on their
     # own; OpenSSF Scorecard publishes its results, in one short job. Downstream runs
@@ -34661,24 +34735,84 @@ def test_a_release_left_as_a_draft_is_finished_by_hand_or_by_a_second_try() -> N
         assert "steps.resume.outputs." in job["outputs"][output], output
 
 
-@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
-def test_a_second_try_of_a_release_takes_up_its_draft(tmp_path: Path) -> None:
-    done = workflow_steps.run_step(
+def test_no_merge_takes_the_place_of_a_waiting_release() -> None:
+    # GitHub keeps one waiting run for each group without a queue: a merge during the
+    # release of homedarts-for-autodarts on 2026-12-21 cancelled its daily run, and it
+    # would cancel one that a person started to release at once.
+    for name, group in (
+        ("release.yml", "release"),
+        ("publish-store.yml", "chrome-web-store"),
+    ):
+        assert workflow_steps.workflow(name)["concurrency"] == {
+            "group": group,
+            "cancel-in-progress": False,
+            "queue": "max",
+        }, name
+
+
+TAKE_UP_THE_DRAFT = "Take up a release that an earlier run left as a draft"
+IS_DRAFT = r"release view v1\.2\.3 --repo o/r --json isDraft --jq \.isDraft"
+
+
+def take_up_the_draft(tmp_path: Path, *answers: Answer) -> workflow_steps.StepResult:
+    return workflow_steps.run_step(
         tmp_path,
         "release.yml",
         "release-please",
-        "Take up a release that an earlier run left as a draft",
+        TAKE_UP_THE_DRAFT,
         answers=[
-            Answer(
-                r"release view v1\.2\.3 --repo o/r --json isDraft --jq \.isDraft",
-                "true\n",
-            ),
+            *answers,
             Answer(r"api repos/o/r/commits\?path=.+ --jq .+", "abc1234def\n"),
         ],
         env={"GITHUB_SHA": "fed4321cba"},
         # The version in the manifest, as jq reads it, also on a machine without jq.
-        stubs={"jq": "echo 1.2.3"},
+        stubs={"jq": "echo 1.2.3", "sleep": workflow_steps.recording("sleep")},
     )
+
+
+@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+@pytest.mark.parametrize(
+    "answer",
+    [
+        Answer(IS_DRAFT, "false\n"),
+        Answer(IS_DRAFT, err="release not found\n", code=1),
+    ],
+)
+def test_a_run_without_a_draft_has_none_to_finish(
+    tmp_path: Path, answer: Answer
+) -> None:
+    done = take_up_the_draft(tmp_path, answer)
+
+    assert done.returncode == 0, done.stderr
+    assert done.stdout == "No draft of v1.2.3 to finish.\n"
+    assert done.outputs == {}
+    assert len(done.calls) == 1
+
+
+@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+def test_an_outage_leaves_no_draft_behind_a_green_run(tmp_path: Path) -> None:
+    # A second try runs when GitHub failed the first, often in the same outage: it took
+    # an error of GitHub for no draft and ended green, and the release stayed a draft.
+    down = "gh: Bad Gateway (HTTP 502)\n"
+    again = take_up_the_draft(
+        tmp_path / "again",
+        Answer(IS_DRAFT, err=down, code=1, once=True),
+        Answer(IS_DRAFT, "true\n"),
+    )
+    assert again.returncode == 0, again.stderr
+    assert again.outputs["tag"] == "v1.2.3"
+    assert again.stubbed == ["sleep 10"]
+
+    gone = take_up_the_draft(tmp_path / "gone", Answer(IS_DRAFT, err=down, code=1))
+    assert gone.returncode == 1
+    assert gone.outputs == {}
+    assert "::error::GitHub didn't say whether v1.2.3 is still a draft" in gone.stdout
+    assert gone.stubbed == ["sleep 10", "sleep 20"]
+
+
+@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+def test_a_second_try_of_a_release_takes_up_its_draft(tmp_path: Path) -> None:
+    done = take_up_the_draft(tmp_path, Answer(IS_DRAFT, "true\n"))
 
     assert done.returncode == 0, done.stderr
     assert done.outputs["tag"] == "v1.2.3"

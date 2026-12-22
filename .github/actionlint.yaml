@@ -7,10 +7,10 @@ self-hosted-runner:
     # this version of actionlint does not know yet either.
     - ubuntu-26.04
 paths:
-  .github/workflows/issue-assistant.yml:
+  .github/workflows/{issue-assistant,publish-store,release}.yml:
     ignore:
       # The runs of one issue wait in line, with the queue of their concurrency group,
-      # which GitHub has documented since 2026-05-07 and actionlint 1.7.12 doesn't
-      # know yet: only that message is ignored, and only in this workflow, as the
-      # set-up of the issue assistant shows.
+      # and so do those of the release and of the Chrome Web Store. GitHub has
+      # documented the queue since 2026-05-07, and actionlint 1.7.12 doesn't know it
+      # yet: only that message is ignored, and only in these workflows.
       - 'unexpected key "queue" for "concurrency" section'

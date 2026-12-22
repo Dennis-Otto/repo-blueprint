@@ -49,9 +49,12 @@ on:
 
 permissions: {}
 
+# One run at a time, each in its turn: without the queue, the run after the next merge
+# would take the place of a waiting one that was started by hand with a tag.
 concurrency:
   group: chrome-web-store
   cancel-in-progress: false
+  queue: max
 
 env:
   # The GitHub CLI would send its telemetry to a host that no job may reach.
@@ -227,8 +230,27 @@ jobs:
           INPUT_TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
-          # The latest release: published, no draft, no prerelease.
-          tag="${INPUT_TAG:-$(gh release view --json tagName --jq .tagName 2>/dev/null || true)}"
+          # The latest release: published, no draft, no prerelease. gh says "release not
+          # found" where there is none. GitHub fails for a moment now and then, so it asks
+          # three times; without an answer the run fails, as it would otherwise end green
+          # and leave the release out of the store.
+          latest() {
+            local attempt
+            for attempt in 1 2 3; do
+              if gh release view --json tagName --jq .tagName 2> "$RUNNER_TEMP/error" ||
+                grep -qF "release not found" "$RUNNER_TEMP/error"; then
+                return 0
+              fi
+              cat "$RUNNER_TEMP/error" >&2
+              ((attempt == 3)) || sleep $((attempt * 10))
+            done
+            return 1
+          }
+          tag="$INPUT_TAG"
+          if [[ -z "$tag" ]] && ! tag="$(latest)"; then
+            echo "::error title=Chrome Web Store::GitHub didn't name the latest release, as in an outage of GitHub. Start the run again, or the daily run delivers the release."
+            exit 1
+          fi
           if [[ -z "$tag" ]]; then
             echo "The repository has no release yet." | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0

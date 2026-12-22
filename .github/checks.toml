@@ -394,6 +394,24 @@ names its own type and only its form differs. The type and the breaking mark dec
 version, so a title that names no type, or a word for one, stays a suggestion, as every
 title does on a pull request from a fork."""
 
+[check."labels of the title"]
+title = "The labels of the title"
+problem = """The title is a Conventional Commit, but the bot couldn't give the pull request
+the labels of its type; the log of the step *Set the labels of the title* has GitHub's
+answer. Most often the repository lacks one of the labels, such as `enhancement` or
+`breaking-change`."""
+why = """The labels sort the pull requests and the issues by their kind of change. An outage
+of GitHub fails nothing: the labels then stay as they are until the next push or edit of
+the title."""
+fix = """Bring the labels of `.github/labels.toml` to the repository, which the workflow
+*Labels* does when a person starts it, and run the check again:"""
+commands = [
+  "gh workflow run labels.yml",
+]
+docs = "https://docs.github.com/en/issues/using-labels-and-milestones-to-track-work/managing-labels"
+autofix = """The labels are settings of the repository, not files of the pull request; the
+Labels workflow applies them after each change of `.github/labels.toml` on `main`."""
+
 [check.changelog]
 title = "The entry in the changelog"
 problem = """A pull request of the type `feat`, `fix` or `perf` changes something for
