@@ -75,7 +75,10 @@ if [[ "$url" != "$storage"* || ! "$url" =~ ^[A-Za-z0-9:/._-]+$ ]]; then
 fi
 
 target="$folder/$version"
-if [[ ! -x "$target/$executable" ]]; then
+# The file that says that the download is whole: a run that was stopped as it unpacked
+# the zip, as by Ctrl+C, leaves a Chrome that lacks some of its files.
+whole="$target/unpacked"
+if [[ ! -x "$target/$executable" || ! -f "$whole" ]]; then
   rm -rf "$target"
   mkdir -p "$target"
   echo "Downloading Chrome for Testing $channel $version for $platform." >&2
@@ -83,5 +86,6 @@ if [[ ! -x "$target/$executable" ]]; then
     --connect-timeout 15 --max-time 600 --output "$target/chrome.zip" "$url"
   unzip -q "$target/chrome.zip" -d "$target"
   rm "$target/chrome.zip"
+  touch "$whole"
 fi
 echo "$target/$executable"

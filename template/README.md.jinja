@@ -55,6 +55,12 @@ Pin the action to the commit hash of a [release](https://github.com/{= repo =}/r
 ```sh
 pip install {= project_slug =}
 ```
+[% elif project_type == 'python-package' %]
+```sh
+pip install git+https://github.com/{= repo =}@vX.Y.Z
+```
+
+Take the version of a [release](https://github.com/{= repo =}/releases) for `vX.Y.Z`; pip builds the package from its tag.
 [% elif publish_to == 'npm' %]
 ```sh
 npm install {= project_slug =}

@@ -32,7 +32,7 @@ A release needs the installers of every system, unless the repository variable `
 The check *installers* of the release pull request builds the installers on Windows, macOS and Linux and starts the installed app there; the pull request of a change builds none, since its check runs the end-to-end test already. `gh workflow run installers.yml --ref BRANCH` builds them for any branch, and each run keeps them for a week as artifacts. After the first release, install it once on each system that the app is for:
 
 - **Windows** warns of an unsigned installer from an unknown publisher with *Windows protected your PC*: *More info*, then *Run anyway*.
-- **macOS** opens no unsigned app by a double-click: open it once with a right-click and *Open*, or allow it under *System Settings → Privacy & Security*. A disk image downloaded with a browser may be marked as damaged; `xattr -dr com.apple.quarantine "/Applications/{= project_name =}.app"` removes the mark.
+- **macOS** opens no unsigned app by a double-click: try it once, then allow it under *System Settings → Privacy & Security* with *Open Anyway*. The right-click and *Open* of before works only up to macOS 14. A disk image downloaded with a browser may be marked as damaged; `xattr -dr com.apple.quarantine "/Applications/{= project_name =}.app"` removes the mark.
 - **Linux:** `chmod +x {= project_slug =}-*.AppImage`, then start it.
 
 On your machine, `bash scripts/build-installers.sh` builds those of its own system into `release/installers`, and `node scripts/e2e-app.mjs --installed` starts the app that it unpacked.

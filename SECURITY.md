@@ -12,6 +12,9 @@ Please do not open a public issue, discussion or pull request for a suspected vu
 
 Include the affected release, the set-up, reproduction steps and the potential impact. Reports in English or German are welcome.
 
+<!-- The text of this project about its security starts below this line, and every update of the blueprint keeps it. -->
+<!-- The text of this project about its security ends above this line. -->
+
 ## What happens next
 
 | Step | Target |
@@ -60,8 +63,8 @@ A release is immutable once it is published, and GitHub signs an attestation of 
 
 ```sh
 gh release verify vX.Y.Z --repo Dennis-Otto/repo-blueprint
-gh release download vX.Y.Z --repo Dennis-Otto/repo-blueprint --pattern '<asset>'
-gh attestation verify <asset> --repo Dennis-Otto/repo-blueprint --signer-workflow Dennis-Otto/repo-blueprint/.github/workflows/build-release.yml --source-ref refs/heads/main --deny-self-hosted-runners
+gh release download vX.Y.Z --repo Dennis-Otto/repo-blueprint --pattern 'repo-blueprint.spdx.json'
+gh attestation verify repo-blueprint.spdx.json --repo Dennis-Otto/repo-blueprint --signer-workflow Dennis-Otto/repo-blueprint/.github/workflows/build-release.yml --source-ref refs/heads/main --deny-self-hosted-runners
 ```
 
 `--signer-workflow` accepts only the provenance of the workflow that builds the release, `--source-ref` only that of a run for `main`, the only branch whose runs make releases, and `--deny-self-hosted-runners` only that of a runner of GitHub: an attestation that another workflow, another branch or a machine of someone else made for this repository fails.

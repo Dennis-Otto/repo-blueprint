@@ -25,7 +25,13 @@ from blueprint.ownership import (
     CHECKS_END,
     CHECKS_START,
     CONTRIBUTING,
+    DECISIONS_END,
+    DECISIONS_START,
     FAIL,
+    GOVERNANCE,
+    IGNORED,
+    IGNORED_END,
+    IGNORED_START,
     ISSUES_END,
     ISSUES_START,
     LABEL,
@@ -38,6 +44,9 @@ from blueprint.ownership import (
     RELEASES_START,
     REQUIREMENTS_END,
     REQUIREMENTS_START,
+    SECURITY,
+    SECURITY_END,
+    SECURITY_START,
     SUPPORT,
     SUPPORT_END,
     SUPPORT_START,
@@ -675,8 +684,16 @@ def test_a_change_stays_in_a_part_only_between_its_marks(
 
 def test_each_part_has_marks_of_its_own() -> None:
     marks = [mark for parts in PARTS.values() for part in parts for mark in part]
-    assert len(set(marks)) == len(marks) == 12
-    assert all(mark.startswith("<!-- ") and mark.endswith(" -->") for mark in marks)
+    assert len(set(marks)) == len(marks) == 18
+    # Each a comment of its file, which shows nothing on a page and which git skips.
+    for name, parts in PARTS.items():
+        for mark in (mark for part in parts for mark in part):
+            if name == IGNORED:
+                assert mark.startswith("# The text of this project about its ")
+                assert mark.endswith(".")
+            else:
+                assert mark.startswith("<!-- ")
+                assert mark.endswith(" -->")
 
 
 def test_the_places_of_the_changed_lines() -> None:
@@ -863,6 +880,9 @@ def test_the_parts_have_the_marks_of_the_template() -> None:
             (RELEASES_START, RELEASES_END),
         ),
         SUPPORT: ((SUPPORT_START, SUPPORT_END), (ISSUES_START, ISSUES_END)),
+        SECURITY: ((SECURITY_START, SECURITY_END),),
+        GOVERNANCE: ((DECISIONS_START, DECISIONS_END),),
+        IGNORED: ((IGNORED_START, IGNORED_END),),
     }
     assert SUPPORT_START == (
         "<!-- The text of this project about its support starts below this line, "
@@ -870,6 +890,11 @@ def test_the_parts_have_the_marks_of_the_template() -> None:
     )
     assert ISSUES_END == (
         "<!-- The text of this project about its issues ends above this line. -->"
+    )
+    assert (IGNORED_START, IGNORED_END) == (
+        "# The text of this project about its ignored files starts below this line, "
+        "and every update of the blueprint keeps it.",
+        "# The text of this project about its ignored files ends above this line.",
     )
 
 
@@ -966,6 +991,9 @@ def test_the_report_names_the_files_and_the_way_out() -> None:
         ".github/issue-assistant/config.project.toml",
         ".github/workflows/",
         "## Releases",
+        "## Reporting a vulnerability",
+        "## Decisions",
+        ".gitignore",
     ):
         assert f"`{place}`" in text
     assert (
@@ -1146,3 +1174,5 @@ def test_the_faq_mentions_the_notice(page: str) -> None:
     assert f"`## Releases` in `{CONTRIBUTING}`" in text
     assert f"above the list of `{SUPPORT}`" in text or f"Liste von `{SUPPORT}`" in text
     assert "`# zizmor: ignore[<audit>]`" in text
+    for name in PARTS:
+        assert f"`{name}`" in text, name

@@ -23,7 +23,8 @@ classifiers = [
 dependencies = []
 
 [project.urls]
-Homepage = "https://github.com/{= owner =}/{= project_slug =}"
+Homepage = {= (homepage or 'https://github.com/' ~ owner ~ '/' ~ project_slug) | to_json =}
+Repository = "https://github.com/{= owner =}/{= project_slug =}"
 Issues = "https://github.com/{= owner =}/{= project_slug =}/issues"
 Changelog = "https://github.com/{= owner =}/{= project_slug =}/blob/main/CHANGELOG.md"
 
