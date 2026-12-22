@@ -13916,10 +13916,46 @@ def test_the_tools_of_the_prose_take_the_acceptances_of_the_blueprint(
     assert accepted in owned.splitlines()
 
 
+# The stacks whose lock files every repository gets in .github/, each beside an equal
+# osv-scanner.toml in the blueprint, where its own scan reads it.
+GITHUB_STACKS = {
+    "stacks/docs/requirements-docs.txt": ".github/docs-requirements.txt",
+    "stacks/screenshots/requirements.txt": ".github/screenshots-requirements.txt",
+}
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_the_tools_in_github_take_the_acceptances_of_the_blueprint(
+    projects: dict[str, Path], kind: str
+) -> None:
+    # OSV-Scanner reads only the osv-scanner.toml in the folder of a lock file
+    # (GHSA-rr9w-vmjp-9cg9 of Pillow 13.0.0): the lock files of the website and the
+    # screenshot bot of every repository are in .github/, so .github/osv-scanner.toml
+    # of every kind is the one of their stacks, which the blueprint keeps equal in
+    # both, and an update brings it as a file of the blueprint.
+    project = projects[kind]
+    accepted = project / ".github/osv-scanner.toml"
+    configs = {
+        (ROOT / source).with_name("osv-scanner.toml").read_text(encoding="utf-8")
+        for source in GITHUB_STACKS
+    }
+    assert len(configs) == 1
+    assert accepted.read_text(encoding="utf-8") in configs
+    for source, rendered in GITHUB_STACKS.items():
+        assert (project / rendered).read_text(encoding="utf-8") == (
+            ROOT / source
+        ).read_text(encoding="utf-8")
+    owned = (project / ".github/blueprint/owned.txt").read_text(encoding="utf-8")
+    assert ".github/osv-scanner.toml" in owned.splitlines()
+
+
 @pytest.mark.parametrize(
     "config",
     [
+        "osv-scanner.toml",
         ".github/prose/osv-scanner.toml",
+        "stacks/docs/osv-scanner.toml",
+        "stacks/screenshots/osv-scanner.toml",
         "stacks/worker/osv-scanner.toml",
         "stacks/electron/osv-scanner.toml",
     ],

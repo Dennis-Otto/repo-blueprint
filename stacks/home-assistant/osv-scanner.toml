@@ -26,3 +26,19 @@ integration. Looked at on 2026-12-13: the four advisories are about JSON that
 orjson reads or writes on behalf of an attacker, such as the body of a request; the
 tests run in CI on the files of the project, on no machine of a user. The update of
 pytest-homeassistant whose Home Assistant pins a fixed orjson ends this."""
+
+[[PackageOverrides]]
+name = "pillow"
+version = "13.0.0"
+ecosystem = "PyPI"
+vulnerability.ignore = true
+effectiveUntil = 2027-01-19
+reason = """Home Assistant pins Pillow 13.0.0, up to its latest release 2026.12.3, and
+no released version of Pillow fixes its advisory of ImageMath on 2026-12-22: it names
+every version up to 13.0.0, the newest on PyPI, and the fix is merged upstream, in
+pull request 10641 of Pillow, but not released. Only the test plugin installs Pillow
+here, for the tests of the integration. The crash is in ImageMath, whose integer
+divide and modulo end the process on INT32_MIN with -1; the code of Home Assistant
+2026.12.2, which the test plugin pins, uses no ImageMath, and no other module of
+Pillow imports it. The update of pytest-homeassistant whose Home Assistant pins a
+fixed Pillow ends this."""
