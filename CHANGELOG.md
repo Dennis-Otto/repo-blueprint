@@ -7,6 +7,34 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.34.0](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.33.1...v1.34.0) (2026-12-22)
+
+
+### Features
+
+* name a doubled key of a translation, and apply every setting that GitHub takes ([#1449](https://github.com/Dennis-Otto/repo-blueprint/issues/1449)) ([ad9293d](https://github.com/Dennis-Otto/repo-blueprint/commit/ad9293d62d82f707f5acc04575c161b1db3db103))
+* **template:** give a project its own lines in SECURITY.md, GOVERNANCE.md and .gitignore ([#1454](https://github.com/Dennis-Otto/repo-blueprint/issues/1454)) ([ad9293d](https://github.com/Dennis-Otto/repo-blueprint/commit/ad9293d62d82f707f5acc04575c161b1db3db103))
+
+
+### Bug fixes
+
+* a merge checks only the pages that it changed, and each bot finds its own issue ([#1458](https://github.com/Dennis-Otto/repo-blueprint/issues/1458)) ([ad9293d](https://github.com/Dennis-Otto/repo-blueprint/commit/ad9293d62d82f707f5acc04575c161b1db3db103))
+* a new owner answers every question of Copier to the end ([#1457](https://github.com/Dennis-Otto/repo-blueprint/issues/1457)) ([ad9293d](https://github.com/Dennis-Otto/repo-blueprint/commit/ad9293d62d82f707f5acc04575c161b1db3db103))
+* **bots:** the branch bot waits for a gate that hasn't reported and for the release ([#1444](https://github.com/Dennis-Otto/repo-blueprint/issues/1444)) ([9a074c0](https://github.com/Dennis-Otto/repo-blueprint/commit/9a074c04e9b6a54175fb50ef22afbe23b391d111))
+* **bots:** the diagram bot and the sync bot take only a pull request of their own ([#1448](https://github.com/Dennis-Otto/repo-blueprint/issues/1448)) ([ad9293d](https://github.com/Dennis-Otto/repo-blueprint/commit/ad9293d62d82f707f5acc04575c161b1db3db103))
+* **bots:** the fix bot holds no runner while it waits, and a fork's checks get their second try ([#1453](https://github.com/Dennis-Otto/repo-blueprint/issues/1453)) ([ad9293d](https://github.com/Dennis-Otto/repo-blueprint/commit/ad9293d62d82f707f5acc04575c161b1db3db103))
+* **bots:** the fix of an update of Renovate reads the list of the updates without the notes of other projects ([ad9293d](https://github.com/Dennis-Otto/repo-blueprint/commit/ad9293d62d82f707f5acc04575c161b1db3db103))
+* **ci:** hundreds of jobs a day less, and betas reach npm and PyPI ([#1456](https://github.com/Dennis-Otto/repo-blueprint/issues/1456)) ([ad9293d](https://github.com/Dennis-Otto/repo-blueprint/commit/ad9293d62d82f707f5acc04575c161b1db3db103))
+* **coach:** the report of a merged pull request says so instead of a check that runs for ever ([#1446](https://github.com/Dennis-Otto/repo-blueprint/issues/1446)) ([ad9293d](https://github.com/Dennis-Otto/repo-blueprint/commit/ad9293d62d82f707f5acc04575c161b1db3db103))
+* **diagrams:** show the participants of a sequence diagram again ([#1450](https://github.com/Dennis-Otto/repo-blueprint/issues/1450)) ([ad9293d](https://github.com/Dennis-Otto/repo-blueprint/commit/ad9293d62d82f707f5acc04575c161b1db3db103))
+* no change is lost from a release because its description names the marker of an override ([#1447](https://github.com/Dennis-Otto/repo-blueprint/issues/1447)) ([ad9293d](https://github.com/Dennis-Otto/repo-blueprint/commit/ad9293d62d82f707f5acc04575c161b1db3db103))
+* **release:** a merge no longer cancels the daily release that waits ([#1452](https://github.com/Dennis-Otto/repo-blueprint/issues/1452)) ([ad9293d](https://github.com/Dennis-Otto/repo-blueprint/commit/ad9293d62d82f707f5acc04575c161b1db3db103))
+* **release:** the version of a release follows the titles of its changes and the people of the repository ([ad9293d](https://github.com/Dennis-Otto/repo-blueprint/commit/ad9293d62d82f707f5acc04575c161b1db3db103))
+* **security:** a release proves its assets before it is public, and fewer tokens move what users run ([ad9293d](https://github.com/Dennis-Otto/repo-blueprint/commit/ad9293d62d82f707f5acc04575c161b1db3db103))
+* the lock file checks and the fix bot survive odd files and broken answers ([#1445](https://github.com/Dennis-Otto/repo-blueprint/issues/1445)) ([ad9293d](https://github.com/Dennis-Otto/repo-blueprint/commit/ad9293d62d82f707f5acc04575c161b1db3db103))
+* the upstream bot leaves a closed pull request closed, and a release checks its updates ([#1443](https://github.com/Dennis-Otto/repo-blueprint/issues/1443)) ([77a8f53](https://github.com/Dennis-Otto/repo-blueprint/commit/77a8f53f53a46330c7888cf72b6e4bf0932d29f3))
+* **website:** nest lists as GitHub does, and fix what a review of the template found ([#1451](https://github.com/Dennis-Otto/repo-blueprint/issues/1451)) ([ad9293d](https://github.com/Dennis-Otto/repo-blueprint/commit/ad9293d62d82f707f5acc04575c161b1db3db103))
+
 ## [1.33.1](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.33.0...v1.33.1) (2026-12-22)
 
 ### Bug fixes
