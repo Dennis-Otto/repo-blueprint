@@ -6830,27 +6830,35 @@ def test_the_tests_of_a_python_project_run_on_every_core(
         stub = stubs / "python"
         stub.write_text("#!/usr/bin/env bash\nexit 1\n", encoding="utf-8", newline="\n")
         stub.chmod(0o755)
-    # psutil, which the tools of Home Assistant install, on a computer whose one
-    # physical core runs two threads: -n auto would start one process, as it started
-    # two on the four logical cores of a runner of GitHub.
-    psutil = tmp_path / "psutil"
-    psutil.mkdir()
-    (psutil / "psutil.py").write_text(
+    # A computer whose one physical core runs two threads. psutil, which the tools of
+    # Home Assistant install, counts the physical core there: -n auto would start one
+    # process, as it started two on the four logical cores of a runner of GitHub.
+    computer = tmp_path / "computer"
+    computer.mkdir()
+    (computer / "psutil.py").write_text(
         "def cpu_count(logical=True):\n    return 2 if logical else 1\n",
         encoding="utf-8",
     )
-    # The tools of the tests first, and none of the variables of the pytest that runs
-    # this test.
+    # From pytest-xdist 3.9 on, -n logical counts the cores that the process may use
+    # with os.process_cpu_count of Python 3.13 and later, and asks psutil only where
+    # Python lacks it, as pytest-xdist 3.8 always asks it; -n auto asks psutil either
+    # way. Python imports sitecustomize from PYTHONPATH as it starts, before pytest.
+    (computer / "sitecustomize.py").write_text(
+        "import os\n\nos.process_cpu_count = lambda: 2\n", encoding="utf-8"
+    )
+    # The tools of the tests first, none of the variables of the pytest that runs this
+    # test, and no PYTHON_CPU_COUNT, which pytest-xdist 3.9 takes for the cores.
     environment = {
         name: value
         for name, value in os.environ.items()
         if not name.startswith(("PYTEST_", "COV_CORE_", "COVERAGE_"))
+        and name != "PYTHON_CPU_COUNT"
     }
     environment["PATH"] = os.pathsep.join(
         [str(Path(sys.executable).parent), environment.get("PATH", "")]
     )
     environment["PYTHONPATH"] = os.pathsep.join(
-        filter(None, [str(psutil), environment.get("PYTHONPATH")])
+        filter(None, [str(computer), environment.get("PYTHONPATH")])
     )
     environment["STUBS"] = stubs.as_posix()
 
