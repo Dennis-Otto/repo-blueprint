@@ -1173,7 +1173,10 @@ def decisions_command(arguments: argparse.Namespace, root: Path) -> int:
     if os.environ.get("GITHUB_ACTIONS") == "true":
         place = f"{folder}/{decisions.INDEX}" if index is not None else ""
         for finding in numbers + rows:
-            print(annotate.Annotation("Records of decisions", finding, place).command())
+            # A finding of one record starts with its file, which the pull request has.
+            name = finding.partition(" ")[0]
+            file = f"{folder}/{name}" if name in names else place
+            print(annotate.Annotation("Records of decisions", finding, file).command())
     if numbers:
         own = (
             f", {decisions.own_number(pull.main, pull.number):04d},"
