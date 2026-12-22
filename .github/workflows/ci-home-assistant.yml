@@ -24,6 +24,9 @@ concurrency:
 # The GitHub CLI of the jobs sends no telemetry to GitHub.
 env:
   GH_TELEMETRY: "false"
+  # A download of npm that stalls ends after 30 seconds, not after the five minutes
+  # of npm's own limit, and starts again (decision 1440).
+  NPM_CONFIG_FETCH_TIMEOUT: "30000"
 
 jobs:
   check:
@@ -82,10 +85,11 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      # A second try after one that failed or hung for 90 seconds (decision 1440).
       - name: Install the locked packages of the frontend
         if: hashFiles('package.json') != ''
         timeout-minutes: 5
-        run: npm ci --ignore-scripts
+        run: timeout --kill-after=10 90 npm ci --ignore-scripts || npm ci --ignore-scripts
       - name: Run the checks
         run: bash scripts/check.sh
       - name: Show the coverage

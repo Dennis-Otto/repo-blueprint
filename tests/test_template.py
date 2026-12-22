@@ -55,6 +55,7 @@ from shared import (
     git_environment,
     in_a_repository,
     load_yaml,
+    npm_ci,
     once,
     run_folder,
 )
@@ -4446,7 +4447,8 @@ def test_npm_never_runs_the_install_scripts_of_the_packages(
             assert "--ignore-scripts" in line, f"{path.relative_to(project)}: {line}"
     if kind in NODE:
         setup = (project / ".devcontainer/setup.sh").read_text(encoding="utf-8")
-        assert "\nnpm ci --ignore-scripts\n" in setup
+        limited = "\nexport NPM_CONFIG_FETCH_TIMEOUT=30000\nnpm ci --ignore-scripts\n"
+        assert limited in setup
         for name in ("CONTRIBUTING.md", "AGENTS.md"):
             text = (project / name).read_text(encoding="utf-8")
             assert "npm ci --ignore-scripts\nbash scripts/check.sh\n" in text, name
@@ -4577,11 +4579,7 @@ def test_biome_passes_what_the_tools_of_a_node_package_write(
     assert NPM
     assert NPX
     project = shutil.copytree(projects[kind], tmp_path / kind)
-    subprocess.run(
-        [NPM, "ci", "--ignore-scripts", "--no-audit", "--no-fund", "--silent"],
-        cwd=project,
-        check=True,
-    )
+    npm_ci(NPM, project)
     # A picture as scripts/diagrams.sh draws it, whose role and styles Mermaid chooses.
     script = (project / "scripts/diagrams.sh").read_text(encoding="utf-8")
     pictures = re.search(r"^pictures=(.+)$", script, re.MULTILINE)
@@ -4761,11 +4759,7 @@ def blueprint_biome(
     github = projects["node-package"] / ".github"
     shutil.copy(github / "biome-package.json", folder / "package.json")
     shutil.copy(github / "biome-package-lock.json", folder / "package-lock.json")
-    subprocess.run(
-        [NPM, "ci", "--ignore-scripts", "--no-audit", "--no-fund", "--silent"],
-        cwd=folder,
-        check=True,
-    )
+    npm_ci(NPM, folder)
     (program,) = (
         path
         for path in folder.glob("node_modules/@biomejs/cli-*/biome*")
@@ -21703,8 +21697,8 @@ def test_the_worker_passes_its_checks_in_workerd(
             check=False,
         )
 
-    installed = npm("ci", "--ignore-scripts", "--no-audit", "--no-fund", "--silent")
-    assert installed.returncode == 0, installed.stderr
+    assert NPM
+    npm_ci(NPM, project)
     for script in ("typecheck", "test", "build"):
         done = npm("run", "--silent", script)
         assert done.returncode == 0, done.stdout + done.stderr
@@ -27281,6 +27275,11 @@ def test_the_checks_run_on_windows_as_well(projects: dict[str, Path]) -> None:
     windows = (ROOT / ".github/workflows/windows.yml").read_text(encoding="utf-8")
     check = job_in(windows, "check")
     assert check["runs-on"] == "windows-2025"
+    # Half as long again as the slowest run that passed on 2026-12-21 (decision 1132), with
+    # the folders of the tests on the faster disk of the runner.
+    assert check["timeout-minutes"] == 45
+    checks = step_in(check, "Run the checks")
+    assert checks["env"] == {"PYTEST_DEBUG_TEMPROOT": "${{ runner.temp }}"}
     assert parse(windows)["defaults"]["run"]["shell"] == "bash"
     assert "run: pip install --require-hashes -r requirements-dev.txt\n" in windows
     assert "run: bash scripts/check.sh\n" in windows
@@ -27984,7 +27983,7 @@ def test_the_newest_node_checks_main_and_every_week(
     # The newest release of Node, where the CI takes the Node of .nvmrc.
     assert "node-version: latest\n          check-latest: true\n" in newest
     assert "node-version-file" not in newest
-    assert "run: npm ci --ignore-scripts\n" in newest
+    assert " npm ci --ignore-scripts || npm ci --ignore-scripts\n" in newest
     assert "run: bash scripts/check.sh\n" in newest
     assert "$(node --version)" in step_named(newest, "Name the Node of the run")["run"]
     # A new repository runs the check, which the blueprint itself skips.
@@ -29934,9 +29933,9 @@ def test_every_website_is_checked_for_its_accessibility(
     steps = job_with(docs, "Check the accessibility of the website")["steps"]
     runs = [each.get("run") for each in steps]
     built = runs.index("mkdocs build --strict")
-    tools = runs.index(
-        "npm ci --prefix .github/a11y --ignore-scripts --no-audit --no-fund"
-    )
+    install = step_named(docs, "Set up the accessibility check")
+    assert "npm ci --prefix .github/a11y --ignore-scripts" in install["run"]
+    tools = steps.index(install)
     digest = step_named(docs, "Restore the digest of the website of main")
     assert built < tools < steps.index(digest) < steps.index(step)
     assert "github.event_name == 'pull_request'" in digest["if"]

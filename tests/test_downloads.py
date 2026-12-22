@@ -30,6 +30,7 @@ from workflow_steps import (
     recording,
     run_step,
     step,
+    workflow,
 )
 
 from blueprint.github import API_VERSION_HEADER
@@ -1435,3 +1436,100 @@ def test_the_fake_gh_writes_a_downloaded_asset_into_its_file(tmp_path: Path) -> 
     assert (done.workspace / "tool").read_text(encoding="utf-8") == "the tool\n"
     assert (done.workspace / "out").read_text(encoding="utf-8") == "the tool\n"
     assert not (done.workspace / "gone").exists()
+
+
+# npm, which tries a download again that stalls before its answer, but gives up on one
+# that stalls halfway, and waits for a connection that stalls without an end
+# (decision 1440).
+
+NPM_CI = re.compile(r"\bnpm ci\b")
+NPM_CI_TWICE = re.compile(
+    r"(?P<limit>timeout --kill-after=10 90 )?(?P<install>npm ci [^|;}']*[^|;}' ])"
+    r" \|\| (?P=install)(?= ?[;}']| (?!-)|$)"
+)
+# The workflows that run npm ci: each gives npm the limit for a download that stalls.
+NPM_WORKFLOWS = {
+    path.name
+    for path in (ROOT / ".github/workflows").glob("*.yml")
+    if NPM_CI.search(path.read_text(encoding="utf-8"))
+}
+
+
+def test_every_npm_ci_of_a_workflow_ends_when_it_stalls_and_starts_again() -> None:
+    assert {"ci-node.yml", "build-release.yml", "lint.yml"} <= NPM_WORKFLOWS
+    for name in sorted(NPM_WORKFLOWS):
+        found = workflow(name)
+        # For every npm of its jobs, also that of scripts/check.sh and of a fix.
+        assert found["env"].get("NPM_CONFIG_FETCH_TIMEOUT") == "30000", name
+        installs = 0
+        for job_id, settings in found["jobs"].items():
+            for each in settings.get("steps", []):
+                script = re.sub(r"(?m)^ *#.*$", "", each.get("run", ""))
+                script = re.sub(r"\s+", " ", script).strip()
+                twice = list(NPM_CI_TWICE.finditer(script))
+                where = f"{name}: {job_id}: {each.get('name')}"
+                assert len(NPM_CI.findall(script)) == 2 * len(twice), where
+                installs += len(twice)
+                # macOS has no timeout: a job that runs there too goes without.
+                limited = settings["runs-on"] != "${{ matrix.runner }}"
+                assert all(bool(each_try["limit"]) == limited for each_try in twice), (
+                    where
+                )
+                if twice and script == twice[0][0]:
+                    # Room for both tries, and an end for a second one that hangs.
+                    assert each["timeout-minutes"] >= 5, where
+        assert installs, name
+
+
+@pytest.mark.parametrize(
+    ("name", "job_id", "step_name", "first"),
+    [
+        *(
+            (*step_of_npm, first)
+            for step_of_npm in (
+                ("ci-node.yml", "check", "Install the locked packages"),
+                ("docs.yml", "docs", "Set up the accessibility check"),
+            )
+            for first in ("passes", "fails", "hangs")
+        ),
+        # Without the limit, which macOS doesn't have: the step ends an npm that hangs.
+        ("installers.yml", "build", "Install the locked packages", "passes"),
+        ("installers.yml", "build", "Install the locked packages", "fails"),
+    ],
+)
+def test_npm_ci_starts_again_after_a_try_that_failed_or_hung(
+    tmp_path: Path, name: str, job_id: str, step_name: str, first: str
+) -> None:
+    # npm as it ends after a package that stalled halfway, and timeout as it ends an
+    # npm that hangs, without the wait of either.
+    failing = 'if (($(wc -l < "$STUB_CALLS") == 1)); then exit 1; fi'
+    limit = 'shift 2\n"$@"' + ("\nexit 124" if first == "hangs" else "")
+
+    done = run_step(
+        tmp_path,
+        name,
+        job_id,
+        step_name,
+        stubs={
+            "npm": recording("npm", failing if first == "fails" else ""),
+            "timeout": limit,
+        },
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert len(done.stubbed) == (1 if first == "passes" else 2)
+    assert len(set(done.stubbed)) == 1
+    assert done.stubbed[0].startswith("npm ci ")
+
+
+def test_npm_ci_that_fails_twice_fails_its_step(tmp_path: Path) -> None:
+    done = run_step(
+        tmp_path,
+        "ci-node.yml",
+        "check",
+        "Install the locked packages",
+        stubs={"npm": recording("npm", "exit 7")},
+    )
+
+    assert done.returncode == 7
+    assert done.stubbed == ["npm ci --ignore-scripts"] * 2

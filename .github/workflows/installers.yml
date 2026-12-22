@@ -31,6 +31,9 @@ concurrency:
 # The GitHub CLI of the jobs sends no telemetry to GitHub.
 env:
   GH_TELEMETRY: "false"
+  # A download of npm that stalls ends after 30 seconds, not after the five minutes
+  # of npm's own limit, and starts again (decision 1440).
+  NPM_CONFIG_FETCH_TIMEOUT: "30000"
   # Each call of its API asks for the version of the REST API that the steps are
   # written for (decision 0125).
   API_VERSION_HEADER: "X-GitHub-Api-Version: 2022-11-28"
@@ -74,9 +77,11 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
+      # A second try after one that failed (decision 1440). macOS has no timeout for
+      # one that hangs, which ends with the step.
       - name: Install the locked packages
         timeout-minutes: 10
-        run: npm ci --ignore-scripts
+        run: npm ci --ignore-scripts || npm ci --ignore-scripts
       - name: Build the installers
         id: build-installers
         timeout-minutes: 20
