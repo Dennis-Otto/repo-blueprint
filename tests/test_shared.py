@@ -10,11 +10,12 @@ import time
 import tomllib
 from importlib.util import cache_from_source
 from pathlib import Path, PurePosixPath
+from typing import Any
 
 import pytest
 import shared
 import yaml
-from shared import INTERVAL, copy_of, load_yaml, once, run_folder
+from shared import INTERVAL, copy_of, load_yaml, npm_ci, once, run_folder
 
 
 def made_elsewhere(folder: Path) -> None:
@@ -444,3 +445,56 @@ def test_the_tests_leave_the_repository_that_git_dir_names_alone(
 
     assert state() == before
     assert run.returncode == 0, run.stdout + run.stderr
+
+
+def an_npm(
+    monkeypatch: pytest.MonkeyPatch, *tries: subprocess.CompletedProcess[str] | None
+) -> list[dict[str, Any]]:
+    """npm that ends each try as the next of tries says, or hangs for None, and the
+    settings with which npm_ci ran it."""
+    ran: list[dict[str, Any]] = []
+
+    def run(command: list[str], **settings: Any) -> subprocess.CompletedProcess[str]:
+        ran.append({"command": command, **settings})
+        done = tries[len(ran) - 1]
+        if done is None:
+            raise subprocess.TimeoutExpired(command, settings["timeout"])
+        return done
+
+    monkeypatch.setattr(subprocess, "run", run)
+    return ran
+
+
+STALLED = subprocess.CompletedProcess(["npm"], 1, "", "npm error code EIDLETIMEOUT\n")
+INSTALLED = subprocess.CompletedProcess(["npm"], 0, "added 5 packages\n", "")
+
+
+@pytest.mark.parametrize("first", [None, STALLED], ids=["hangs", "fails"])
+def test_an_npm_of_the_tests_that_stalls_starts_again(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    first: subprocess.CompletedProcess[str] | None,
+) -> None:
+    ran = an_npm(monkeypatch, first, INSTALLED)
+
+    npm_ci("npm", tmp_path)
+
+    assert len(ran) == 2
+    for each in ran:
+        assert "--ignore-scripts" in each["command"]
+        assert each["env"]["NPM_CONFIG_FETCH_TIMEOUT"] == "30000"
+    # Only a first try that hangs ends early: a slow install is as good as a fast one.
+    first_limit = None if os.name == "nt" else 90
+    assert [each["timeout"] for each in ran] == [first_limit, None]
+
+
+def test_an_npm_of_the_tests_that_keeps_failing_says_why(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    an_npm(monkeypatch, None, STALLED)
+
+    with pytest.raises(pytest.fail.Exception) as failure:
+        npm_ci("npm", tmp_path)
+
+    assert "timed out after" in str(failure.value)
+    assert "npm ci ended with 1: npm error code EIDLETIMEOUT" in str(failure.value)

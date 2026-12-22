@@ -162,6 +162,36 @@ def once(folder: Path, make: Callable[[Path], object]) -> Path:
     return folder
 
 
+def npm_ci(npm: str, folder: Path) -> None:
+    """Installs the locked packages of the folder, without their scripts. By itself, npm
+    waits five minutes for a download that stalls, as long as pytest-timeout lets a test
+    run, gives up on a package that stalls halfway, and waits for a connection that
+    stalls without an end: a download gets 30 seconds, and npm a second try after one
+    that failed or ran for 90, as in the workflows (decision 1440). On Windows the first
+    try has no limit: a busy disk takes longer there, and the end of a try would reach
+    only the cmd that starts npm. The failure of the test says what npm said."""
+    command = [npm, "ci", "--ignore-scripts", "--no-audit", "--no-fund"]
+    said = []
+    for limit in (None if os.name == "nt" else 90, None):
+        try:
+            done = subprocess.run(
+                [*command, "--loglevel=error"],
+                cwd=folder,
+                env={**os.environ, "NPM_CONFIG_FETCH_TIMEOUT": "30000"},
+                capture_output=True,
+                encoding="utf-8",
+                timeout=limit,
+                check=False,
+            )
+        except subprocess.TimeoutExpired as error:
+            said.append(str(error))
+            continue
+        if not done.returncode:
+            return
+        said.append(f"npm ci ended with {done.returncode}: {done.stderr}")
+    pytest.fail("\n".join(said))
+
+
 def copy_of(repository: Path, folder: Path) -> None:
     """The files of a Git repository as Git sees them, changes not yet committed
     included, without what .gitignore leaves out: Copier renders such a folder as it

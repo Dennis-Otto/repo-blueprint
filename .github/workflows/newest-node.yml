@@ -28,6 +28,9 @@ concurrency:
 # The GitHub CLI of the jobs sends no telemetry to GitHub.
 env:
   GH_TELEMETRY: "false"
+  # A download of npm that stalls ends after 30 seconds, not after the five minutes
+  # of npm's own limit, and starts again (decision 1440).
+  NPM_CONFIG_FETCH_TIMEOUT: "30000"
 
 jobs:
   newest-node:
@@ -60,8 +63,10 @@ jobs:
           cache: npm
       - name: Name the Node of the run
         run: echo "The checks run with Node $(node --version), the newest release of Node." >> "$GITHUB_STEP_SUMMARY"
+      # A second try after one that failed or hung for 90 seconds (decision 1440).
       - name: Install the locked packages
-        run: npm ci --ignore-scripts
+        timeout-minutes: 5
+        run: timeout --kill-after=10 90 npm ci --ignore-scripts || npm ci --ignore-scripts
       # An Electron app, as in the CI: the step App of the checks starts it in Electron,
       # which needs a screen, the virtual one of xvfb, and its sandbox, which the
       # AppArmor of Ubuntu 24.04 keeps from the namespaces of an unprivileged user

@@ -1,6 +1,6 @@
 # A download that hangs ends within its step and starts again
 
-- Status: accepted
+- Status: accepted, amended by [1440](1440-an-npm-ci-that-stalls-ends-within-its-step-and-starts-again.md), with which `npm ci` ends within its step and starts again too
 - Date: 2026-10-24
 
 ## Context

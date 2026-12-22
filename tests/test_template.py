@@ -55,6 +55,7 @@ from shared import (
     git_environment,
     in_a_repository,
     load_yaml,
+    npm_ci,
     once,
     run_folder,
 )
@@ -399,6 +400,32 @@ class Projects(Mapping[str, Path]):
 @pytest.fixture(scope="session")
 def projects(tmp_path_factory: pytest.TempPathFactory) -> Mapping[str, Path]:
     return Projects(run_folder(tmp_path_factory) / "projects")
+
+
+@pytest.fixture(scope="session")
+def markdownlint(
+    projects: Mapping[str, Path], tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    """markdownlint-cli2 in the cache of npx, which one process of the tests fills while
+    the others wait, before a test runs the step Markdown as on your machine. The npx
+    of npm 10, which Node 22 brings, as on the runner of Windows, takes no lock: when
+    two install it at once, one finds it half installed, and its command isn't there.
+    What the linter then says is up to each test."""
+    environment = {
+        name: value for name, value in os.environ.items() if name != "GITHUB_ACTIONS"
+    }
+
+    def install(_: Path) -> None:
+        assert BASH
+        subprocess.run(
+            [BASH, "scripts/markdownlint.sh"],
+            cwd=projects["generic"],
+            env={**environment, "NPM_CONFIG_FETCH_TIMEOUT": "30000"},
+            capture_output=True,
+            check=False,
+        )
+
+    once(run_folder(tmp_path_factory) / "markdownlint", install)
 
 
 def text_files(project: Path) -> list[Path]:
@@ -4446,7 +4473,8 @@ def test_npm_never_runs_the_install_scripts_of_the_packages(
             assert "--ignore-scripts" in line, f"{path.relative_to(project)}: {line}"
     if kind in NODE:
         setup = (project / ".devcontainer/setup.sh").read_text(encoding="utf-8")
-        assert "\nnpm ci --ignore-scripts\n" in setup
+        limited = "\nexport NPM_CONFIG_FETCH_TIMEOUT=30000\nnpm ci --ignore-scripts\n"
+        assert limited in setup
         for name in ("CONTRIBUTING.md", "AGENTS.md"):
             text = (project / name).read_text(encoding="utf-8")
             assert "npm ci --ignore-scripts\nbash scripts/check.sh\n" in text, name
@@ -4577,11 +4605,7 @@ def test_biome_passes_what_the_tools_of_a_node_package_write(
     assert NPM
     assert NPX
     project = shutil.copytree(projects[kind], tmp_path / kind)
-    subprocess.run(
-        [NPM, "ci", "--ignore-scripts", "--no-audit", "--no-fund", "--silent"],
-        cwd=project,
-        check=True,
-    )
+    npm_ci(NPM, project)
     # A picture as scripts/diagrams.sh draws it, whose role and styles Mermaid chooses.
     script = (project / "scripts/diagrams.sh").read_text(encoding="utf-8")
     pictures = re.search(r"^pictures=(.+)$", script, re.MULTILINE)
@@ -4761,11 +4785,7 @@ def blueprint_biome(
     github = projects["node-package"] / ".github"
     shutil.copy(github / "biome-package.json", folder / "package.json")
     shutil.copy(github / "biome-package-lock.json", folder / "package-lock.json")
-    subprocess.run(
-        [NPM, "ci", "--ignore-scripts", "--no-audit", "--no-fund", "--silent"],
-        cwd=folder,
-        check=True,
-    )
+    npm_ci(NPM, folder)
     (program,) = (
         path
         for path in folder.glob("node_modules/@biomejs/cli-*/biome*")
@@ -5952,6 +5972,28 @@ def translations_step(check: str) -> str:
     return check[start : check.index('step "Version"', start)]
 
 
+def test_the_tests_that_lint_the_markdown_wait_for_their_linter() -> None:
+    # The step Markdown comes right after the step of the pages, and outside the CI it
+    # runs markdownlint-cli2 with npx: without the fixture, two processes of the tests
+    # could install it at once.
+    functions = {
+        found.name: ast.unparse(found)
+        for found in ast.parse(Path(__file__).read_text(encoding="utf-8")).body
+        if isinstance(found, ast.FunctionDef)
+        and found.name.startswith("test_the_checks_")
+    }
+    linting = {
+        name: code
+        for name, code in functions.items()
+        if "pages_step(check)" in code and "('CI', 'GITHUB_ACTIONS'" in code
+    }
+    assert len(linting) == 5
+    for name, code in linting.items():
+        assert code.startswith("@pytest.mark.usefixtures('markdownlint')\n") or (
+            "\n@pytest.mark.usefixtures('markdownlint')\n" in code
+        ), name
+
+
 @pytest.mark.parametrize("kind", KINDS)
 def test_every_repository_checks_that_its_pages_have_one_column(
     projects: dict[str, Path], kind: str
@@ -5994,6 +6036,7 @@ def test_every_repository_checks_that_its_pages_have_one_column(
 # variables of mutmut switch in the process that this test starts.
 @pytest.mark.mutation_unsafe
 @pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+@pytest.mark.usefixtures("markdownlint")
 def test_the_checks_fail_on_a_page_with_columns_side_by_side(
     projects: dict[str, Path], tmp_path: Path
 ) -> None:
@@ -6305,6 +6348,7 @@ def test_the_records_of_a_new_repository_pass_their_check(
 # variables of mutmut switch in the process that this test starts.
 @pytest.mark.mutation_unsafe
 @pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+@pytest.mark.usefixtures("markdownlint")
 def test_the_checks_fail_on_two_records_of_one_number(
     projects: dict[str, Path], tmp_path: Path
 ) -> None:
@@ -6509,6 +6553,7 @@ def test_every_repository_checks_the_rules_of_what_osv_scanner_accepts(
 # variables of mutmut switch in the process that this test starts.
 @pytest.mark.mutation_unsafe
 @pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+@pytest.mark.usefixtures("markdownlint")
 def test_the_checks_fail_on_rules_that_osv_scanner_toml_does_not_have(
     projects: dict[str, Path], tmp_path: Path
 ) -> None:
@@ -6613,6 +6658,7 @@ def test_every_repository_checks_that_renovate_reads_its_lock_files(
 # variables of mutmut switch in the process that this test starts.
 @pytest.mark.mutation_unsafe
 @pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+@pytest.mark.usefixtures("markdownlint")
 def test_the_checks_fail_on_a_lock_file_that_renovate_skips(
     projects: dict[str, Path], tmp_path: Path
 ) -> None:
@@ -6674,6 +6720,7 @@ def test_the_checks_fail_on_a_lock_file_that_renovate_skips(
 # variables of mutmut switch in the process that this test starts.
 @pytest.mark.mutation_unsafe
 @pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+@pytest.mark.usefixtures("markdownlint")
 def test_the_checks_fail_on_a_fragment_that_the_release_cannot_take_in(
     projects: dict[str, Path], tmp_path: Path
 ) -> None:
@@ -21739,8 +21786,8 @@ def test_the_worker_passes_its_checks_in_workerd(
             check=False,
         )
 
-    installed = npm("ci", "--ignore-scripts", "--no-audit", "--no-fund", "--silent")
-    assert installed.returncode == 0, installed.stderr
+    assert NPM
+    npm_ci(NPM, project)
     for script in ("typecheck", "test", "build"):
         done = npm("run", "--silent", script)
         assert done.returncode == 0, done.stdout + done.stderr
@@ -27317,6 +27364,11 @@ def test_the_checks_run_on_windows_as_well(projects: dict[str, Path]) -> None:
     windows = (ROOT / ".github/workflows/windows.yml").read_text(encoding="utf-8")
     check = job_in(windows, "check")
     assert check["runs-on"] == "windows-2025"
+    # Half as long again as the slowest run that passed on 2026-12-21 (decision 1132), with
+    # the folders of the tests on the faster disk of the runner.
+    assert check["timeout-minutes"] == 45
+    checks = step_in(check, "Run the checks")
+    assert checks["env"] == {"PYTEST_DEBUG_TEMPROOT": "${{ runner.temp }}"}
     assert parse(windows)["defaults"]["run"]["shell"] == "bash"
     assert "run: pip install --require-hashes -r requirements-dev.txt\n" in windows
     assert "run: bash scripts/check.sh\n" in windows
@@ -28020,7 +28072,7 @@ def test_the_newest_node_checks_main_and_every_week(
     # The newest release of Node, where the CI takes the Node of .nvmrc.
     assert "node-version: latest\n          check-latest: true\n" in newest
     assert "node-version-file" not in newest
-    assert "run: npm ci --ignore-scripts\n" in newest
+    assert " npm ci --ignore-scripts || npm ci --ignore-scripts\n" in newest
     assert "run: bash scripts/check.sh\n" in newest
     assert "$(node --version)" in step_named(newest, "Name the Node of the run")["run"]
     # A new repository runs the check, which the blueprint itself skips.
@@ -29970,9 +30022,9 @@ def test_every_website_is_checked_for_its_accessibility(
     steps = job_with(docs, "Check the accessibility of the website")["steps"]
     runs = [each.get("run") for each in steps]
     built = runs.index("mkdocs build --strict")
-    tools = runs.index(
-        "npm ci --prefix .github/a11y --ignore-scripts --no-audit --no-fund"
-    )
+    install = step_named(docs, "Set up the accessibility check")
+    assert "npm ci --prefix .github/a11y --ignore-scripts" in install["run"]
+    tools = steps.index(install)
     digest = step_named(docs, "Restore the digest of the website of main")
     assert built < tools < steps.index(digest) < steps.index(step)
     assert "github.event_name == 'pull_request'" in digest["if"]

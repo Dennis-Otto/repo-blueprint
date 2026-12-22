@@ -71,6 +71,9 @@ concurrency:
 # The GitHub CLI of the jobs sends no telemetry to GitHub.
 env:
   GH_TELEMETRY: "false"
+  # A download of npm that stalls ends after 30 seconds, not after the five minutes
+  # of npm's own limit, and starts again (decision 1440).
+  NPM_CONFIG_FETCH_TIMEOUT: "30000"
 
 jobs:
   downstream:
@@ -342,14 +345,15 @@ jobs:
       # The checks of the repository, without a token, on its update and, where they
       # still fail after the fixes of the fix bot, on the tree to compare with. Each
       # tree first gets the tools that its lock files name, as its job check (<stack>)
-      # installs them.
+      # installs them, npm with a second try after one that failed or that hung
+      # (decision 1440).
       - name: Run the checks of the repository
         run: |
           case "$STACK" in
             python) prepare='uv pip install --system --require-hashes -r requirements-dev.txt' ;;
-            home-assistant) prepare='uv pip install --system --require-hashes -r requirements-test.txt && { [[ ! -f package.json ]] || npm ci --ignore-scripts; }' ;;
+            home-assistant) prepare='uv pip install --system --require-hashes -r requirements-test.txt && { [[ ! -f package.json ]] || timeout --kill-after=10 90 npm ci --ignore-scripts || npm ci --ignore-scripts; }' ;;
             php) prepare='composer install --no-interaction --prefer-dist --no-progress' ;;
-            node) prepare='npm ci --ignore-scripts' ;;
+            node) prepare='timeout --kill-after=10 90 npm ci --ignore-scripts || npm ci --ignore-scripts' ;;
             *) prepare='' ;;
           esac
           "$BLUEPRINT_PYTHON" downstream.py --checks "$NAME" --work "$KEPT" --prepare "$prepare"

@@ -25,6 +25,7 @@ Option 3. Each limit of a check is measured against its slowest runs, and the co
 
 - **`check (python)`** ends after 12 minutes, since [#547](https://github.com/Dennis-Otto/repo-blueprint/pull/547); the worst of the last 30 runs on `main` of the blueprint took 8:05 on 2026-11-23.
 - **`check (github-action)`** ends after 15 minutes; the slowest attempts of Dennis-Otto/issue-assistant needed 8:01 to 8:05 on 2026-11-22 and 23.
+- **`check (Windows)`** of the blueprint ends after 45 minutes, since 2026-12-22: the runs that passed the day before took 19 to 30 minutes, by the speed of their runner, and two ran out of its 30. It isn't required, but a run that ends early on main opens an issue of the bot-health bot.
 - **Everything else of 0021 stays:** each step that installs, builds or downloads ends after five minutes, *Run the checks* gets no limit of its own below the job's, since it would only move the cancel, and a job that ran out of time runs once more ([0088](0088-jobs-that-block-wait-for-their-hosts-and-try-again-when-they-hang.md)).
 - **The limits of Python and of an action are not tied:** `check (python)` measures the blueprint's own checks, which render every kind, `check (github-action)` the tests of the action.
 

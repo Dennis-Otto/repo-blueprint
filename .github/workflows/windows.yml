@@ -65,7 +65,11 @@ jobs:
   check:
     name: check (Windows)
     runs-on: windows-2025
-    timeout-minutes: 30
+    # The runners of Windows differ: on 21 December 2026, runs that passed took 19 to 30
+    # minutes, each step longer by the same factor on the slow ones, and two ran out of
+    # the 30 minutes that the job had, one with 95 % of the tests done. 45 leaves room
+    # for a slow runner and still ends a hung run (decision 1132).
+    timeout-minutes: 45
     steps:
       - name: Record the network traffic of the job
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
@@ -85,6 +89,11 @@ jobs:
       - name: Install the hash-pinned tools
         run: pip install --require-hashes -r requirements-dev.txt
       - name: Run the checks
+        env:
+          # Where pytest makes the folders of the tests: on the disk of the workspace,
+          # not on that of Windows, where a sample of the tests took a third longer on
+          # the same runner, and the test that installs a Worker more than twice as long.
+          PYTEST_DEBUG_TEMPROOT: ${{ runner.temp }}
         run: bash scripts/check.sh
       # The PR coach: what failed, why it matters and how to fix it, in the summary
       # of the check and as its annotation, from .github/checks.toml.
