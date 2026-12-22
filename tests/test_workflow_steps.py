@@ -3827,7 +3827,7 @@ KEEPS_AN_ISSUE = {
     "after-checks.yml": (
         "fixes",
         "Keep the issue of the fix bot of main current",
-        {"FAILED": "false"},
+        {"STATUS": "success"},
     ),
 }
 ISSUE_FILTER = re.compile(r"gh issue list\b|/issues\?")

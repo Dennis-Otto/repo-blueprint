@@ -21503,6 +21503,7 @@ def test_chrome_for_testing_takes_only_a_version_and_an_address_of_its_list(
     assert not folder.exists()
 
 
+@WITH_NODE
 def test_chrome_for_testing_downloads_again_what_a_stopped_run_left_in_part(
     projects: dict[str, Path], tmp_path: Path
 ) -> None:
@@ -25779,7 +25780,7 @@ def test_the_flaky_test_bot_counts_the_first_try_of_a_run_of_a_fork(
             },
             "repos/o/r/check-runs/11/annotations": annotations_of_a_job(EXITED),
             "repos/o/r/actions/jobs/11/logs": "",
-            "issue list": [],
+            OPEN_ISSUES: [],
             "issue create": "https://github.com/o/r/issues/9\n",
         },
         URL="https://github.com/o/r/actions/runs/5",
