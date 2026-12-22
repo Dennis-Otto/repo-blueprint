@@ -1782,6 +1782,11 @@ def test_the_comment_of_the_daily_release_starts_no_workflow() -> None:
     assert 'GH_TOKEN="$COMMENT_TOKEN" gh pr comment' in merge["run"]
 
 
+def pulls_entry(number: int, branch: str, fork: bool = False) -> dict[str, Any]:
+    """An open pull request with the label of the release, as gh pr list has it."""
+    return {"number": number, "headRefName": branch, "isCrossRepository": fork}
+
+
 @WITH_JQ
 def test_the_daily_run_finds_the_release_pull_request_that_stayed_the_same(
     tmp_path: Path,
@@ -1790,8 +1795,14 @@ def test_the_daily_run_finds_the_release_pull_request_that_stayed_the_same(
         tmp_path,
         Answer(
             r"pr list --repo o/r --state open --label autorelease: pending "
-            r"--json number --jq .*",
-            json=[{"number": 21}],
+            r"--json number,headRefName,isCrossRepository --jq .*",
+            json=[
+                # The label is on others as well: a branch of another kind, and the
+                # branch of a fork, which may have any name.
+                pulls_entry(23, "feat/dark-mode"),
+                pulls_entry(22, "release-please--branches--main", fork=True),
+                pulls_entry(21, "release-please--x"),
+            ],
         ),
         pr="",
     )
@@ -2052,6 +2063,92 @@ MANIFEST = (
     r"api -H Accept: application/vnd\.github\.raw\+json "
     r"repos/o/r/contents/\.release-please-manifest\.json\?ref=release-please--x"
 )
+
+
+def test_every_look_for_the_release_pull_request_takes_only_its_branch() -> None:
+    text = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+    looks = re.findall(
+        r"gh pr list .*autorelease: pending(?:.*\\\n)*.*--jq (\S+)", text
+    )
+
+    assert len(looks) == 4
+    assert all(look.startswith('"$RELEASE_PULLS') for look in looks)
+
+
+@WITH_JQ
+def test_no_beta_of_another_pull_request_with_the_label(tmp_path: Path) -> None:
+    created, stubbed, summary = run_the_beta(
+        tmp_path,
+        Answer(
+            RELEASE_PULL_REQUEST,
+            json=[
+                pulls_entry(23, "feat/dark-mode"),
+                pulls_entry(22, "release-please--branches--main", fork=True),
+            ],
+        ),
+    )
+
+    assert (created, stubbed) == (0, [])
+    assert summary == "No release pull request, so no beta.\n"
+
+
+PROVENANCE = "Check the provenance of every asset before it is public"
+VERIFY = (
+    r"attestation verify \S*/{} --repo o/r"
+    r" --signer-workflow o/r/\.github/workflows/build-release\.yml"
+    r" --source-ref refs/heads/main --deny-self-hosted-runners"
+)
+
+
+@pytest.mark.parametrize(
+    ("assets", "bad", "download", "passes"),
+    [
+        (("app.spdx.json", "app.zip"), "", 0, True),
+        # An asset that the build didn't make, a draft that GitHub doesn't give, and one
+        # without an asset.
+        (("app.spdx.json", "app.zip"), "app.zip", 0, False),
+        (("app.spdx.json", "app.zip"), "", 1, False),
+        ((), "", 0, False),
+    ],
+)
+def test_a_release_goes_public_only_with_the_provenance_of_every_asset(
+    tmp_path: Path, assets: Sequence[str], bad: str, download: int, passes: bool
+) -> None:
+    names = [each.get("name") for each in job("release.yml", "publish")["steps"]]
+    assert (
+        names.index(PROVENANCE) == names.index("Make the complete release public") - 1
+    )
+    statement = ("provenance.sigstore.json", "provenance.intoto.jsonl")
+    done = run_step(
+        tmp_path,
+        "release.yml",
+        "publish",
+        PROVENANCE,
+        answers=[
+            Answer(
+                r"release download v1\.2\.3 --repo o/r --dir \S*/draft --clobber",
+                code=download,
+            ),
+            *(
+                Answer(VERIFY.format(re.escape(name)), code=1 if name == bad else 0)
+                for name in assets
+            ),
+        ],
+        env={"TAG": "v1.2.3"},
+        stubs={"sleep": ":"},
+        # What the download of the draft leaves in its folder.
+        files={f"$RUNNER_TEMP/draft/{name}": "" for name in (*assets, *statement)},
+    )
+
+    assert (done.returncode == 0) is passes, done.stdout + done.stderr
+    verified = done.called("attestation verify")
+    if passes:
+        # Not the statement itself, which carries none.
+        assert len(verified) == len(assets)
+        assert done.summary.startswith("Each of the 2 assets of v1.2.3")
+    else:
+        assert "stays a draft" in done.stdout
+        assert done.summary == ""
 
 
 def test_no_beta_without_a_release_pull_request(tmp_path: Path) -> None:

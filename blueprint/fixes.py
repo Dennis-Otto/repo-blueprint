@@ -441,9 +441,23 @@ def allowed(path: str) -> bool:
 # code in blueprint/, the other scripts at the root that the workflows of the blueprint
 # run, and the template with what it takes in, such as the manifests of stacks/ and the
 # text of includes/ for its workflows; and what the container of .devcontainer/ runs
-# with the rights of whoever opens it. One test keeps the scripts equal to those that
+# with the rights of whoever opens it, as the tasks of an editor and the settings of a
+# coding agent do. One test keeps the scripts equal to those that
 # the workflows name, and another one finds a file of the template that is missing here.
-RIGHTS_FOLDERS = frozenset({".devcontainer", "blueprint", "stacks", "template"})
+RIGHTS_FOLDERS = frozenset(
+    {
+        ".claude",
+        ".cursor",
+        ".devcontainer",
+        ".idea",
+        ".vscode",
+        "blueprint",
+        "stacks",
+        "template",
+    }
+)
+# What a coding agent on the machine of a person follows or starts, in any folder.
+AGENT_FILES = frozenset({".mcp.json", "agents.md", "claude.md", "gemini.md"})
 # A project may have a folder of this name for its own code, so only the templates in it.
 INCLUDES = "includes"
 RIGHTS_SCRIPTS = frozenset(
@@ -485,6 +499,7 @@ def runs_with_rights(path: str) -> bool:
     return (
         decides_what_runs(path)
         or (bool(folders) and folders[0] in RIGHTS_FOLDERS)
+        or name in AGENT_FILES
         or (folders[:1] == [INCLUDES] and name.endswith(".jinja"))
         or (not folders and name in RIGHTS_SCRIPTS)
     )
@@ -1522,7 +1537,9 @@ def decide_command(
     fixes that the checks of the head kept once they have ended, as the bot after the
     checks does. The label no-bot-fixes turns off the bot's own commits, not those that
     a person asks for. A fork that allows no edits by maintainers takes no commit of
-    anybody but its author, so it gets the suggestions."""
+    anybody but its author, so it gets the suggestions, and so does one whose auto-merge
+    is on: a commit of the bot leaves it on, unlike a push of the author of the fork, and
+    what a check of the fork kept would merge before anyone has read it."""
     permission = permission_of(api, repo, user)
     if permission not in WRITE_ACCESS:
         return Command(
@@ -1573,6 +1590,17 @@ def decide_command(
             "so no bot may commit onto its branch: the bot suggests the fixes at their "
             "lines, and **Commit suggestion** takes each. With **Allow edits by "
             f"maintainers** turned on, `{COMMAND}` commits them.\n",
+            sha,
+            repository,
+            branch,
+        )
+    if pull.get("auto_merge") is not None:
+        return Command(
+            "suggest",
+            f"#{number} comes from a fork, and its auto-merge is on, so it would merge "
+            "with a commit of the bot before anyone has read it: the bot suggests the "
+            "fixes at their lines, and **Commit suggestion** takes each. Turn auto-merge "
+            f"off and say `{COMMAND}` again to have them in one commit.\n",
             sha,
             repository,
             branch,

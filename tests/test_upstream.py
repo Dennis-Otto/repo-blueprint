@@ -246,3 +246,12 @@ def test_a_version_that_the_bot_cant_write_fails_before_the_pull_request(
     assert done.returncode == 1, done.stdout + done.stderr
     assert "::error::max-version in appinfo/info.xml stays 33: " in done.stdout
     assert changed(done) == []
+
+
+@pytest.mark.parametrize("newest", ["vnext", "v", "v3a.0.0"])
+def test_a_tag_without_a_version_stops_the_bot(tmp_path: Path, newest: str) -> None:
+    done = upstream(tmp_path, newest=newest)
+
+    assert done.returncode != 0
+    assert "::error::The newest release of Nextcloud has the tag" in done.stdout
+    assert changed(done) == []

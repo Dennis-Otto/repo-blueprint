@@ -61,6 +61,7 @@ from blueprint.branches import (
 from blueprint.coach import clean, code
 from blueprint.diagrams import COMMIT
 from blueprint.fixes import (
+    AGENT_FILES,
     FILE_MODES,
     OPT_OUT,
     RIGHTS_FOLDERS,
@@ -699,7 +700,7 @@ def fenced(text: str) -> str:
 def guarded_names() -> str:
     """The files that a fix may not change, in words for the engine."""
     folders = sorted({*WORKFLOW_FOLDERS, *RIGHTS_FOLDERS})
-    files = sorted({*WORKFLOW_FILES, *RIGHTS_SCRIPTS})
+    files = sorted({*WORKFLOW_FILES, *RIGHTS_SCRIPTS, *AGENT_FILES})
     starts = ", ".join(f"{prefix}*" for prefix in WORKFLOW_FILE_PREFIXES)
     return (
         f"anything in the folders {', '.join(f'{name}/' for name in folders)} and "

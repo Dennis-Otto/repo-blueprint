@@ -76,6 +76,7 @@ from blueprint.settings import (
     line_of,
     load_labels,
     main_ruleset,
+    major_tag_ruleset,
     merge,
     read_plan,
     references,
@@ -3984,6 +3985,33 @@ def creation_rulesets(github: FakeGitHub) -> list[dict[str, Any]]:
         for ruleset in github.rulesets.values()
         if ruleset["name"] == "Release tag creation"
     ]
+
+
+def test_only_the_release_app_moves_the_major_tag_of_an_action(root: Path) -> None:
+    # An action has users that follow its major tag; nothing else has one.
+    assert "Major tag" not in {each["name"] for each in with_app_id(root).rulesets}
+    path = root / ".github/repository.project.toml"
+    path.write_text('[variables]\nPUBLISH_TO = "github-action"\n', encoding="utf-8")
+
+    settings = with_app_id(root)
+
+    major = settings.rulesets[-1]
+    assert major == major_tag_ruleset(4739928)
+    # Every tag of a version but those of the releases, which never move.
+    assert major["conditions"]["ref_name"] == {
+        "include": ["refs/tags/v*"],
+        "exclude": ["refs/tags/v*.*.*"],
+    }
+    assert {rule["type"] for rule in major["rules"]} == {
+        "creation",
+        "deletion",
+        "non_fast_forward",
+        "update",
+    }
+    assert [each["actor_id"] for each in major["bypass_actors"]] == [4739928]
+    # Without the release app, the token of the job moves it, so nothing keeps it out.
+    alone = with_app_id(root, "")
+    assert "Major tag" not in {each["name"] for each in alone.rulesets}
 
 
 def test_apply_lets_only_the_release_app_create_release_tags(

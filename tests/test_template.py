@@ -37115,7 +37115,7 @@ def release_please_answers(branch: str, listed: list[str] | None) -> dict[str, o
     """What GitHub answers the release bot: the release pull request of 1.3.0, the
     changelog that release-please wrote on its branch, and the fragments there."""
     answers: dict[str, object] = {
-        "pr list": [{"headRefName": RELEASE_BRANCH}],
+        "pr list": [{"headRefName": RELEASE_BRANCH, "isCrossRepository": False}],
         f"repos/o/r/git/ref/heads/{RELEASE_BRANCH}": {"object": {"sha": "abc123"}},
         "repos/o/r/contents/.release-please-manifest.json?ref=abc123": {".": "1.3.0"},
         "repos/o/r/contents/CHANGELOG.md?ref=abc123": branch,

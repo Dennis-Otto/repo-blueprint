@@ -1197,6 +1197,7 @@ MANAGED_RULESETS = (
     REVIEWS_RULESET,
     "Release tags",
     "Release tag creation",
+    "Major tag",
 )
 # The variable that tells the bots after the checks whether main wants reviews, so that
 # a pull request of a bot whose checks passed starts the branch bot, which merges it
@@ -1319,6 +1320,33 @@ def tag_creation_ruleset(app_id: int) -> dict[str, Json]:
         ],
         "conditions": {"ref_name": {"include": [RELEASE_TAGS], "exclude": []}},
         "rules": [{"type": "creation"}],
+    }
+
+
+# Where PUBLISH_TO delivers an action of GitHub, whose users follow its major tag.
+ACTION = "github-action"
+
+
+def major_tag_ruleset(app_id: int) -> dict[str, Json]:
+    """Only the release app moves the major tag of an action, such as v1, which its
+    users run without another look: no token of a job, nor any other that may push,
+    points it at a commit of its own. The release tags have rulesets of their own."""
+    return {
+        "name": "Major tag",
+        "target": "tag",
+        "enforcement": "active",
+        "bypass_actors": [
+            {"actor_id": app_id, "actor_type": "Integration", "bypass_mode": "always"}
+        ],
+        "conditions": {
+            "ref_name": {"include": ["refs/tags/v*"], "exclude": [RELEASE_TAGS]}
+        },
+        "rules": [
+            {"type": "creation"},
+            {"type": "deletion"},
+            {"type": "non_fast_forward"},
+            {"type": "update"},
+        ],
     }
 
 
@@ -2039,6 +2067,8 @@ class Settings:
             rulesets.insert(1, reviews_ruleset(reviews, app_id))
         if app_id is not None:
             rulesets.append(tag_creation_ruleset(app_id))
+            if variables.get("PUBLISH_TO", "").strip() == ACTION:
+                rulesets.append(major_tag_ruleset(app_id))
         variables = {
             **variables,
             REVIEWS_VARIABLE: variables.get(

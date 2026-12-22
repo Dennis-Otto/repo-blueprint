@@ -2040,7 +2040,15 @@ def test_the_bot_knows_whether_anyone_reads_its_commit_before_the_merge(
         (".devcontainer/devcontainer.json", True),
         # The code of a project in a folder of that name.
         ("includes/header.php", False),
+        # What an editor runs when a person opens the folder, and what a coding agent on
+        # the machine of a person follows.
+        (".vscode/tasks.json", True),
+        (".claude/settings.json", True),
+        ("AGENTS.md", True),
+        ("docs/CLAUDE.md", True),
+        (".mcp.json", True),
         # What runs only in a check, or nowhere.
+        ("docs/agents.md.txt", False),
         ("tests/conftest.py", False),
         ("app.py", False),
         ("src/blueprint.py", False),
@@ -5275,6 +5283,21 @@ def test_a_fork_that_allows_edits_gets_the_commit_at_the_command(
         FORK,
         "feature",
     )
+
+
+def test_a_fork_that_merges_by_itself_gets_the_suggestions_at_the_command(
+    tmp_path: Path,
+) -> None:
+    # A commit of the bot leaves auto-merge on, and what a check of the fork kept would
+    # merge before anyone has read it.
+    github = with_a_fix(FakeGitHub(), fork=True, editable=True)
+    github.pulls[0]["auto_merge"] = {"merge_method": "squash"}
+
+    found = decided(github, tmp_path)
+
+    assert (found.action, found.repository) == ("suggest", FORK)
+    assert found.text.startswith("#42 comes from a fork, and its auto-merge is on")
+    assert "Turn auto-merge off and say `/fix` again" in found.text
 
 
 def test_a_fork_that_allows_no_edits_gets_the_suggestions_at_the_command(

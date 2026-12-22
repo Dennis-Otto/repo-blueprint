@@ -213,6 +213,10 @@ jobs:
           latest="$(gh api --header "$API_VERSION_HEADER" repos/nextcloud/server/releases/latest --jq .tag_name)"
           newest="${latest#v}"
           newest="${newest%%.*}"
+          if [[ ! "$newest" =~ ^[0-9]+$ ]]; then
+            echo "::error::The newest release of Nextcloud has the tag ${latest//%/%25}, which begins with no version."
+            exit 1
+          fi
           supported() {
             python3 -c 'import xml.etree.ElementTree as t; print(t.parse("appinfo/info.xml").getroot().find("dependencies/nextcloud").get("max-version"))'
           }
