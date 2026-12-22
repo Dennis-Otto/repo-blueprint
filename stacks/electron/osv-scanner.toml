@@ -352,3 +352,21 @@ headers of Node: tools of the build, on the machine of a developer and in the jo
 the installers. The app ships only electron-updater, and the lock file marks tar as a
 tool of development, so nothing of it reaches a user. The updates of electron-builder
 and @electron/rebuild that ask for tar 8 bring a fixed version."""
+
+[[IgnoredVulns]]
+# CVE-2026-124078: plist, chained references of a binary plist exhaust the memory.
+id = "GHSA-rwwr-mcmf-whxp"
+ignoreUntil = 2027-01-19
+reason = """No version of plist 3 fixes the advisory, only plist 5.0.1: app-builder-lib
+(electron-builder) pins plist 3.1.0 up to its latest versions 26.18.1 and
+27.0.0-alpha.18, and @electron/osx-sign 2.7.2 and @electron/universal 3.0.6, their
+latest versions, ask for plist 3, on 2026-12-21. The advisory is in the parser of
+binary property lists, which came with plist 5.0.0: plist 3.1.0 parses only XML, with
+@xmldom/xmldom, and has no such parser, so the code of the advisory is not in it.
+plist comes here only with these three tools, which read and write the property lists
+of the app, such as its Info.plist, its entitlements and its provisioning profile,
+when they build and sign it for macOS, and merge two builds into a universal one:
+tools of the build, on the machine of a developer and in the jobs of the installers,
+on the files of the build alone. The app ships only electron-updater, and the lock
+file marks plist as a tool of development, so nothing of it reaches a user. The
+update of electron-builder that takes plist 5 brings a fixed version."""
