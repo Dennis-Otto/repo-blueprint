@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import http.client
 import io
 import json
 import re
@@ -38,10 +39,12 @@ PNG = b"\x89PNG\r\n\x1a\n the picture"
 
 
 class Response:
-    """An answer of urlopen, which reads at most the bytes that it is asked for."""
+    """An answer of urlopen, which reads at most the bytes that it is asked for, and
+    knows how many of the length that the host named are left."""
 
-    def __init__(self, data: bytes) -> None:
+    def __init__(self, data: bytes, left: int | None = 0) -> None:
         self.data = data
+        self.length = left
 
     def __enter__(self) -> Response:
         return self
@@ -268,6 +271,37 @@ def test_one_bad_answer_of_the_host_gets_one_more_try(
     assert preview(api, REPO, committed(tmp_path), opener).current
     assert waits == [PAUSE]
     assert seen == [(UPLOAD, TIMEOUT)]
+
+
+@pytest.mark.parametrize("whole_later", [True, False])
+@pytest.mark.parametrize(
+    "answer",
+    [
+        # What came of an answer whose length the host named, which urllib gives as
+        # if it were all, and an answer in chunks, for which it raises an error.
+        Response(PNG[:10], left=len(PNG) - 10),
+        http.client.IncompleteRead(PNG[:10]),
+    ],
+)
+def test_an_answer_that_breaks_off_is_no_other_picture(
+    waits: list[float], answer: Response | Exception, whole_later: bool
+) -> None:
+    # Its sha256 would differ, and the bot would ask for an upload that is there.
+    answers = [answer, Response(PNG, left=None) if whole_later else answer]
+
+    def opener(url: str, timeout: float) -> Response:
+        found = answers.pop(0)
+        if isinstance(found, Exception):
+            raise found
+        return found
+
+    if whole_later:
+        assert download(UPLOAD, opener) == PNG
+    else:
+        with pytest.raises(Unreadable, match=r"IncompleteRead\(10 bytes read"):
+            download(UPLOAD, opener)
+    assert answers == []
+    assert waits == [PAUSE]
 
 
 def test_a_refusal_of_the_host_gets_no_second_try(waits: list[float]) -> None:
