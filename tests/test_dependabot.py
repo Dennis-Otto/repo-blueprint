@@ -232,6 +232,13 @@ def test_the_versions_of_each_kind_of_lock_file(tmp_path: Path) -> None:
     )
     write(
         tmp_path,
+        "pylock.toml",
+        'lock-version = "1.0"\n\n[[packages]]\nname = "Pillow"\nversion = "12.3.0"\n\n'
+        # PEP 751 lets a package from a folder or a repository go without a version.
+        '[[packages]]\nname = "demo"\n',
+    )
+    write(
+        tmp_path,
         "web/package-lock.json",
         json.dumps(
             {
@@ -262,6 +269,7 @@ def test_the_versions_of_each_kind_of_lock_file(tmp_path: Path) -> None:
         "foo-bar": {"2.0"},
     }
     assert pinned(tmp_path, "uv.lock", "pip") == {"pillow": {"12.3.0"}}
+    assert pinned(tmp_path, "pylock.toml", "pip") == {"pillow": {"12.3.0"}}
     assert pinned(tmp_path, "web/package-lock.json", "npm") == {
         "a": {"1.0.0"},
         "@scope/c": {"2.0.0"},

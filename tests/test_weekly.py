@@ -35,6 +35,13 @@ def searched(query: str) -> str:
     return f"search/issues?q={urllib.parse.quote(query)}&per_page=100"
 
 
+class Pages(list[Any]):
+    """The answer of a list with more than one page, which --slurp puts into a list."""
+
+    def __init__(self, *pages: Any) -> None:
+        super().__init__(pages)
+
+
 ROUTES: dict[str, tuple[int, Any]] = {
     "users/Dennis-Otto/repos?type=owner&per_page=100": (
         200,
@@ -72,22 +79,28 @@ ROUTES: dict[str, tuple[int, Any]] = {
             },
         ],
     ),
-    # The search counts every match, the items of a page at most 100.
-    counted(f"repo:Dennis-Otto/demo is:pr is:merged merged:{WINDOW}"): (
-        200,
-        {"total_count": 103, "items": [{"title": "feat: start a game by voice"}]},
-    ),
+    # The pull requests of two pages, of which one holds 100 at most.
     searched(f"repo:Dennis-Otto/demo is:pr is:merged merged:{WINDOW}"): (
         200,
-        {
-            "total_count": 103,
-            "items": [
-                {"title": "feat: start a game by voice"},
-                {"title": "chore(deps): update the actions"},
-                {"title": "fix(deps): update dependency x to v2"},
-            ],
-        },
+        Pages(
+            {
+                "total_count": 103,
+                "items": [
+                    {"title": "chore(deps): update the actions"},
+                    *[{"title": "feat: start a game by voice"}] * 99,
+                ],
+            },
+            {
+                "total_count": 103,
+                "items": [
+                    {"title": "docs: the voices"},
+                    {"title": "chore: the deps(deps): of a game"},
+                    {"title": "fix(deps): update dependency x to v2"},
+                ],
+            },
+        ),
     ),
+    # The search counts every match, the items of a page at most 100.
     counted(f"repo:Dennis-Otto/demo is:issue created:{WINDOW}"): (
         200,
         {"total_count": 2, "items": [{"title": "a"}]},
@@ -100,9 +113,19 @@ ROUTES: dict[str, tuple[int, Any]] = {
         200,
         {"workflows": [{"path": ".github/workflows/ci-python.yml"}]},
     ),
-    f"repos/Dennis-Otto/demo/actions/runs?branch=main&status=failure&created={CREATED}&per_page=1": (
+    f"repos/Dennis-Otto/demo/actions/runs?branch=main&status=failure&created={CREATED}&exclude_pull_requests=true&per_page=100": (
         200,
-        {"total_count": 2},
+        {
+            "total_count": 4,
+            "workflow_runs": [
+                {"event": "push"},
+                {"event": "schedule"},
+                # The pull requests from the main of a fork, whose branch has that name:
+                # what fails there is no failure of main.
+                {"event": "pull_request"},
+                {"event": "pull_request_target"},
+            ],
+        },
     ),
     f"repos/Dennis-Otto/demo/actions/workflows/ci-python.yml/runs?branch=main&status=success&created={CREATED}&exclude_pull_requests=true&per_page=100": (
         200,
@@ -138,12 +161,13 @@ def simulated(routes: dict[str, tuple[int, Any]]) -> Api:
         arguments: Sequence[str], body: str | None
     ) -> subprocess.CompletedProcess[str]:
         if "--paginate" in arguments:
-            # gh api --paginate --slurp: every page in one list; here one page.
+            # gh api --paginate --slurp: every page in one list, one if not Pages.
             status, data = routes.get(arguments[-1], (404, {"message": "Not Found"}))
             if status >= 400:
                 error = f"gh: {data['message']} (HTTP {status})"
                 return subprocess.CompletedProcess(arguments, 1, "", error)
-            return subprocess.CompletedProcess(arguments, 0, json.dumps([data]), "")
+            pages = data if isinstance(data, Pages) else [data]
+            return subprocess.CompletedProcess(arguments, 0, json.dumps(pages), "")
         status, data = routes.get(arguments[4], (404, {"message": "Not Found"}))
         answer = f"HTTP/2.0 {status} X\n\n{json.dumps(data)}"
         return subprocess.CompletedProcess(arguments, 0, answer, "")
@@ -188,6 +212,22 @@ def test_the_week_of_a_busy_repository() -> None:
     assert (week.merged, week.updates) == (103, 2)
     assert (week.opened, week.closed, week.failed) == (2, 1, 2)
     assert week.ci_minutes == 8
+
+
+def test_a_repository_takes_three_searches_of_the_thirty_in_a_minute() -> None:
+    asked: list[str] = []
+    api = simulated(ROUTES)
+    answer = api.runner
+
+    def runner(
+        arguments: Sequence[str], body: str | None
+    ) -> subprocess.CompletedProcess[str]:
+        asked.append(next(part for part in arguments if "/" in part))
+        return answer(arguments, body)
+
+    weekly.collect(Api(runner), "Dennis-Otto/demo", SINCE, UNTIL)
+
+    assert len([path for path in asked if path.startswith("search/")]) == 3
 
 
 def test_the_week_of_a_quiet_repository() -> None:

@@ -17,19 +17,18 @@ https://github.com/Dennis-Otto/repo-blueprint
 from __future__ import annotations
 
 import argparse
-import re
 import sys
 import urllib.parse
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
+from blueprint.dependency_release import DEPENDENCY
 from blueprint.github import Api, GitHubError
 from dashboard import ci_workflow, median_minutes, repositories, workflow_files
 
-# The titles of updates of dependencies, as Renovate and Dependabot write them.
-UPDATE = re.compile(r"^(?:fix|chore|build)\(deps(?:-dev)?\): ")
 # The releases of one page, newest first.
 PAGE = 100
 
@@ -55,9 +54,19 @@ def count(api: Api, query: str) -> int:
     return int(found.get("total_count", 0))
 
 
-def search(api: Api, query: str) -> list[dict[str, str]]:
+def search(api: Api, query: str) -> list[dict[str, Any]]:
     """The issues and pull requests that the search finds, from all its pages."""
     return api.get_all(f"search/issues?q={urllib.parse.quote(query)}&per_page=100")
+
+
+def runs_of_main(api: Api, path: str) -> list[dict[str, Any]]:
+    """The runs of workflows on main, from all pages of the list at path: a pull request
+    from the main of a fork runs on a branch of that name too, and is none of them."""
+    return [
+        run
+        for run in api.get_all(f"{path}&exclude_pull_requests=true&per_page=100")
+        if not str(run.get("event", "")).startswith("pull_request")
+    ]
 
 
 def when(text: str) -> datetime:
@@ -101,29 +110,22 @@ def collect(api: Api, repo: str, since: datetime, until: datetime) -> Week:
         page += 1
     # A range of the search takes both of its ends, so it ends a second before until.
     window = f"{stamp(since)}..{stamp(until - timedelta(seconds=1))}"
-    merged = f"repo:{repo} is:pr is:merged merged:{window}"
-    week.merged = count(api, merged)
-    week.updates = sum(1 for pull in search(api, merged) if UPDATE.match(pull["title"]))
+    # The search takes 30 requests a minute, for all repositories together, so the one
+    # that reads the titles counts the pull requests as well.
+    merged = search(api, f"repo:{repo} is:pr is:merged merged:{window}")
+    week.merged = len(merged)
+    week.updates = sum(1 for pull in merged if DEPENDENCY.match(pull["title"]))
     week.opened = count(api, f"repo:{repo} is:issue created:{window}")
     week.closed = count(api, f"repo:{repo} is:issue closed:{window}")
     created = urllib.parse.quote(window)
-    failed = api.get(
-        f"repos/{repo}/actions/runs?branch=main&status=failure&created={created}&per_page=1"
-    )
-    week.failed = (failed or {}).get("total_count", 0)
+    actions = f"repos/{repo}/actions"
+    failed = f"{actions}/runs?branch=main&status=failure&created={created}"
+    week.failed = len(runs_of_main(api, failed))
     ci = ci_workflow(workflow_files(api, repo))
-    runs = api.get_all(
-        f"repos/{repo}/actions/workflows/{ci}/runs?branch=main&status=success"
-        f"&created={created}&exclude_pull_requests=true&per_page=100"
+    passed = (
+        f"{actions}/workflows/{ci}/runs?branch=main&status=success&created={created}"
     )
-    # A pull request from the main of a fork runs on a branch of that name too.
-    week.ci_minutes = median_minutes(
-        [
-            run
-            for run in runs
-            if not str(run.get("event", "")).startswith("pull_request")
-        ]
-    )
+    week.ci_minutes = median_minutes(runs_of_main(api, passed))
     return week
 
 

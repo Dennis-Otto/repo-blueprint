@@ -46,6 +46,7 @@ from blueprint.coach import (
     escape_property,
     fence,
     final_steps,
+    find_pull,
     html_code,
     link,
     missing,
@@ -614,6 +615,13 @@ def test_the_summary_of_a_step_without_commands_or_a_link() -> None:
         "PR coach: Version (scripts/check.sh)\n"
         "  What is wrong: P.\n  Why it matters: W.\n  How to fix it: F.\n"
     )
+
+
+def test_the_terminal_breaks_a_line_only_at_a_space() -> None:
+    entry = Entry("Version", "Version", f"{'x ' * 30}`--fix-the-lock-file`", "W.", "F.")
+
+    # An option or the name of a file stays whole, so that it can be copied.
+    assert "x\n    `--fix-the-lock-file`\n" in plain(entry, step=True)
 
 
 def test_a_link_leads_to_github_or_stays_as_it_is() -> None:
@@ -1269,7 +1277,10 @@ class FakeGitHub:
     def route(self, method: str, path: str, body: Any) -> tuple[int, Any]:
         paged = r"per_page=(\d+)&page=(\d+)"
         if found := re.fullmatch(rf"pulls\?state=open&{paged}", path):
-            return 200, self.page(self.pulls, *found.groups())
+            opened = [pull for pull in self.pulls if pull["state"] == "open"]
+            return 200, self.page(opened, *found.groups())
+        if path == "pulls?state=closed&sort=updated&direction=desc&per_page=30":
+            return 200, [pull for pull in self.pulls if pull["state"] == "closed"]
         if found := re.fullmatch(r"pulls/(\d+)", path):
             pulls = [pull for pull in self.pulls if pull["number"] == int(found[1])]
             return (200, pulls[0]) if pulls else (404, {"message": "Not Found"})
@@ -1327,6 +1338,10 @@ class FakeGitHub:
         """Every check runs again for the same commit and ends with conclusion."""
         for run in self.runs:
             run.update(status="completed", conclusion=conclusion)
+
+    def merge(self) -> None:
+        """Auto-merge merges the pull request."""
+        self.pulls[0].update(state="closed", merged_at="2026-12-22T03:27:30Z")
 
     def wait(self, seconds: float) -> None:
         self.waits.append(seconds)
@@ -2368,7 +2383,7 @@ def test_a_report_only_for_the_head_of_an_open_pull_request() -> None:
     github = FakeGitHub()
     github.pulls[0]["head"]["sha"] = "0" * 40
 
-    assert "no longer the head of an open pull request" in run_report(github)
+    assert "no longer the head of an open or merged pull request" in run_report(github)
     assert "no longer the head" in run_report(github, 42)
     # A number that GitHub doesn't know.
     assert "no longer the head" in run_report(github, 7)
@@ -2376,6 +2391,110 @@ def test_a_report_only_for_the_head_of_an_open_pull_request() -> None:
     github.pulls[0]["state"] = "closed"
     assert "no longer the head" in run_report(github, 42)
     assert github.writes() == []
+
+
+@pytest.mark.parametrize("number", [42, None], ids=["own branch", "fork"])
+def test_a_merged_pull_request_gets_the_last_word_in_its_report(
+    number: int | None,
+) -> None:
+    # As on repo-blueprint#1440: the report said that one check still ran, that check
+    # passed, auto-merge merged the pull request in the same second, and the coach that
+    # the end of the check started found no open pull request, so the report stayed.
+    github = green(pull_commit("a", "unsigned"))
+    github.runs[0].update(status="in_progress", conclusion=None)
+    github.rules = []
+    about = [RELEASE_PART]
+    run_report(github, number, lambda pull: about)
+    assert "1 check is still running." in body_of(github)
+    github.runs[0].update(status="completed", conclusion="success")
+    github.merge()
+    # Of a merged pull request, neither the signatures nor who made its head matter.
+    github.rules = SIGNATURES
+    github.calls.clear()
+
+    said = run_report(github, number, lambda pull: about)
+
+    assert said.startswith("The report of #42, updated:")
+    body = body_of(github)
+    assert body.startswith(
+        f"{MARKER}\n### PR coach\n\n✅ **Merged.** Every check passed. Thank you!\n\n"
+        "\U0001f4e6 Merging this pull request makes it.\n\n<sub>For "
+    )
+    asked = [path for _, path in github.calls]
+    assert not any("/rules/" in path for path in asked)
+    assert f"repos/{REPO}/commits/{SHA}" not in asked
+    # Another run of the coach has nothing to add.
+    assert "is up to date" in run_report(github, number, lambda pull: about)
+
+
+def test_the_last_word_names_no_check_that_still_runs() -> None:
+    github = FakeGitHub()
+    run_report(github, 42)
+    github.finish()
+    github.merge()
+    # The clean-up that the merge started, or the alerts of code scanning: no run of
+    # the coach follows that could say how they ended, and it waits for neither.
+    github.runs[6].update(status="in_progress", conclusion=None)
+
+    run_report(github, 42)
+
+    body = body_of(github)
+    assert "✅ **Merged.** No check had failed. Thank you!\n\n<sub>For " in body
+    assert github.waits == []
+
+    # Nor does it ask for another run of one that was cancelled.
+    github.runs[6].update(status="completed", conclusion="cancelled")
+    run_report(github, 42)
+    assert body_of(github) == body
+
+
+@pytest.mark.parametrize(
+    ("failed", "said"), [(1, "1 check failed"), (2, "2 checks failed")]
+)
+def test_the_last_word_keeps_what_the_checks_found(failed: int, said: str) -> None:
+    # Such as checks that the rules of main don't require.
+    github = FakeGitHub()
+    run_report(github, 42)
+    github.finish()
+    for run in github.runs[1 : 1 + failed]:
+        run["conclusion"] = "failure"
+    github.merge()
+
+    run_report(github, 42)
+
+    body = body_of(github)
+    assert (
+        f"### PR coach\n\n**Merged, although {said}.** Each one below says what it "
+        "found, why it matters and how to fix it. The fix goes into a new pull request."
+        "\n\n<details open>\n"
+    ) in body
+    assert "MD022/blanks-around-headings" in sections(body)["markdown"]
+    assert "Push the fix to this branch" not in body
+
+
+def test_a_merged_pull_request_without_a_report_gets_none() -> None:
+    github = FakeGitHub()
+    github.merge()
+    parts = [RELEASE_PART]
+
+    said = run_report(github, 42, lambda pull: parts)
+
+    assert said == "#42 is merged and has no report to end.\n"
+    assert github.writes() == []
+
+
+@pytest.mark.parametrize("number", [42, None], ids=["own branch", "fork"])
+def test_only_the_report_takes_a_merged_pull_request(number: int | None) -> None:
+    # The fix bot asks the same way for the pull request that it commits to.
+    github = FakeGitHub()
+    github.merge()
+    api = Api(runner=github)
+
+    assert find_pull(api, REPO, SHA, number) is None
+    assert not any("state=closed" in path for _, path in github.calls)
+    found = find_pull(api, REPO, SHA, number, or_merged=True)
+    assert found is not None
+    assert found["number"] == 42
 
 
 class PushedGitHub(FakeGitHub):

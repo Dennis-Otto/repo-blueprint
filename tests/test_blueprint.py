@@ -5320,6 +5320,22 @@ def test_the_review_reads_a_flow_list_last_in_the_file_over_several_lines(
             "allow-dependencies-licenses: pkg:pypi/regex, 'pkg:pypi/snitun'\n",
             ["pkg:pypi/regex", "pkg:pypi/snitun"],
         ),
+        # That string in quotes, of either kind, or as a block of its own.
+        (
+            "allow-dependencies-licenses: 'pkg:pypi/regex, pkg:pypi/snitun' # ours\n",
+            ["pkg:pypi/regex", "pkg:pypi/snitun"],
+        ),
+        (
+            'allow-dependencies-licenses: "pkg:pypi/regex,pkg:pypi/snitun"\n',
+            ["pkg:pypi/regex", "pkg:pypi/snitun"],
+        ),
+        ("allow-dependencies-licenses: 'pkg:pypi/regex'\n", ["pkg:pypi/regex"]),
+        (
+            "allow-dependencies-licenses: >-\n  pkg:pypi/regex,\n\n  pkg:pypi/snitun\n"
+            "allow-licenses: [MIT]\n",
+            ["pkg:pypi/regex", "pkg:pypi/snitun"],
+        ),
+        ("allow-dependencies-licenses: |\n  pkg:pypi/regex\n", ["pkg:pypi/regex"]),
         ("allow-dependencies-licenses: []\n", []),
         # A block list at the indentation of its key.
         (
