@@ -3477,7 +3477,22 @@ def test_the_blueprint_follows_its_own_template(tmp_path: Path) -> None:
                     f"python3 blueprint.py {command}",
                     f"python3 .github/blueprint.py {command}",
                 )
-        assert own == (project / name).read_text(encoding="utf-8"), name
+        rendered = (project / name).read_text(encoding="utf-8")
+        if name == ".github/ISSUE_TEMPLATE/feature_request.yml":
+            # A project adds its areas to both forms, so that an idea gets the label of
+            # its area as a bug does.
+            bug = load_yaml(
+                (ROOT / name).with_name("bug_report.yml").read_text("utf-8")
+            )
+            (areas,) = (
+                field["attributes"]["options"]
+                for field in bug["body"]
+                if field.get("id") == "area"
+            )
+            rendered = rendered.replace(
+                "        - Other\n", "".join(f"        - {area}\n" for area in areas)
+            )
+        assert own == rendered, name
 
 
 def as_an_action(security: str) -> str:

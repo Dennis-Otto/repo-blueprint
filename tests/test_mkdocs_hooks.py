@@ -218,14 +218,14 @@ def test_the_404_page_leads_on_in_every_language_of_the_website(
 ) -> None:
     module = hooks()
     words = module.NOT_FOUND
-    # French has no words: the website in French takes the English ones, and a
+    # Italian has no words: the website in Italian takes the English ones, and a
     # further language without them gets no part.
-    two = config(tmp_path, ("en", True, True), ("de", False, True), ("fr", False, True))
-    french = config(tmp_path, ("fr", True, True), ("de", False, True))
-    two.site_url = french.site_url = "https://example.org/docs/"
+    two = config(tmp_path, ("en", True, True), ("de", False, True), ("it", False, True))
+    italian = config(tmp_path, ("it", True, True), ("de", False, True))
+    two.site_url = italian.site_url = "https://example.org/docs/"
 
     english = module.on_post_template(material_404(), "404.html", two)
-    other = module.on_post_template(material_404("fr"), "404.html", french)
+    other = module.on_post_template(material_404("it"), "404.html", italian)
 
     assert (
         '<div id="not-found">'
@@ -241,6 +241,21 @@ def test_the_404_page_leads_on_in_every_language_of_the_website(
         + "</div>"
     ) in other
     assert "<title>Page not found - Demo</title>" in other
+
+
+@pytest.mark.parametrize("name", ["TOGGLES", "OWNER_LINKS", "NOT_FOUND"])
+def test_every_language_of_the_hooks_has_all_of_their_words(name: str) -> None:
+    words = getattr(hooks(), name)
+    english = words.get("en") or {text: text for text in words["de"]}
+    further = {language: words[language] for language in words if language != "en"}
+
+    assert set(further) == {"de", "es", "fr", "nl"}
+    for language, own in further.items():
+        assert own.keys() == english.keys(), language
+        for key, text in own.items():
+            # In its own words, with the name of the owner where English has it.
+            assert text != english[key], (language, key)
+            assert re.findall(r"{\w+}", text) == re.findall(r"{\w+}", english[key])
 
 
 def test_a_website_without_an_address_leads_to_the_root(tmp_path: Path) -> None:
@@ -2480,7 +2495,9 @@ def test_the_footer_speaks_the_language_of_the_page(tmp_path: Path) -> None:
     assert build("en")[0] == "Owner on GitHub"
     # A language without words of its own takes the English ones, and a website in
     # one language that of its theme.
-    assert build("fr")[0] == "Owner on GitHub"
+    assert build("fr")[0] == "Owner sur GitHub"
+    # A language without words here takes the English ones.
+    assert build("it")[0] == "Owner on GitHub"
     german = owner_website(tmp_path, theme={"language": "de"})
     assert footer(german)[0]["name"] == "Owner auf GitHub"
 
