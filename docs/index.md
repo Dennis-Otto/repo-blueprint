@@ -12,7 +12,7 @@ hide:
 [Compare](compare.md){ .md-button }
 [Read the guide](guide.md){ .md-button }
 
-![The social preview of the blueprint: ten kinds of projects with one standard, and a terminal in which copier copy asks for the kind of project, the checks and bots arrive, blueprint.py settings apply sets the rulesets, environments and labels, and copier update follows every new release](images/social-preview.webp)
+--8<-- "README.md:points"
 
 ## How a repository looks after itself
 

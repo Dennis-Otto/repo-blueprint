@@ -11,22 +11,33 @@
 [![Issues: Triage durch den Issue-Assistenten](https://img.shields.io/badge/issues-triaged%20by%20issue%20assistant-blue)](https://dennis-otto.github.io/issue-assistant/)
 [![Sponsern](https://img.shields.io/badge/sponsor-%E2%99%A5-db61a2?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/Dennis-Otto)
 
-[English version](https://github.com/Dennis-Otto/repo-blueprint/blob/main/README.md)
-
 <!-- --8<-- [start:pitch] -->
 
 **GitHub-Repositorys, die sich selbst testen, veröffentlichen, absichern und aktualisieren — mit einem `copier copy`.**
 
 Repo Blueprint ist eine [Copier](https://copier.readthedocs.io/)-Vorlage für zehn Arten von Projekten: Home-Assistant-Integrationen, Nextcloud-Apps, GitHub Actions, Python- und Node-Pakete, Chrome-Erweiterungen, Electron-Apps, Cloudflare Worker, Container-Images und Repositorys ohne Build. Ein neues Repository startet mit mehr als 30 Workflows, und ein Bot bringt es auf jede neue Version des Blueprints.
 
+<!-- --8<-- [end:pitch] -->
+
+**[Ein Repository anlegen](#ein-repository-anlegen)** · [Damit gebaut](#mit-dem-blueprint-gebaut) · [Vergleich](https://dennis-otto.github.io/repo-blueprint/de/compare.html) · [Anleitung](https://dennis-otto.github.io/repo-blueprint/de/guide.html) · [Dashboard](https://dennis-otto.github.io/repo-blueprint/dashboard/) · [English](https://github.com/Dennis-Otto/repo-blueprint/blob/main/README.md)
+
+<!-- --8<-- [start:points] -->
+
+Was der PR-Coach an jedem Pull Request sagt:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/github-pr-coach.dark.png">
+  <img src="docs/images/github-pr-coach.png" alt="Der Kommentar des PR-Coachs: bisher ist keine Prüfung fehlgeschlagen, die Änderung macht von sich aus kein Release, ihre Abdeckung neben der von main und die Seite der Website, die sie ändert">
+</picture>
+
 - **Getestet bei jeder Änderung.** `scripts/check.sh` führt dieselben Prüfungen auf deinem Rechner und in der CI aus, mit voller Abdeckung des Codes. Der PR-Coach erklärt jede Prüfung, die scheitert, und der Fix-Bot committet, was ein Befehl beheben kann.
 - **Veröffentlicht und signiert von einem Bot.** Der Merge des Release-Pull-Requests veröffentlicht das Release mit seiner SBOM und der signierten Provenance nach SLSA Build Level 3, auch für Container-Images, und prüft es danach so, wie seine Nutzer es können.
 - **Sicher ab dem ersten Commit.** CodeQL, OpenSSF Scorecard, ein Secret-Scan und eine Prüfung der Workflows laufen von Anfang an, jede Action ist auf einen Commit-Hash festgelegt, und etwa 100 Antworten von OpenSSF Best Practices und seiner OSPS Baseline sind ausgefüllt.
-- **Von selbst aktuell.** Renovate aktualisiert die Abhängigkeiten, der Einstellungs-Bot hält die Einstellungen als Code, und der Blueprint-Bot bringt jede Version des Blueprints als Pull Request, den seine Prüfungen testen, bevor er merged; jedes öffentliche Repository, das [mit dem Blueprint gebaut](#mit-dem-blueprint-gebaut) ist, bekommt so jede Version.
+- **Von selbst aktuell.** Renovate aktualisiert die Abhängigkeiten, der Einstellungs-Bot hält die Einstellungen als Code, und jede Version des Blueprints kommt als Pull Request, den seine Prüfungen testen, bevor er merged.
 
-<!-- --8<-- [end:pitch] -->
+<!-- --8<-- [end:points] -->
 
-Die [Website des Blueprints](https://dennis-otto.github.io/repo-blueprint/de/) zeigt die Anleitung und eine Seite für jede Gruppe dessen, was ein neues Repository bekommt, auf Deutsch und Englisch, mit [dem Vergleich](https://dennis-otto.github.io/repo-blueprint/de/compare.html) mit anderen Vorlagen, einer Seite für jede Art von Projekt, den Fragen und Antworten, der Fehlerbehebung, der Architektur, der Referenz jeder Frage, Variable und jedes Secrets, der Roadmap, dem Sicherheitsdesign, der Automatisierung, den Entscheidungen und dem Dashboard.
+Die [Website des Blueprints](https://dennis-otto.github.io/repo-blueprint/de/) zeigt die Anleitung, eine Seite für jede Gruppe dessen, was ein neues Repository bekommt, und jede Art von Projekt, und die Referenz.
 
 <sub>💛 Wenn dir der Blueprint hilft, kannst du [seine Entwicklung unterstützen](https://github.com/sponsors/Dennis-Otto).</sub>
 
@@ -110,7 +121,7 @@ Jede Art startet mit einem funktionierenden Beispiel samt Tests und hat eine eig
 
 <!-- --8<-- [end:kinds] -->
 
-![Repo Blueprint für GitHub-Repositorys: zehn Arten von Projekten mit einem Standard und ein Terminal, in dem copier copy nach der Art des Projekts fragt, die Prüfungen und Bots ankommen, blueprint.py settings apply die Rulesets, Environments und Labels setzt und copier update jeder neuen Version folgt](docs/images/social-preview.webp)
+![Repo Blueprint für GitHub-Repositorys: zehn Arten von Projekten mit einem Standard und ein Terminal mit copier copy, den Prüfungen und Bots, die ankommen, und copier update für jede neue Version](docs/images/social-preview.webp)
 
 ## Wie sich ein Repository selbst pflegt
 
