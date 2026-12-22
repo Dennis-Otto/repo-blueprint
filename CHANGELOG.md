@@ -7,6 +7,25 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.33.1](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.33.0...v1.33.1) (2026-12-22)
+
+
+### Bug fixes
+
+* accept Pillow 13.0.0 in every repository's tools until its fix of ImageMath is out ([#1441](https://github.com/Dennis-Otto/repo-blueprint/issues/1441)) ([13ee45e](https://github.com/Dennis-Otto/repo-blueprint/commit/13ee45e4a6aa5bf0d2064cb4a66de55adc32b462))
+* **ci:** a stalled npm download and a slow Windows runner no longer cost the job ([#1440](https://github.com/Dennis-Otto/repo-blueprint/issues/1440)) ([b185de0](https://github.com/Dennis-Otto/repo-blueprint/commit/b185de07d49f483ed738e0e5991e13c0f8ebf594))
+* **deps:** lock file maintenance ([#1418](https://github.com/Dennis-Otto/repo-blueprint/issues/1418)) ([5c88a39](https://github.com/Dennis-Otto/repo-blueprint/commit/5c88a39b43b28391529d661d7f3bb9bc35a5f659))
+* **deps:** refresh pip-compile outputs ([#1419](https://github.com/Dennis-Otto/repo-blueprint/issues/1419)) ([e121e77](https://github.com/Dennis-Otto/repo-blueprint/commit/e121e77a562f39742bd584b69b770b11079a496b))
+* **deps:** refresh pip-compile outputs ([#1429](https://github.com/Dennis-Otto/repo-blueprint/issues/1429)) ([a1c213f](https://github.com/Dennis-Otto/repo-blueprint/commit/a1c213f81d76d57474079474b6789ad5fa05d5db))
+* **deps:** update ghcr.io/renovatebot/renovate docker tag to v45.47.1 ([#1422](https://github.com/Dennis-Otto/repo-blueprint/issues/1422)) ([0fbb38b](https://github.com/Dennis-Otto/repo-blueprint/commit/0fbb38b5bfbe6796b5aa39755f98d38bc337fff5))
+* **deps:** update the actions ([#1423](https://github.com/Dennis-Otto/repo-blueprint/issues/1423)) ([72ff716](https://github.com/Dennis-Otto/repo-blueprint/commit/72ff716b9bba3bbb5e32222a7bb36006537f6acd))
+* **deps:** update the issue assistant to v1.19.7 ([#1424](https://github.com/Dennis-Otto/repo-blueprint/issues/1424)) ([cf396de](https://github.com/Dennis-Otto/repo-blueprint/commit/cf396defc18c9fd9e450e0de145bbf155cd42d41))
+* **deps:** update the issue assistant to v1.19.8 ([#1439](https://github.com/Dennis-Otto/repo-blueprint/issues/1439)) ([d558a18](https://github.com/Dennis-Otto/repo-blueprint/commit/d558a18d6c5c1697b0d0efdd5889a35f0dfbb82d))
+* **release:** the release app moves the major tag of an action ([#1432](https://github.com/Dennis-Otto/repo-blueprint/issues/1432)) ([3e20872](https://github.com/Dennis-Otto/repo-blueprint/commit/3e2087203f924c5daa02db9634293d5572eaa2b1))
+* **renovate:** the rebuilt refresh of npm gives every package what it needs ([#1434](https://github.com/Dennis-Otto/repo-blueprint/issues/1434)) ([4d728f0](https://github.com/Dennis-Otto/repo-blueprint/commit/4d728f01f3c74cb20bfa70a4e4a675346cba1bad))
+* **stacks:** accept plist 3 of the tools that build an Electron app for macOS ([#1433](https://github.com/Dennis-Otto/repo-blueprint/issues/1433)) ([2f721da](https://github.com/Dennis-Otto/repo-blueprint/commit/2f721dafe8249892c678c44175d2ffe1800b5810))
+* **update:** the blueprint bot keeps the higher version of a pin that conflicts ([#1430](https://github.com/Dennis-Otto/repo-blueprint/issues/1430)) ([3e38535](https://github.com/Dennis-Otto/repo-blueprint/commit/3e38535550c5d1f57598ab7d0661cc615e68f0a0))
+
 ## [1.33.0](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.32.3...v1.33.0) (2026-12-21)
 
 ### Features
