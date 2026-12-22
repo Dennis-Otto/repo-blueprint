@@ -1923,7 +1923,8 @@ def bot_answers(
         exact("api users/app[bot] --jq .id", "42\n"),
         Answer(r"api graphql --input .*", "c0ffee\n"),
         Answer(
-            r"pr list --head bot/diagrams --state open --json number --jq .*",
+            r"pr list --head bot/diagrams --state open"
+            r" --json number,isCrossRepository,author --jq .*",
             f"{open_number}\n",
         ),
         Answer(r"pr (?:comment|create|edit|merge|close) .*"),
@@ -2590,8 +2591,9 @@ def test_the_bot_of_main_opens_one_pull_request_that_merges_itself(
 
     assert result.returncode == 0, result.stdout + result.stderr
     pull_request_list = (
-        "pr list --head bot/diagrams --state open --json number "
-        "--jq .[0].number // empty"
+        "pr list --head bot/diagrams --state open "
+        "--json number,isCrossRepository,author --jq map(select("
+        '.isCrossRepository == false and .author.login == "app/app"))[0].number // empty'
     )
     assert result.commands == [
         pull_request_list,

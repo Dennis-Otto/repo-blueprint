@@ -3361,11 +3361,35 @@ def test_a_picture_bot_fails_when_its_tool_cant_tell_whether_main_moved(
     assert len(done.calls) == 2
 
 
+# The bots that keep one pull request, each with its workflow, its step and its branch.
+OWN_PULL_REQUEST = {
+    "bot/pictures": (
+        "docs-pictures.yml",
+        "Open, update or close the pull request of the pictures",
+    ),
+    "bot/screenshots": (
+        "screenshot-bot.yml",
+        "Open, update or close the pull request of the screenshots",
+    ),
+    "bot/diagrams": (
+        "diagrams.yml",
+        "Open, update or close the pull request of the diagrams",
+    ),
+    "bot/issue-assistant": (
+        "sync-issue-assistant.yml",
+        "Open, update or close the pull request of the release",
+    ),
+}
+
+
 @WITH_JQ
-@pytest.mark.parametrize(("name", "title", "branch", "headline"), PICTURE_BOTS)
-def test_a_picture_bot_takes_only_its_own_pull_request(
-    tmp_path: Path, name: str, title: str, branch: str, headline: str
+@pytest.mark.parametrize("branch", OWN_PULL_REQUEST)
+@pytest.mark.parametrize("own", [True, False])
+def test_a_bot_takes_only_its_own_pull_request(
+    tmp_path: Path, branch: str, own: bool
 ) -> None:
+    name, title = OWN_PULL_REQUEST[branch]
+    about = {"title": "The same title", "mergeable": "MERGEABLE"}
     done = run_step(
         tmp_path,
         name,
@@ -3380,17 +3404,26 @@ def test_a_picture_bot_takes_only_its_own_pull_request(
                         "number": 3,
                         "isCrossRepository": True,
                         "author": {"login": "app/the-app"},
+                        **about,
                     },
                     {
                         "number": 4,
                         "isCrossRepository": False,
                         "author": {"login": "someone"},
+                        **about,
                     },
-                    {
-                        "number": 5,
-                        "isCrossRepository": False,
-                        "author": {"login": "app/the-app"},
-                    },
+                    *(
+                        [
+                            {
+                                "number": 5,
+                                "isCrossRepository": False,
+                                "author": {"login": "app/the-app"},
+                                **about,
+                            }
+                        ]
+                        if own
+                        else []
+                    ),
                 ],
             ),
             Answer(r"pr close 5 .*"),
@@ -3398,13 +3431,19 @@ def test_a_picture_bot_takes_only_its_own_pull_request(
         env={
             "GH_TOKEN": "app-token",
             "APP_SLUG": "the-app",
+            # Nothing changed, so each closes its own pull request.
             "STALE": "false",
+            "CHANGED": "false",
+            "TAG": "v1.3.1",
+            "URL": RUN_URL,
             "SHA": SHA,
         },
     )
 
     assert done.returncode == 0, done.stderr
-    assert [call.split(" --")[0] for call in done.called("pr close")] == ["pr close 5"]
+    assert [call.split(" --")[0] for call in done.called("pr ")[1:]] == (
+        ["pr close 5"] if own else []
+    )
 
 
 # The bots that open, keep and close an issue or comment.

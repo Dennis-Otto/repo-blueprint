@@ -312,7 +312,10 @@ jobs:
           SHA: ${{ github.sha }}
           URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          open="$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')"
+          # Only the app's own pull request from the branch of this repository: a fork
+          # may open one from a branch of the same name.
+          open="$(gh pr list --head "$BRANCH" --state open --json number,isCrossRepository,author \
+            --jq "map(select(.isCrossRepository == false and .author.login == \"app/$APP_SLUG\"))[0].number // empty")"
           if [[ "$STALE" != true ]]; then
             if [[ -n "$open" ]]; then
               gh pr close "$open" --delete-branch \

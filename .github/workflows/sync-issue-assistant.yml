@@ -486,10 +486,13 @@ jobs:
           # An update of what every repository runs: a fix, so that the blueprint
           # releases it, and one of dependencies, so that the release merges itself.
           headline="fix(deps): update the issue assistant to $TAG"
-          # The open pull request of the branch, as its number, its title and whether
-          # GitHub finds it mergeable with main, or nothing.
-          open="$(gh pr list --head "$BRANCH" --state open --json number,title,mergeable \
-            --jq '.[0] | select(.) | "\(.number)\t\(.title)\t\(.mergeable)"')"
+          # The open pull request of the bot, as its number, its title and whether
+          # GitHub finds it mergeable with main, or nothing. Only the app's own from the
+          # branch of this repository, as the screenshot bot takes it: a fork may name
+          # its branch the same.
+          open="$(gh pr list --head "$BRANCH" --state open --json number,title,mergeable,isCrossRepository,author \
+            --jq "map(select(.isCrossRepository == false and .author.login == \"app/$APP_SLUG\"))[0] | select(.)
+              | \"\(.number)\t\(.title)\t\(.mergeable)\"")"
           number="${open%%$'\t'*}"
           rest="${open#*$'\t'}"
           title="${rest%%$'\t'*}"
