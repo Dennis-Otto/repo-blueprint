@@ -1556,15 +1556,17 @@ problem = """A catalog of translations doesn't follow its source: a language lac
 of the source or keeps one that the source no longer has, a text has no words or other
 placeholders than the source, such as `{name}`, `%s` or `$NAME$`, a plural has another
 number of forms than its `pluralForm` names, `translations/en.json` of an integration
-is no copy of `strings.json`, or `l10n/<language>.js` of a Nextcloud app says something
-else than its `l10n/<language>.json`; the log names each file, line and text."""
+is no copy of `strings.json`, `l10n/<language>.js` of a Nextcloud app says something
+else than its `l10n/<language>.json`, or a file names a key twice, of which JSON keeps
+only the last; the log names each file, line and text."""
 why = """A text that a language lacks shows in English or as its key, a stale one is
 dead weight that nobody translates again, and a lost placeholder shows a sentence
 without the value that it stands for, such as the name of a file. Nobody notices it
 until a user of that language reports it."""
 fix = """Write each text that the log names in its language, with the placeholders of the
 source, or ask in the pull request for a maintainer or a native speaker to add it before
-the merge. The command fixes what needs no words: the order of the texts, the stale
+the merge. Of a key that a file names twice, put the texts of both into one. The
+command fixes what needs no words: the order of the texts, the stale
 ones, `en.json` as the copy of `strings.json` and `l10n/*.js` from `l10n/*.json`; then
 commit what changed (in the blueprint itself, the tool is `blueprint.py` without
 `.github/`):"""

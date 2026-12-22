@@ -503,6 +503,21 @@ def test_no_page_loads_more_than_its_budget_at_once(tmp_path: Path) -> None:
     )
 
 
+def test_a_file_counts_by_its_name_not_as_the_address_writes_it(
+    tmp_path: Path,
+) -> None:
+    files = {
+        "index.html": page("en", body='<img src="images/%C3%BCber%20uns.png" alt="We">')
+    }
+    site = built(tmp_path, files)
+    (site / "images").mkdir()
+    (site / "images/\u00fcber uns.png").write_bytes(noise(1_300_000))
+
+    [message] = messages(site)
+    assert message.startswith("index.html: loads 1,300 KB at once")
+    assert "the most: images/\u00fcber uns.png (1,300 KB)" in message
+
+
 def test_a_page_within_its_budget_passes(tmp_path: Path) -> None:
     site = heavy_site(tmp_path)
     (site / "images/big.png").write_bytes(noise(100))

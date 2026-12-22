@@ -74,6 +74,86 @@ def test_the_line_of_a_key() -> None:
     assert line_of(text, ("config", "missing")) == 0
 
 
+@pytest.mark.parametrize("fix", [False, True])
+def test_a_key_that_a_file_names_twice_stays_for_a_person(
+    tmp_path: Path, fix: bool
+) -> None:
+    # Two branches that each added a group: JSON keeps the last, and --fix, which
+    # writes the file in the order of its source, would drop the texts of the first.
+    twice = (
+        '{\n  "options": {"title": "Optionen"},\n  "config": {"title": "Start"},\n'
+        '  "options": {"step": "Schritt"}\n}\n'
+    )
+    path = f"{INTEGRATION}/translations/de.json"
+    files(
+        tmp_path,
+        {
+            f"{INTEGRATION}/translations/en.json": {
+                "config": {"title": "Start"},
+                "options": {"title": "Options", "step": "Step"},
+            },
+            path: twice,
+        },
+    )
+
+    [finding] = check(tmp_path, fix).findings
+
+    assert finding.text() == (
+        f'{path}:4: names "options" twice in one group, and only the last counts: put '
+        "the texts of both into one"
+    )
+    assert not finding.fixable
+    assert (tmp_path / path).read_text(encoding="utf-8") == twice
+    # Where other groups have a key of that name too, no line is right for sure.
+    title = '{"title": "a", "config": {"title": "b"}, "title": "c"}'
+    files(tmp_path, {path: title})
+    assert messages(check(tmp_path, fix).findings) == [
+        f'{path}: names "title" twice in one group, and only the last counts: put the '
+        "texts of both into one"
+    ]
+
+
+@pytest.mark.parametrize("fix", [False, True])
+def test_a_catalog_that_is_no_utf_8_is_named(tmp_path: Path, fix: bool) -> None:
+    # As an editor or PowerShell on Windows may write it.
+    files(
+        tmp_path,
+        {
+            f"{INTEGRATION}/strings.json": SOURCE,
+            f"{INTEGRATION}/translations/en.json": SOURCE,
+            f"{INTEGRATION}/translations/de.json": GERMAN,
+            **nextcloud_files(NEXTCLOUD),
+            "extension/manifest.json": {"default_locale": "en"},
+        },
+    )
+    latin = '{"title": "M\u00fcll"}'.encode("latin-1")
+    broken = [
+        f"{INTEGRATION}/translations/de.json",
+        f"{INTEGRATION}/translations/en.json",
+        "l10n/de.js",
+        "extension/manifest.json",
+        "appinfo/info.xml",
+    ]
+    for name in broken:
+        (tmp_path / name).write_bytes(latin)
+
+    result = check(tmp_path, fix)
+
+    no_text = f"{INTEGRATION}/translations/de.json: is no text in UTF-8"
+    if fix:
+        # The copies are written anew, whatever they held.
+        assert messages(result.findings) == [no_text]
+        assert result.fixed == [f"{INTEGRATION}/translations/en.json", "l10n/de.js"]
+        assert check(tmp_path).findings == result.findings
+    else:
+        assert [finding.path for finding in result.findings] == [
+            f"{INTEGRATION}/translations/en.json",
+            f"{INTEGRATION}/translations/de.json",
+            "l10n/de.js",
+        ]
+        assert messages(result.findings)[1] == no_text
+
+
 # ---------------------------------------------------------------- Home Assistant
 
 
@@ -290,6 +370,8 @@ def test_a_browser_catalog_in_single_quotes_reads_as_its_meaning(
         (r"'a\\b'", "a\\b"),
         (r"'\n\r\t\b\f\v\0'", "\n\r\t\b\f\v\0"),
         (r"'ä\u{1F600}\x41'", "ä\U0001f600A"),
+        # The two halves of a letter beyond 16 bits, as other tools write it.
+        (r"'\ud83d\ude00!'", "\U0001f600!"),
         ("'one \\\ntwo'", "one two"),
         (r"'\q'", "q"),
         ("'Ä {name}, %s'", "Ä {name}, %s"),
@@ -408,7 +490,6 @@ def test_translations_fix_writes_the_catalogs_of_the_browser(
     nl = registered((tmp_path / "l10n/nl.js").read_text(encoding="utf-8"))
     assert nl is not None
     assert nl[0] == tmp_path.resolve().name
-    assert "nplurals" not in PLURAL_FORM.replace("nplurals=2", "")
     files(tmp_path, {"l10n/nl.json": {"translations": {}, "pluralForm": "plural=0;"}})
     assert cli.main(["translations", "--fix"], root=tmp_path) == 1
     assert "::error" not in capsys.readouterr().out
@@ -423,6 +504,9 @@ ENGLISH = {
         "placeholders": {"name": {"content": "$1"}},
     },
 }
+
+
+NAMED = {"placeholders": {"name": {"content": "$1"}}}
 
 
 def test_an_extension_whose_languages_follow_the_default(
@@ -505,6 +589,32 @@ def test_what_a_language_of_an_extension_gets_wrong(
     assert "::error file=_locales/de/messages.json,title=Translations::lacks" in out
     assert "translations --fix brings the order" in out
     assert "which only a person can write" in out
+
+
+def test_a_message_keeps_the_values_without_a_name(tmp_path: Path) -> None:
+    # Chrome puts the first values of a message in place of $1 to $9, which no
+    # placeholders define; $$ is a dollar.
+    english = {
+        "board": {"message": "Board $1 of $2"},
+        "price": {"message": "$$5 a year, $NAME$", **NAMED},
+    }
+    german = {
+        "board": {"message": "Board $1"},
+        "price": {"message": "5 $$ im Jahr, $NAME$", **NAMED},
+    }
+    files(
+        tmp_path,
+        {
+            "manifest.json": {"default_locale": "en"},
+            "_locales/en/messages.json": english,
+            "_locales/de/messages.json": german,
+        },
+    )
+    assert messages(check(tmp_path).findings) == [
+        "_locales/de/messages.json:2: shows the placeholders $1 in board, but "
+        "_locales/en/messages.json $1, $2: each stands for a value, so keep those of "
+        "the source"
+    ]
 
 
 def test_translations_fix_orders_the_messages_of_a_language(
