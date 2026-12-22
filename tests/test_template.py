@@ -13950,8 +13950,9 @@ def test_an_advisory_without_a_fix_is_accepted_alone_and_ends(config: str) -> No
 
 # The packages of the build of an Electron app whose advisories no version that its
 # tools ask for fixes yet (repo-blueprint#1232): tar 7 under electron-builder and
-# node-gyp, glob 7 under @electron/asar 3 and rimraf 2.
-ELECTRON_ACCEPTED = ("tar", "glob")
+# node-gyp, glob 7 under @electron/asar 3 and rimraf 2, and plist 3 under
+# app-builder-lib, @electron/osx-sign and @electron/universal.
+ELECTRON_ACCEPTED = ("tar", "glob", "plist")
 
 
 def test_the_build_of_an_electron_app_accepts_advisories_alone_and_for_a_month() -> (
@@ -16173,6 +16174,7 @@ RELEASE_APP_BOTS = {
     ("diagrams.yml", "pull-request"): ("the diagram bot", False),
     ("docs-pictures.yml", "pull-request"): ("the picture bot", False),
     ("release.yml", "dependabot"): ("the Dependabot alert bot", False),
+    ("release.yml", "github-action"): ("the release bot", False),
     ("release.yml", "release-please"): ("the release bot", False),
     ("renovate-fix.yml", "apply"): ("the fix bot of Renovate updates", False),
     ("renovate.yml", "renovate"): ("Renovate", True),
@@ -16269,6 +16271,7 @@ def test_every_token_of_the_release_app_comes_after_its_check(
             ("dependabot-automerge.yml", "auto-merge"),
             ("diagrams.yml", "pull-request"),
             ("release.yml", "dependabot"),
+            ("release.yml", "github-action"),
             ("release.yml", "release-please"),
             ("renovate-fix.yml", "apply"),
             ("screenshot-bot.yml", "pull-request"),

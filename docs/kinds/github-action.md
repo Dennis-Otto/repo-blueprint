@@ -35,7 +35,7 @@ The ruleset *Protect main* of `.github/repository.toml` lets a pull request merg
 
 ## Delivery
 
-Merging the release pull request creates the signed release tag, such as `v1.4.2`, and moves the major tag, such as `v1`, to it, so that the users of `@v1` get every compatible release. The release has its SBOM and the signed provenance of SLSA Build Level 3.
+Merging the release pull request creates the signed release tag, such as `v1.4.2`, and moves the major tag, such as `v1`, to it, so that the users of `@v1` get every compatible release. The release app moves it, with the permission *Workflows*: the token of a job may no longer move it once `main` has changed a workflow that the release changed as well. The release has its SBOM and the signed provenance of SLSA Build Level 3.
 
 ## Once by hand
 
