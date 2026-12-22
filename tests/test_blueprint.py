@@ -4629,6 +4629,12 @@ def test_a_query_of_graphql_is_asked_again_after_an_error_of_github(
             True,
         ),
         ('Post "https://api.github.com/graphql": EOF', 0, True),
+        # The page of a gateway in place of JSON, as gh pr merge or gh release list name
+        # it, and as the filter of gh api --jq meets it.
+        ('non-200 OK status code: 502 Bad Gateway body: "<html>"', 502, True),
+        ('non-200 OK status code: 401 Unauthorized body: "{}"', 401, False),
+        ("invalid character '<' looking for beginning of value", 0, True),
+        ("unexpected end of JSON input", 0, True),
     ],
 )
 def test_a_command_of_gh_that_fails_names_the_status_of_github(
