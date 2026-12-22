@@ -54,6 +54,7 @@ https://github.com/Dennis-Otto/repo-blueprint
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import os
 import re
@@ -1160,7 +1161,7 @@ def download(
             with opener(request, timeout=60) as response:
                 text: str = response.read().decode("utf-8")
                 return text
-        except OSError as error:
+        except (OSError, http.client.HTTPException) as error:
             if isinstance(error, urllib.error.HTTPError):
                 # The error is the answer too, and holds its body until it is closed.
                 error.close()

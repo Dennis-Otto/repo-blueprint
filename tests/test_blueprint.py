@@ -30,10 +30,12 @@ from blueprint.checklist import (
     NO_RELEASE_APP,
     RELEASE_APP_PERMISSIONS,
     Step,
+    applied_step,
     best_practices,
     bot_tools_allowed,
     change_answer,
     checklist,
+    describe_steps,
     moved_step,
     release_app_name,
     renovate,
@@ -5887,6 +5889,54 @@ def test_one_badge_of_openssf_best_practices_leads_to_the_other(
     ]
 
 
+@pytest.mark.parametrize(
+    ("other", "done"),
+    [
+        (None, None),
+        # A setting that every plan offers is open, whatever the plan lacks beside it.
+        (Drift("variable PUBLISH_TO", "pypi", None), False),
+        (Drift("security.dependabot_alerts", True, False), False),
+        # What only a person sets has a step of its own.
+        (
+            Drift("secret KEY of release", "set", "missing", manual="gh secret set"),
+            None,
+        ),
+    ],
+    ids=["the plan alone", "a variable", "a switch", "a secret"],
+)
+def test_a_private_repository_lacks_more_than_its_plan(
+    other: Drift | None, done: bool | None
+) -> None:
+    drift = [
+        Drift("ruleset Protect main", "present", "missing"),
+        Drift("pages", "on", "off"),
+        *([other] if other else []),
+    ]
+
+    assert applied_step(drift, private=True).done is done
+    # A public repository has the rulesets and the website, whatever the plan.
+    assert applied_step(drift).done is False
+
+
+def test_a_step_that_is_done_says_nothing_more() -> None:
+    steps = [
+        Step("One", True, "how"),
+        Step("Two", False, "first\nsecond"),
+        Step("Three", None, "look"),
+        Step("Four", False),
+    ]
+
+    assert describe_steps(steps).splitlines() == [
+        "  ✔ One",
+        "  ✘ Two",
+        "      first",
+        "      second",
+        "  · Three",
+        "      look",
+        "  ✘ Four",
+    ]
+
+
 def test_the_checklist_leaves_a_switch_that_github_keeps_off_neutral(
     github: FakeGitHub,
     root: Path,
@@ -5960,29 +6010,36 @@ def test_the_checklist_tells_secrets_and_the_community_profile_apart(
 
 
 @pytest.mark.parametrize(
-    ("target", "text"),
+    ("target", "wanted"),
     [
-        ("npm", "Trusted publisher on npm"),
-        ("ghcr", "package of the image is public"),
-        ("hacs", "HACS default repositories"),
-        ("nextcloud-appstore", "App certificate"),
-        ("cloudflare-workers", "connected with Workers Builds"),
-        ("none", None),
+        ("pypi", ["Trusted publisher on PyPI"]),
+        ("npm", ["Trusted publisher on npm"]),
+        ("ghcr", ["package of the image is public"]),
+        ("hacs", ["Description and topics set", "HACS default repositories"]),
+        ("nextcloud-appstore", ["App certificate"]),
+        ("cloudflare-workers", ["connected with Workers Builds"]),
+        ("chrome-web-store", ["uploaded by hand", "sign-in without a stored secret"]),
+        ("installers", ["an installer tried by hand on each system"]),
+        # The release itself is the delivery of an action.
+        ("github-action", []),
     ],
 )
-def test_the_checklist_names_the_delivery(
-    github: FakeGitHub, root: Path, target: str, text: str | None
+def test_the_checklist_names_the_steps_of_the_delivery_and_no_others(
+    github: FakeGitHub, root: Path, target: str, wanted: list[str]
 ) -> None:
-    settings = Settings.load(root / ".github/repository.toml")
-    settings.variables["PUBLISH_TO"] = target
+    def texts(target: str) -> list[str]:
+        settings = Settings.load(root / ".github/repository.toml")
+        settings.variables["PUBLISH_TO"] = target
+        steps = checklist(Api(github), REPO, settings, root, reuse=lambda repo: False)
+        return [step.text for step in steps]
 
-    steps = checklist(Api(github), REPO, settings, root, reuse=lambda repo: False)
+    everyones = texts("none")
+    own = [text for text in texts(target) if text not in everyones]
 
-    texts = [step.text for step in steps]
-    if text is None:
-        assert len(texts) == 15
-    else:
-        assert any(text in step for step in texts)
+    assert len(own) == len(wanted)
+    assert all(part in text for part, text in zip(wanted, own, strict=True))
+    # Those of every repository stay, whatever it delivers.
+    assert [text for text in texts(target) if text not in own] == everyones
 
 
 def test_the_checklist_of_an_extension_asks_for_the_item_and_the_sign_in_of_the_store(
@@ -6082,9 +6139,9 @@ def test_the_checklist_names_the_command_that_registers_a_release_app(
     assert blueprint.bootstrap.SIGNING in lines[0]
     assert lines[1] == "python3 .github/blueprint.py app register"
     assert lines[2] == (
-        "The app gets read and write access to Actions, Administration, Checks, Commit"
+        "The app gets read and write access to Actions, Administration, Commit"
         " statuses, Contents, Dependabot alerts, Issues, Pages, Pull requests,"
-        " Variables and Workflows, read access to Environments and Secrets, and no"
+        " Variables and Workflows, read access to Checks and Environments, and no"
         " webhook. For an app that exists, such as for a further repository:"
         " python3 .github/blueprint.py app connect --key-file FILE"
     )
@@ -6266,6 +6323,20 @@ def test_the_checklist_links_the_mend_app_and_leaves_its_rule_to_the_blueprint(
     assert not [path for _, path in github.calls if path.startswith("users/")]
 
 
+def test_a_repository_that_took_the_mend_app_needs_no_release_app_for_it(
+    github: FakeGitHub, root: Path
+) -> None:
+    (root / ".copier-answers.yml").write_text(
+        "renovate_runner: mend\n", encoding="utf-8"
+    )
+
+    step = renovate(Api(github), REPO, root, no_app=True)
+
+    # The answer is given: nothing to change, only the app to install.
+    assert step == renovate(Api(github), REPO, root)
+    assert "--data renovate_runner=mend" not in step.how
+
+
 @pytest.mark.parametrize(
     ("app", "answers", "asked"),
     [
@@ -6291,9 +6362,10 @@ def test_the_checklist_asks_for_the_answer_of_an_app_that_only_the_settings_name
         assert "\n".join(change_answer(f"release_app={app}")) in how
 
 
-def test_the_release_app_has_every_permission_that_a_workflow_asks_for() -> None:
+def test_the_release_app_has_the_permissions_that_the_workflows_ask_for() -> None:
     granted = {key: access for _, key, access in RELEASE_APP_PERMISSIONS}
     rank = {"read": 1, "write": 2}
+    needed: dict[str, str] = {}
     for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
         text = path.read_text(encoding="utf-8")
         # An input of the token action, or the variable that the action reads alike
@@ -6308,6 +6380,9 @@ def test_the_release_app_has_every_permission_that_a_workflow_asks_for() -> None
                 continue
             assert key in granted, (path.name, key)
             assert rank[granted[key]] >= rank[access], (path.name, key)
+            needed[key] = max(needed.get(key, access), access, key=lambda a: rank[a])
+    # And none that no workflow asks for: the private key of the app opens them all.
+    assert needed == granted
     # The guide names the same permissions, in the item right after that of the app.
     lines = (ROOT / "docs/guide.md").read_text(encoding="utf-8").splitlines()
     at = next(n for n, line in enumerate(lines) if "**The release app**" in line)

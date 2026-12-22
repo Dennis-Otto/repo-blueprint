@@ -48,6 +48,9 @@ from jinja2.exceptions import FilterArgumentError
 from jinja2.sandbox import SandboxedEnvironment
 from mypy import api as mypy_api
 from PIL import Image
+from prompt_toolkit.application import create_app_session
+from prompt_toolkit.input import create_pipe_input
+from prompt_toolkit.output import DummyOutput
 from shared import (
     BY_HAND,
     blueprint_environment,
@@ -17198,7 +17201,9 @@ def test_a_foreign_owner_gets_no_wiring_of_the_blueprint_owner(
     # Their own name, in the license and the governance.
     answers = load_yaml((project / ".copier-answers.yml").read_text("utf-8"))
     assert answers["author"] == "octo-org"
-    assert answers["sponsor"] == "octo-org"
+    # No sponsor button: most owners have no page on GitHub Sponsors.
+    assert answers["sponsor"] == ""
+    assert not (project / ".github/FUNDING.yml").exists()
     assert "maintained by octo-org" in (project / "GOVERNANCE.md").read_text("utf-8")
     # Their apps may lack the permission of the Dependabot alerts: a refused token is a
     # notice there, and fails the check only in the repositories of the blueprint's
@@ -18059,13 +18064,13 @@ def test_a_foreign_owner_names_a_release_app_of_their_own(tmp_path: Path) -> Non
         ),
         (
             {"owner": "octo-org", "renovate_runner": "hub"},
-            "The Renovate workflow of the blueprint runs only for the repositories of"
+            "Invalid choice for 'renovate_runner': it runs only for the repositories of"
             " Dennis-Otto",
         ),
         (
             {"owner": "Dennis-Otto", "renovate_runner": "mend"},
-            "The Renovate workflow of the blueprint already runs for every repository"
-            " of Dennis-Otto",
+            "Invalid choice for 'renovate_runner': the workflow of the blueprint (hub)"
+            " runs for every repository of Dennis-Otto already",
         ),
     ],
     ids=["no owner", "owner", "app", "client id", "app id", "hub", "not hub"],
@@ -18203,6 +18208,24 @@ def test_answers_that_would_break_a_file_are_refused(
             {"python_package": "py_2fa_helper", "ha_domain": "py_2fa_helper"},
         ),
         ("2FA Helper", "python-package", {"python_package": "py_2fa_helper"}),
+        # Letters of other languages in those that a name in code may have; they were
+        # left out: bersetzer, m-ller-caf and MLlerCaf.
+        (
+            "\u00dcbersetzer",
+            "python-package",
+            {"project_slug": "uebersetzer", "python_package": "uebersetzer"},
+        ),
+        (
+            "M\u00fcller Caf\u00e9",
+            "nextcloud-app",
+            {
+                "project_slug": "mueller-cafe",
+                "nextcloud_app_id": "mueller_cafe",
+                "nextcloud_namespace": "MuellerCafe",
+            },
+        ),
+        # The same letter as a u with a mark after it, as macOS writes names.
+        ("Cafe\u0301 M\u0142yn", "generic", {"project_slug": "cafe-mlyn"}),
         # One character, which the App Store doesn't take as an id.
         ("X", "generic", {"project_slug": "x"}),
         ("X", "python-package", {"project_slug": "x", "python_package": "x"}),
@@ -18237,6 +18260,107 @@ def test_the_defaults_of_a_name_pass_their_own_questions(
 
     answers = worker.answers.combined
     assert {question: answers[question] for question in expected} == expected
+
+
+DOWN = "\x1b[B"
+
+
+def answered(folder: Path, typed: Mapping[str, str], **data: str) -> dict[str, Any]:
+    """The answers of a person at the console: Copier asks each question that data
+    doesn't answer and gets the keys typed for it and Enter, which alone takes the
+    default. It writes no file."""
+    ask = copier_main.unsafe_prompt  # type: ignore[attr-defined]
+
+    def prompt(questions: list[dict[str, Any]], answers: Mapping[str, Any]) -> Any:
+        with (
+            create_pipe_input() as keys,
+            create_app_session(input=keys, output=DummyOutput()),
+        ):
+            keys.send_text(typed.get(questions[0]["name"], "") + "\r")
+            return ask(questions, answers=answers)
+
+    with (
+        warnings.catch_warnings(),
+        mock.patch.object(copier_main, "unsafe_prompt", prompt),
+    ):
+        warnings.simplefilter("ignore")
+        worker = run_copy(
+            str(Template.folder),
+            folder,
+            data={"description": "A demo.", **data},
+            vcs_ref="HEAD",
+            pretend=True,
+            quiet=True,
+        )
+    return dict(worker.answers.combined)
+
+
+def test_a_new_owner_names_their_release_app_at_the_console(tmp_path: Path) -> None:
+    # Copier checks the default of a question before it asks it: the empty default of
+    # the Client ID, which its own validator refuses, ended the copy in the middle of
+    # the questions, with every answer lost.
+    typed = {
+        "release_app": "octo-release",
+        "release_app_client_id": "Iv23liOcto",
+        "release_app_id": "12345",
+    }
+
+    answers = answered(
+        tmp_path / "project",
+        typed,
+        project_name="Demo",
+        project_type="generic",
+        owner="octo-org",
+    )
+
+    assert {name: answers[name] for name in typed} == typed
+    # Every other question with its default, by Enter alone.
+    assert answers["renovate_runner"] == "self"
+    assert answers["sponsor"] == ""
+
+
+def test_a_name_without_a_latin_letter_asks_for_the_name_of_the_repository(
+    tmp_path: Path,
+) -> None:
+    answers = answered(
+        tmp_path / "project",
+        {"project_name": "\u66f8\u985e\u540c\u671f", "project_slug": "shorui-sync"},
+        project_type="nextcloud-app",
+        owner="octo-org",
+    )
+
+    assert answers["project_name"] == "\u66f8\u985e\u540c\u671f"
+    assert answers["project_slug"] == "shorui-sync"
+    # The names in code come from the repository then.
+    assert answers["nextcloud_app_id"] == "shorui_sync"
+    assert answers["nextcloud_namespace"] == "ShoruiSync"
+
+
+@pytest.mark.parametrize(
+    ("owner", "keys", "runner"),
+    [
+        ("octo-org", "", "self"),
+        ("octo-org", DOWN, "mend"),
+        # Past the workflow of the blueprint, which runs for its owner alone: Copier
+        # takes a selected choice without asking the validator of the question, so
+        # Renovate never ran in the repository of anyone else who selected it.
+        ("octo-org", DOWN * 2, "self"),
+        (OWNER, "", "hub"),
+        (OWNER, DOWN, "hub"),
+    ],
+)
+def test_nobody_selects_a_renovate_that_isnt_for_them(
+    tmp_path: Path, owner: str, keys: str, runner: str
+) -> None:
+    answers = answered(
+        tmp_path / "project",
+        {"renovate_runner": keys},
+        project_name="Demo",
+        project_type="generic",
+        owner=owner,
+    )
+
+    assert answers["renovate_runner"] == runner
 
 
 def test_a_namespace_may_hold_underscores_as_those_of_nextcloud_do(

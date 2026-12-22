@@ -34,8 +34,8 @@ LATER = timedelta(hours=1)
 PASSED, FAILED = SYMBOLS["success"], SYMBOLS["failure"]
 STATE = re.compile(
     rf'<td class="state {re.escape(PASSED[1])}" title="(?P<name>[^"<]+): '
-    rf'{re.escape(PASSED[2])}">(?P<link><a href="[^"<]*">)?{re.escape(PASSED[0])}'
-    r"(?P<end></a>)?</td>"
+    rf'{re.escape(PASSED[2])}">(?P<link><a href="[^"<]*"[^<>]*>|<span [^<>]*>)?'
+    rf"{re.escape(PASSED[0])}(?P<end></a>|</span>)?</td>"
 )
 
 
@@ -54,6 +54,7 @@ def changed(page: str) -> str:
     def failed(state: re.Match[str]) -> str:
         symbol, css, words = FAILED
         link, end = state["link"] or "", state["end"] or ""
+        link = link.replace(f": {PASSED[2]}", f": {words}")
         return (
             f'<td class="state {css}" title="{state["name"]}: {words}">'
             f"{link}{symbol}{end}</td>"
