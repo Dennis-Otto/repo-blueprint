@@ -1198,6 +1198,55 @@ def test_the_pictures_stay_when_drawing_fails(tmp_path: Path) -> None:
     assert drawn(root) == {"steps.svg": "<svg old>\n"}
 
 
+CARD = (
+    '<rect x="-16" y="-16" width="132" height="82" rx="12"'
+    ' style="fill:#ffffff;stroke:none"/>'
+)
+NAMED = '<title id="t">Steps</title><desc id="d">One and two.</desc>'
+STYLED = "<style>#diagram{font-size:16px;}</style>"
+ACTOR = '<g><rect class="actor"/></g>'
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="the script draws in Node")
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        # A flowchart, as every kind of diagram but one, draws after its styles.
+        (NAMED + STYLED, "<g><rect/></g>"),
+        (STYLED, "<g><rect/></g>"),
+        # A sequence diagram draws its participants before them.
+        (NAMED, ACTOR + STYLED + "<g><text>Hello</text></g>"),
+        ("", ACTOR + STYLED + "<g><text>Hello</text></g>"),
+    ],
+    ids=[
+        "a flowchart",
+        "a flowchart without a title",
+        "a sequence diagram",
+        "a sequence diagram without a title",
+    ],
+)
+def test_the_card_of_a_picture_covers_nothing_of_it(before: str, after: str) -> None:
+    # An SVG paints its elements in their order: the card comes before the first one
+    # that Mermaid draws, and after the styles where they come first, so that the
+    # pictures of flowcharts stay as they are.
+    text = (ROOT / "scripts/diagrams.sh").read_text(encoding="utf-8")
+    functions = text[text.index("const PADDING = ") : text.index("const browser = ")]
+    drawn = f'<svg width="100%" viewBox="0 0 100 50">{before}{after}</svg>'
+
+    result = subprocess.run(
+        ["node", "--input-type=module", "-"],
+        input=f'{functions}process.stdout.write(onCard({json.dumps(drawn)}, "#ffffff"));',
+        capture_output=True,
+        encoding="utf-8",
+        check=True,
+    )
+
+    assert result.stdout == (
+        '<svg width="132" height="82" viewBox="-16 -16 132 82">'
+        f"{before}{CARD}{after}</svg>\n"
+    )
+
+
 def minimal_python(tmp_path: Path) -> dict[str, str]:
     """The variables under which every Python is one without its standard library, as
     python3-minimal of Debian is, the only Python of the dev container of PHP until its
