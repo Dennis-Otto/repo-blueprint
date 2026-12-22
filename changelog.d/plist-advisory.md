@@ -1,3 +1,0 @@
-### Bug fixes
-
-- A new Electron app starts with a green OSV-Scanner again: its `osv-scanner.toml` accepts the advisory of plist 3.1.0 until 2027-01-19. plist comes only with the tools that build and sign the app for macOS, no version of plist 3 fixes the advisory, and none of those tools asks for the fixed plist 5 yet; plist 3.1.0 parses only XML and lacks the parser of binary property lists that the advisory is about. An existing Electron app, whose `osv-scanner.toml` an update leaves alone, adds the same `[[IgnoredVulns]]` entry, from `stacks/electron/osv-scanner.toml` of the blueprint, when its scan reports plist.

@@ -1,3 +1,0 @@
-### Bug fixes
-
-- **An update that conflicts only in the version of a pin merges itself:** where your repository's own Renovate had moved an action past the release, such as `github/codeql-action` to v4.39.7 while the blueprint brought v4.39.6, the update pull request came with conflict markers and waited for you. The blueprint bot now keeps the higher version of such a pin, of an action pinned to its commit or of an image pinned to its digest, names each one in the description, and leaves the checks of the pull request to check it. Any other conflict waits for you as before. Your repository's bot runs the code of its own `main`, so this works from the update after the one that brings it.
