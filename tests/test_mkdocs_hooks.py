@@ -4040,9 +4040,10 @@ def test_the_required_checks_name_each_file_of_settings(tmp_path: Path) -> None:
         ("40 4 * * *", "every day at 04:40 UTC", "jeden Tag um 04:40 UTC"),
         ("40 4 * * 2", "every Tuesday at 04:40 UTC", "jeden Dienstag um 04:40 UTC"),
         (
-            "0 6 * * 0,7",
-            "every Sunday and Sunday at 06:00 UTC",
-            "jeden Sonntag und Sonntag um 06:00 UTC",
+            # Both are Sunday.
+            "0 6 * * 0,3,7",
+            "every Sunday and Wednesday at 06:00 UTC",
+            "jeden Sonntag und Mittwoch um 06:00 UTC",
         ),
         (
             "0 6 * * 1,3-4",

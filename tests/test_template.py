@@ -22944,6 +22944,195 @@ def test_the_state_of_the_store_decides_what_a_run_delivers(
     ) in summary or not fails
 
 
+def sign_in_with_the_refresh_token(
+    tmp_path: Path, job: str, answer: str, code: int = 0
+) -> workflow_steps.StepResult:
+    """The sign-in to the store with the refresh token, in one of the two jobs that talk
+    to the store, whose curl gets this answer of Google and ends with code."""
+    return workflow_steps.run_step(
+        tmp_path,
+        "publish-store.yml",
+        job,
+        "Sign in to the Chrome Web Store API with the refresh token",
+        env={
+            "CWS_CLIENT_ID": "client-value-1",
+            "CWS_CLIENT_SECRET": "secret-value-2",
+            "CWS_REFRESH_TOKEN": "token-value-3",
+            "TAG": "v1.2.3",
+            "ANSWER": answer,
+        },
+        stubs={
+            "curl": 'while (($#)); do [[ "$1" != --output ]] || out="$2"; shift; done\n'
+            f'[[ -z "$ANSWER" ]] || printf %s "$ANSWER" > "$out"\nexit {code}'
+        },
+    )
+
+
+@WITH_JQ
+@pytest.mark.parametrize("job", ["status", "store"])
+def test_the_refresh_token_gives_a_token_of_the_store_that_no_log_shows(
+    tmp_path: Path, job: str
+) -> None:
+    done = sign_in_with_the_refresh_token(
+        tmp_path, job, json.dumps({"access_token": "ya29.token", "expires_in": 3599})
+    )
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    # GitHub hides it from then on; the steps after it read it from its file.
+    assert done.stdout == "::add-mask::ya29.token\n"
+    assert (done.runner_temp / "authorization").read_text(encoding="utf-8") == (
+        "Authorization: Bearer ya29.token\n"
+    )
+    assert not (done.runner_temp / "token.json").exists()
+
+
+@WITH_JQ
+@pytest.mark.parametrize("job", ["status", "store"])
+@pytest.mark.parametrize(
+    ("answer", "code", "said"),
+    [
+        ('{"error": "invalid_grant"}', 22, "(invalid_grant)"),
+        ('{"error": "invalid_client"}', 22, "(invalid_client)"),
+        # No answer at all, the page of a gateway, and an answer without a token.
+        ("", 28, "(no answer)"),
+        ("<html></html>", 22, "(no answer)"),
+        ("{}", 0, "Google's answer holds no access token."),
+    ],
+    ids=["expired", "client", "no answer", "gateway", "no token"],
+)
+def test_a_refresh_token_that_google_refuses_says_what_to_do(
+    tmp_path: Path, job: str, answer: str, code: int, said: str
+) -> None:
+    done = sign_in_with_the_refresh_token(tmp_path, job, answer, code)
+
+    assert done.returncode == 1
+    assert "::error" in done.stdout
+    assert said in done.stdout
+    if job == "status" and code:
+        # The person who has to act finds it in the summary, with the page to follow.
+        assert "- **Problem:** Google" in done.summary
+        assert "docs/releases.md" in done.summary
+    assert list(done.runner_temp.iterdir()) == []
+    for value in ("client-value-1", "secret-value-2", "token-value-3"):
+        assert value not in done.stdout + done.stderr + done.summary
+
+
+KEPT = (
+    "api repos/o/r/actions/artifacts?name=chrome-web-store-v1.2.2&per_page=100"
+    " --jq [.artifacts[].created_at] | max // empty"
+)
+PUBLISHED = "release view v1.2.2 --json publishedAt --jq .publishedAt"
+
+
+@WITH_JQ
+@pytest.mark.parametrize(
+    ("artifacts", "outputs"),
+    [
+        # The last delivery of the version in review, whose artifact the run kept.
+        (
+            Answer(
+                re.escape(KEPT),
+                json={
+                    "total_count": 2,
+                    "artifacts": [
+                        {"created_at": "2026-12-01T10:00:00Z"},
+                        {"created_at": "2026-12-03T10:00:00Z"},
+                    ],
+                },
+            ),
+            {"at": "2026-12-03T10:00:00Z", "from": "delivery"},
+        ),
+        # Without one, and where GitHub fails the look, whose error gh prints with its
+        # body, the release tells its own day.
+        (
+            Answer(re.escape(KEPT), json={"total_count": 0, "artifacts": []}),
+            {"at": "2026-11-30T10:00:00Z", "from": "release"},
+        ),
+        (
+            Answer(re.escape(KEPT), err="gh: Server Error (HTTP 502)\n", code=1),
+            {"at": "2026-11-30T10:00:00Z", "from": "release"},
+        ),
+    ],
+    ids=["a delivery", "no artifact", "an error of GitHub"],
+)
+def test_the_wait_for_a_review_counts_from_the_delivery_or_the_release(
+    tmp_path: Path, artifacts: Answer, outputs: dict[str, str]
+) -> None:
+    done = ask_the_store(
+        tmp_path,
+        {"submittedItemRevisionStatus": revision("1.2.2", "PENDING_REVIEW")},
+        artifacts,
+        Answer(re.escape(PUBLISHED), "2026-11-30T10:00:00Z\n"),
+    )
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert done.outputs == outputs
+
+
+@WITH_JQ
+def test_an_item_without_a_version_in_review_asks_github_for_no_day(
+    tmp_path: Path,
+) -> None:
+    done = ask_the_store(
+        tmp_path, {"publishedItemRevisionStatus": revision("1.2.2", "PUBLISHED")}
+    )
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert (done.commands, done.outputs) == ([], {})
+
+
+@WITH_JQ
+@pytest.mark.parametrize(
+    ("sign_in", "said"),
+    [
+        ("keyless", "the Developer Dashboard doesn't name the service account"),
+        ("refresh-token", "CWS_EXTENSION_ID or CWS_PUBLISHER_ID names no item"),
+    ],
+)
+def test_a_store_that_tells_no_status_fails_with_what_to_look_at(
+    tmp_path: Path, sign_in: str, said: str
+) -> None:
+    done = ask_the_store(
+        tmp_path, {"error": {"code": 403}}, sign_in=sign_in, curl="exit 22"
+    )
+
+    assert done.returncode == 1
+    assert '{"error": {"code": 403}}' in done.stdout
+    assert "::error title=Chrome Web Store::The store didn't tell" in done.stdout
+    assert said in done.stdout
+    assert done.commands == []
+
+
+def ask_the_store(
+    tmp_path: Path,
+    status: Mapping[str, Any],
+    *answers: Answer,
+    sign_in: str = "keyless",
+    curl: str = "",
+) -> workflow_steps.StepResult:
+    """The step that asks the store for the state of the item, whose curl gets status
+    and then does what curl says."""
+    return workflow_steps.run_step(
+        tmp_path,
+        "publish-store.yml",
+        "status",
+        "Ask the store for the state of the item",
+        answers=answers,
+        env={
+            "SIGN_IN": sign_in,
+            "ITEM": "https://chromewebstore.googleapis.com/v2/publishers/p/items/i",
+        },
+        stubs={
+            "curl": 'while (($#)); do [[ "$1" != --output ]] || out="$2"; shift; done\n'
+            f'cp "$RUNNER_TEMP/answer.json" "$out"\n{curl}'
+        },
+        files={
+            "$RUNNER_TEMP/authorization": "Authorization: Bearer x\n",
+            "$RUNNER_TEMP/answer.json": json.dumps(status),
+        },
+    )
+
+
 LATEST_TAG = "release view --json tagName --jq .tagName"
 
 
@@ -29625,6 +29814,54 @@ def run_the_search_for_the_website(
 
 @pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
 @pytest.mark.parametrize(
+    ("failures", "private", "outputs"),
+    [
+        # A moment in which GitHub fails.
+        (1, "false", {"build": "true", "publish": "true"}),
+        # It never answers: the job that publishes the website tries it.
+        (3, "false", {"build": "true", "publish": "true"}),
+        # GitHub Pages seldom publishes a private repository: its run keeps what it
+        # built.
+        (3, "true", {"build": "true", "keep": "true"}),
+    ],
+)
+def test_an_error_of_github_leaves_no_website_of_a_merge_behind(
+    projects: Mapping[str, Path],
+    tmp_path: Path,
+    failures: int,
+    private: str,
+    outputs: dict[str, str],
+) -> None:
+    # Every error counted as a repository without GitHub Pages: the run was green, and
+    # the website stayed as it was until the next merge.
+    found = "api repos/o/r/pages --jq .build_type"
+    done = workflow_steps.run_step(
+        tmp_path,
+        "docs.yml",
+        "docs",
+        "Look for the website",
+        answers=[
+            *[Answer(re.escape(found), page=502, once=True)] * failures,
+            exact(found, "workflow\n"),
+        ],
+        env={
+            "EVENT": "push",
+            "FORK": "false",
+            "PRIVATE": private,
+            "GITHUB_REF": "refs/heads/main",
+        },
+        stubs={"sleep": workflow_steps.recording("sleep")},
+        workspace=projects["generic"],
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert done.outputs == outputs
+    assert done.stubbed == ["sleep 10", "sleep 20", "sleep 0"][:failures]
+    assert "doesn't publish from GitHub Actions" not in done.stdout
+
+
+@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+@pytest.mark.parametrize(
     ("project", "event", "pages", "fork", "output", "notice", "private"),
     [
         # Every pull request builds the website as the check docs.
@@ -36073,12 +36310,14 @@ def verify_a_hacs_release(
     publish_to: str = "hacs",
     extra: Mapping[str, str] | None = None,
     unattested: str | None = None,
+    answers: Sequence[Answer] = (),
 ) -> workflow_steps.StepResult:
     """Runs the verification of a release of the integration demo, delivered to HACS,
     with gh, git and curl as stand-ins: everything verifies, but for what the test
     changes, such as the manifest.json in the zip or the files of the zip, with the
     extra assets of a scripts/release-assets.sh, without the provenance of the asset
-    unattested, or the delivery, such as the image of the release in GHCR."""
+    unattested, or the delivery, such as the image of the release in GHCR. A planned
+    answer of gh goes before the others."""
     version = tag.removeprefix("v")
     assets = tmp_path / "runner/assets"
     assets.mkdir(parents=True)
@@ -36125,6 +36364,7 @@ def verify_a_hacs_release(
         "verify",
         "Verify the release as its users can",
         answers=[
+            *answers,
             exact(f"api repos/o/r/releases/tags/{tag}", json.dumps(release)),
             exact(f"api repos/o/r/commits/{tag} --jq .sha", f"{sha}\n"),
             exact(
@@ -36183,8 +36423,34 @@ def verify_a_hacs_release(
                 f'[[ "$*" != *" cat-file tag "* ]] || printf "tag %s\\n\\n" {tag}',
             ),
             "python3": PYTHON3,
+            "sleep": workflow_steps.recording("sleep"),
         },
     )
+
+
+@WITH_JQ
+def test_an_error_of_github_is_no_newer_release_that_hacs_offers(
+    tmp_path: Path,
+) -> None:
+    # gh prints the body of the error as well: sort -V put its { behind every version,
+    # and the verification passed with "HACS offers the newer release {"message": …}".
+    done = verify_a_hacs_release(
+        tmp_path,
+        answers=[
+            Answer(
+                r"api repos/o/r/releases/latest .*",
+                err="gh: Server Error (HTTP 502)\n",
+                code=1,
+            )
+        ],
+    )
+
+    assert done.returncode == 1
+    assert (
+        "- ✘ The latest release is none, not v1.2.3, so HACS doesn't offer it.\n"
+    ) in done.summary
+    assert "message" not in done.summary
+    assert done.stubbed[-3:] == ["sleep 10", "sleep 20", "sleep 0"]
 
 
 @WITH_JQ

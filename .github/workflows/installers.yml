@@ -234,8 +234,9 @@ jobs:
             else
               # GitHub says why in an annotation of the job, such as "The job was not
               # acquired by Runner of type hosted even after multiple attempts".
+              # Without its answer, the reason ends there: gh prints the body of an error.
               said="$(gh api --header "$API_VERSION_HEADER" "repos/$GITHUB_REPOSITORY/check-runs/${id_of[$name]}/annotations" \
-                --jq '[.[] | select(.annotation_level == "failure") | .message] | first // ""' || true)"
+                --jq '[.[] | select(.annotation_level == "failure") | .message] | first // ""')" || said=""
               why="ended with $conclusion"
               if [[ "${steps_of[$name]}" == 0 ]]; then
                 why+=" before its first step"

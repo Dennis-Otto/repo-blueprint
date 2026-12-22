@@ -24,6 +24,8 @@ from urllib.parse import quote
 import pytest
 from shell import BASH
 from workflow_steps import (
+    NO_ANSWERS,
+    REFUSALS,
     ROOT,
     RUN_URL,
     SHA,
@@ -1419,6 +1421,73 @@ def test_a_branch_bot_that_github_refuses_to_start_fails_with_what_follows(
     assert done.summary == ""
 
 
+# The branch bot itself, whose code tests/test_branches.py tests.
+
+
+@pytest.mark.parametrize("script", [".github/blueprint.py", "blueprint.py"])
+@pytest.mark.parametrize(
+    ("event", "after", "attempt", "options"),
+    [
+        ("push", "", "", ""),
+        ("schedule", "", "", ""),
+        # Its run for auto-merge shows as a check of the pull request.
+        ("pull_request_target", "", "", " --warnings-only"),
+        # After the end of a check, started by hand from a workflow of before the
+        # attempt was named.
+        ("workflow_dispatch", "77", "2", " --after 77 --attempt 2"),
+        ("workflow_dispatch", "77", "", " --after 77 --attempt 1"),
+    ],
+)
+def test_the_branch_bot_moves_its_line_as_its_event_asks(
+    tmp_path: Path, script: str, event: str, after: str, attempt: str, options: str
+) -> None:
+    done = move_the_line(tmp_path, event, after, attempt, script=script)
+
+    assert done.returncode == 0, done.stderr
+    assert done.stubbed == [f"python3 {script} --repo o/r next-branch{options}"]
+    # What it did is in the log and in the summary.
+    assert done.stdout == done.summary == "#12 is brought up to date.\n"
+
+
+def test_a_branch_bot_that_fails_fails_its_step(tmp_path: Path) -> None:
+    # Its output goes through a pipe, whose last program always works.
+    done = move_the_line(tmp_path, "push", code=3)
+
+    assert done.returncode == 3
+    assert done.summary == "#12 is brought up to date.\n"
+
+
+def move_the_line(
+    tmp_path: Path,
+    event: str,
+    after: str = "",
+    attempt: str = "",
+    *,
+    script: str = ".github/blueprint.py",
+    code: int = 0,
+) -> StepResult:
+    return run_step(
+        tmp_path,
+        "update-branches.yml",
+        "update",
+        "Bring the next pull request that waits for auto-merge up to date",
+        env={
+            "GH_TOKEN": "app-token",
+            "BOT_ACCOUNT": "the-app[bot]",
+            "REVIEWS_OF_MAIN": "",
+            "GITHUB_EVENT_NAME": event,
+            "AFTER": after,
+            "ATTEMPT": attempt,
+        },
+        stubs={
+            "python3": recording(
+                "python3", f'echo "#12 is brought up to date."; exit {code}'
+            )
+        },
+        files={script: ""},
+    )
+
+
 # The start of the bot-health bot after a failed job of a bot of events.
 
 START_THE_BOT_HEALTH_BOT = "workflow run bot-health.yml --field run=77"
@@ -1959,6 +2028,74 @@ def test_a_failed_look_at_the_release_pull_request_fails_the_run(
     assert done.called("pr edit") == []
 
 
+# The deliveries of a release to npm and PyPI.
+
+
+@pytest.mark.parametrize(
+    ("tag", "channel"), [("v1.4.0", "latest"), ("v1.4.0-beta.2", "next")]
+)
+def test_npm_gets_the_package_of_the_release_and_a_beta_only_as_next(
+    tmp_path: Path, tag: str, channel: str
+) -> None:
+    package = f"demo-{tag.removeprefix('v')}.tgz"
+    done = run_step(
+        tmp_path,
+        "release.yml",
+        "npm",
+        "Publish the package of the release",
+        answers=[exact(f"release download {tag} --repo o/r --pattern *.tgz")],
+        env={"TAG": tag},
+        stubs={"npm": recording("npm")},
+        files={package: "the package"},
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert done.stubbed == [
+        f"npm publish ./{package} --provenance --access public --tag {channel}"
+    ]
+
+
+def test_npm_gets_nothing_when_the_release_has_no_package(tmp_path: Path) -> None:
+    done = run_step(
+        tmp_path,
+        "release.yml",
+        "npm",
+        "Publish the package of the release",
+        answers=[
+            Answer(
+                r"release download .*",
+                err="no assets match the file pattern\n",
+                code=1,
+            )
+        ],
+        env={"TAG": "v1.4.0"},
+        stubs={"npm": recording("npm")},
+    )
+
+    assert done.returncode == 1
+    assert done.stubbed == []
+
+
+def test_pypi_gets_the_wheel_and_the_source_archive_of_the_release(
+    tmp_path: Path,
+) -> None:
+    # The action that publishes takes the folder dist, and nothing but packages.
+    done = run_step(
+        tmp_path,
+        "release.yml",
+        "pypi",
+        "Download the packages of the release",
+        answers=[Answer(r"release download .*")],
+        env={"TAG": "v1.4.0"},
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert done.commands == [
+        "release download v1.4.0 --repo o/r --dir dist --pattern *.whl"
+        " --pattern *.tar.gz"
+    ]
+
+
 OVERRIDES = "Give release-please the title of each merged pull request"
 
 
@@ -2174,6 +2311,50 @@ def test_no_beta_of_a_prerelease(tmp_path: Path) -> None:
     )
 
 
+RELEASES = r"release list --limit 100 --json tagName --jq .*"
+
+
+@WITH_JQ
+@pytest.mark.parametrize(
+    ("manifest", "releases"),
+    [
+        # gh prints the body of the error, of which jq made null, and the step signed
+        # the tag vnull-beta.1 and handed its draft to the build.
+        (Answer(MANIFEST, err="gh: Server Error (HTTP 502)\n", code=1), None),
+        (Answer(MANIFEST, page=502), None),
+        # The number of the beta would start again at 1.
+        (Answer(MANIFEST, json={".": "1.3.0"}), Answer(RELEASES, page=502)),
+        # A manifest without the version of the repository.
+        (Answer(MANIFEST, json={"packages/a": "1.3.0"}), None),
+    ],
+    ids=["an error", "a gateway", "the releases", "no version"],
+)
+def test_no_beta_of_a_version_that_github_doesnt_tell(
+    tmp_path: Path, manifest: Answer, releases: Answer | None
+) -> None:
+    done = run_step(
+        tmp_path,
+        "release.yml",
+        "release-please",
+        BETA,
+        answers=[
+            Answer(RELEASE_PULL_REQUEST, "release-please--x\n"),
+            manifest,
+            releases or Answer(RELEASES, "v1.2.0\n"),
+            Answer(r"release create .*"),
+        ],
+        env={"GH_TOKEN": "app-token", "MESSAGE": "feat: a dark mode"},
+        stubs={"python3": recording("python3", 'echo "The notes of the beta"')},
+        files={".github/sign-tag.sh": SIGN_TAG},
+    )
+
+    assert done.returncode != 0
+    # Nothing is signed, drafted or handed to the build.
+    assert done.stubbed == []
+    assert done.called("release create") == []
+    assert done.outputs == {}
+
+
 @WITH_JQ
 def test_a_beta_is_signed_and_numbered_after_the_last_one(tmp_path: Path) -> None:
     done = run_step(
@@ -2381,11 +2562,14 @@ def test_a_release_that_github_never_makes_public_fails_its_job(
         # with v1.11.1: the call is made again, and GitHub creates it then.
         ("", 2),
         ("https://github.com/o/r/discussions/659", 1),
+        # GitHub fails that look as well, whose error gh prints with its body.
+        (None, 2),
     ],
 )
 def test_a_public_release_without_its_announcement_is_announced_again(
-    tmp_path: Path, discussion: str, edits: int
+    tmp_path: Path, discussion: str | None, edits: int
 ) -> None:
+    look = "api repos/o/r/releases/tags/v2.0.0 --jq .discussion_url // empty"
     done = publishing(
         tmp_path,
         "v2.0.0",
@@ -2394,10 +2578,9 @@ def test_a_public_release_without_its_announcement_is_announced_again(
             failed_edit("v2.0.0"),
             release_state("v2.0.0", "false false"),
             latest_release("v2.0.0"),
-            exact(
-                "api repos/o/r/releases/tags/v2.0.0 --jq .discussion_url // empty",
-                f"{discussion}\n" if discussion else "",
-            ),
+            exact(look, code=1, err="gh: Server Error (HTTP 502)\n")
+            if discussion is None
+            else exact(look, f"{discussion}\n" if discussion else ""),
             Answer(r"release edit v2\.0\.0 .*"),
         ],
     )
@@ -4161,6 +4344,22 @@ def test_a_second_try_of_the_weekly_report_does_not_post_it_again(
     assert done.stdout == "The report is posted already.\n"
 
 
+def test_a_weekly_report_that_finds_no_discussions_stops_there(tmp_path: Path) -> None:
+    # The step read the body of the error for the ids and went on with them.
+    done = run_step(
+        tmp_path,
+        "weekly-report.yml",
+        "report",
+        "Post it in the discussions",
+        answers=[Answer(r"api graphql .*discussionCategories.*", page=502)],
+        env={"TITLE": "The week"},
+        files={"$RUNNER_TEMP/report.md": "# The week\n"},
+    )
+
+    assert done.returncode == 1
+    assert len(done.calls) == 1
+
+
 def test_a_first_pull_request_is_welcomed_once(tmp_path: Path) -> None:
     settings = job("welcome.yml", "welcome")
     assert "github.event.pull_request.author_association" in settings["if"]
@@ -4301,6 +4500,22 @@ def test_the_labels_of_a_title_sit_out_a_moment_in_which_github_fails(
     assert done.stubbed == ["sleep 10", "sleep 10"]
     assert done.summary == "Labels: bug\n"
     assert "::notice" not in done.stdout
+
+
+@pytest.mark.parametrize("said", [*NO_ANSWERS, *REFUSALS])
+def test_the_labels_of_a_title_tell_an_outage_from_a_refusal(
+    tmp_path: Path, said: str
+) -> None:
+    done = set_the_labels(
+        tmp_path,
+        "bug",
+        Answer(CURRENT_LABELS_FAIL, err=f"{said}\n", code=1),
+    )
+
+    assert done.returncode == (0 if said in NO_ANSWERS else 1)
+    assert ("::notice title=GitHub is unavailable" in done.stdout) == (
+        said in NO_ANSWERS
+    )
 
 
 @pytest.mark.parametrize("failing", ["view", "edit"])
@@ -4612,6 +4827,95 @@ def test_a_bot_that_github_does_not_start_is_a_warning(tmp_path: Path) -> None:
     assert "started after" not in done.summary
 
 
+# The plans of the two bots of pictures.
+
+
+@pytest.mark.parametrize(
+    ("event", "since"), [("push", "known"), ("push", "gone"), ("schedule", "")]
+)
+@pytest.mark.parametrize(
+    ("answer", "code", "outputs"),
+    [(0, 0, {"due": "true"}), (1, 0, {}), (2, 1, {})],
+    ids=["due", "not due", "an error"],
+)
+def test_the_screenshot_bot_renders_what_a_push_changed(
+    tmp_path: Path,
+    event: str,
+    since: str,
+    answer: int,
+    code: int,
+    outputs: dict[str, str],
+) -> None:
+    # After a push from a commit that the checkout doesn't have, such as a forced one,
+    # it renders whatever changed.
+    known = "a" * 40
+    done = run_step(
+        tmp_path,
+        "screenshot-bot.yml",
+        "plan",
+        "Decide whether the bot renders the pictures",
+        env={"EVENT": event, "BEFORE": known if since == "known" else "0" * 40},
+        stubs={
+            "git": f'[[ "$*" == "cat-file -e {known}^{{commit}}" ]]',
+            "python3": recording("python3", f'echo "Why."; exit {answer}'),
+        },
+    )
+
+    assert done.returncode == code, done.stderr
+    assert done.outputs == outputs
+    assert done.stubbed == [
+        f"python3 blueprint.py screenshots due --since {known if since == 'known' else ''}"
+    ]
+    assert done.summary == "Why.\n"
+
+
+def test_the_picture_bot_compares_a_release_with_the_one_before_it(
+    tmp_path: Path,
+) -> None:
+    # A beta is no release for it, and a run by hand compares nothing.
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+
+    def git(*arguments: str) -> str:
+        identity = ("user.name=T", "user.email=t@example.org", "commit.gpgsign=false")
+        options = [word for each in identity for word in ("-c", each)]
+        return subprocess.run(
+            ["git", *options, "-c", "tag.gpgsign=false", *arguments],
+            cwd=checkout,
+            capture_output=True,
+            encoding="utf-8",
+            check=True,
+        ).stdout.strip()
+
+    git("init", "--quiet")
+    for tag in ("v1.1.0", "v1.2.0", "v1.3.0-beta.1", "v1.3.0"):
+        git("commit", "--quiet", "--allow-empty", "--message", f"Release {tag}")
+        git("tag", tag)
+    released = git("rev-parse", "HEAD")
+    git("commit", "--quiet", "--allow-empty", "--message", "After the release")
+
+    def plan(folder: str, event: str) -> StepResult:
+        done = run_step(
+            tmp_path / folder,
+            "docs-pictures.yml",
+            "plan",
+            "Decide whether the bot renders the pictures",
+            env={"EVENT": event, "RELEASED": released},
+            stubs={"python3": recording("python3")},
+            workspace=checkout,
+        )
+        assert done.returncode == 0, done.stderr
+        assert done.outputs == {"due": "true"}
+        return done
+
+    after = plan("after", "workflow_run")
+    assert after.stubbed[0].endswith(" --since v1.2.0 --until v1.3.0")
+    assert after.summary == "The release v1.3.0, since v1.2.0.\n"
+    assert (
+        plan("hand", "workflow_dispatch").stubbed[0].endswith(" --since  --until HEAD")
+    )
+
+
 # The screenshot bot: the plan starts a run by hand, which names its commit and shards.
 
 
@@ -4720,37 +5024,6 @@ def test_the_bots_share_one_copy_of_the_helpers_for_an_outage() -> None:
     for function in ("unavailable", "calls", "tried", "once", "given_up"):
         assert f"{function}()" in helpers
     assert "trap unavailable EXIT" in helpers
-
-
-# What the GitHub CLI prints when GitHub failed or gave no answer.
-NO_ANSWERS = (
-    "HTTP 503: Service Unavailable (https://api.github.com/repos/o/r)",
-    "gh: Server Error (HTTP 500)",
-    # The lookup of its address failed; gh tells it in words of its own.
-    "error connecting to api.github.com\ncheck your internet connection or"
-    " https://githubstatus.com",
-    'Get "https://api.github.com/repos/o/r": dial tcp 140.82.121.6:443: i/o timeout',
-    'Get "https://api.github.com/repos/o/r": context deadline exceeded',
-    'Get "https://api.github.com/repos/o/r": net/http: TLS handshake timeout',
-    'Get "https://api.github.com/repos/o/r": EOF',
-    'Get "https://api.github.com/repos/o/r": unexpected EOF',
-    "read tcp 10.1.0.4:39532->140.82.121.6:443: read: connection reset by peer",
-    "dial tcp 140.82.121.6:443: connect: connection refused",
-    "dial tcp 140.82.121.6:443: connect: network is unreachable",
-    "dial tcp 140.82.121.6:443: connect: no route to host",
-    "http2: server sent GOAWAY and closed the connection",
-    "stream error: stream ID 3; INTERNAL_ERROR; received from peer",
-    "gh: Something went wrong while executing your query. Please include `FC97` when"
-    " reporting this issue.",
-)
-# Answers of GitHub, which another try doesn't change.
-REFUSALS = (
-    "gh: Not Found (HTTP 404)",
-    "HTTP 403: Resource not accessible by integration",
-    "HTTP 422: Validation Failed",
-    "no artifact matches any of the names or patterns provided",
-    "run 5 cannot be rerun; This workflow is already running",
-)
 
 
 @pytest.mark.parametrize("said", [*NO_ANSWERS, *REFUSALS])

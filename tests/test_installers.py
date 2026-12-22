@@ -173,14 +173,27 @@ def test_a_system_that_found_no_runner_only_warns_where_the_release_may_go_witho
     )
 
 
+@pytest.mark.parametrize(
+    "annotations",
+    [
+        Answer(r"api repos/o/r/check-runs/12/annotations --jq .+", ""),
+        # GitHub fails the look, and gh prints the body of the error as well.
+        Answer(
+            r"api repos/o/r/check-runs/12/annotations --jq .+",
+            err="gh: Server Error (HTTP 502)\n",
+            code=1,
+        ),
+    ],
+    ids=["none", "an error of GitHub"],
+)
 def test_a_system_that_the_release_needs_fails_the_check_with_its_reason(
-    tmp_path: Path,
+    tmp_path: Path, annotations: Answer
 ) -> None:
     done = require(
         tmp_path,
         "",
         [leg("windows"), leg("macos", "cancelled", 0), leg("linux")],
-        Answer(r"api repos/o/r/check-runs/12/annotations --jq .+", ""),
+        annotations,
         result="abandoned",
     )
 

@@ -19,7 +19,15 @@ from typing import Any
 import pytest
 import workflow_steps
 from shell import BASH
-from workflow_steps import Answer, StepResult, condition_of, exact, step_in
+from workflow_steps import (
+    NO_ANSWERS,
+    REFUSALS,
+    Answer,
+    StepResult,
+    condition_of,
+    exact,
+    step_in,
+)
 
 import sync_issue_assistant as sync
 from blueprint.bot_health import ONE_TRY, OWN_ISSUE
@@ -992,6 +1000,8 @@ def planned(kind: str, outcome: str, tag: str) -> Answer:
     verify = r"release verify .*"
     if outcome == "fail":
         return Answer(verify, f"No attestations for tag {tag}\n", code=1)
+    if outcome.startswith("says "):
+        return Answer(verify, err=f"{outcome.removeprefix('says ')}\n", code=1)
     assert outcome == "down", outcome
     return Answer(verify, "gh: Bad Gateway (HTTP 502)\n", code=1)
 
@@ -1414,6 +1424,22 @@ def test_an_attestation_that_github_could_not_check_refuses_nothing(
         " checks it again."
     ) in result.stdout.splitlines()
     assert result.summary == ""
+
+
+@runs_the_script
+@needs_bash
+@pytest.mark.parametrize("said", [*NO_ANSWERS, *REFUSALS])
+def test_only_an_answer_of_github_is_a_verdict_on_an_attestation(
+    tmp_path: Path, said: str
+) -> None:
+    # Whatever gh says when GitHub gave no answer, the release isn't called one that
+    # GitHub doesn't attest, which would read as an attack.
+    result = verify(tmp_path, plans={"attestation": [f"says {said}"] * 3})
+
+    assert result.returncode == 1
+    down = "could not be checked, as in an outage of GitHub" in result.stdout
+    assert down == (said in NO_ANSWERS), result.stdout
+    assert ("doesn't hold" in result.stdout) == (said in REFUSALS)
 
 
 @runs_the_script
