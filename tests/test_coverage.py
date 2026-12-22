@@ -174,8 +174,9 @@ def test_the_comment_shows_the_change_of_every_file() -> None:
     comment = coverage_comment(head, base)
 
     assert comment.startswith(COVERAGE_MARKER)
-    assert "| This pull request | 7 | 85.71 % |" in comment
-    assert "| main | 7 | 100.00 % (-14.29) |" in comment
+    # The change stands with the coverage of the pull request, which makes it.
+    assert "| This pull request | 7 | 85.71 % (-14.29) |" in comment
+    assert "| main | 7 | 100.00 % |" in comment
     assert "| `b.py` | 100.00 % | 50.00 % |" in comment
     assert "| `new.py` | new | 100.00 % |" in comment
     assert "| `gone.py` | 100.00 % | removed |" in comment
@@ -189,6 +190,15 @@ def test_without_a_change_the_comment_says_so() -> None:
 
     assert "(+0.00)" in comment
     assert "No file changes its coverage." in comment
+
+
+def test_a_change_too_small_to_show_has_no_sign_of_a_loss() -> None:
+    head = Coverage({"a.py": (99_998, 100_000)})
+    base = Coverage({"a.py": (99_999, 100_000)})
+
+    comment = coverage_comment(head, base)
+
+    assert "| This pull request | 100000 | 100.00 % (+0.00) |" in comment
 
 
 def test_without_a_report_of_main_the_comment_shows_the_pull_request() -> None:

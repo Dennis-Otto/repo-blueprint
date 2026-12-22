@@ -1452,9 +1452,8 @@ def advisories_command(arguments: argparse.Namespace, root: Path) -> int:
         )
     # Only a note: the job dependabot alerts of the Release workflow warns and opens
     # the issue.
-    day = dependabot.today()
-    for soon in ending.ending(ending.dated(root), day):
-        print(f"Ends soon: {ending.line(soon, day)}")
+    for soon in ending.lines(root, dependabot.today()):
+        print(f"Ends soon: {soon}")
     return 0
 
 

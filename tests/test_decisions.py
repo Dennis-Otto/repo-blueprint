@@ -328,6 +328,32 @@ def test_a_row_takes_the_status_of_its_record(line: str, expected: str) -> None:
     assert restated(line, "# A\n") == line
 
 
+@pytest.mark.parametrize(
+    ("status", "expected"),
+    [
+        # Indented below its item, as a formatter wraps it, or not.
+        ("- Status: accepted, amended by\n  [1033](1033-d.md)\n", True),
+        ("- Status: accepted, amended by \n[1033](1033-d.md)\n- Date: today\n", True),
+        ("- Status: accepted, amended\n  by\n  [1033](1033-d.md)\n\nText.\n", True),
+        # What follows the item is no part of its status.
+        ("- Status: accepted\n  - A note\n", False),
+        ("- Status: accepted\n* Date: today\n", False),
+        ("- Status: accepted\n1. First\n", False),
+        ("- Status: accepted\n## Context\n", False),
+        ("- Status: accepted\n  \n  More.\n", False),
+        ("- Status: accepted", False),
+    ],
+)
+def test_a_status_that_wraps_reaches_the_index_whole(
+    status: str, expected: bool
+) -> None:
+    text = f"# A decision\n\n{status}"
+    whole = "accepted, amended by [1033](1033-d.md)" if expected else "accepted"
+
+    assert row_of(A, text) == f"| [0001](0001-a.md) | A decision | {whole} |\n"
+    assert restated(row(A), text) == row_of(A, text)
+
+
 def test_a_new_row_of_a_record_without_heading_or_status_takes_its_name() -> None:
     assert row_of("0004-the-new-way.md", "Text.\n") == (
         "| [0004](0004-the-new-way.md) | The new way |  |\n"
@@ -935,6 +961,14 @@ def test_the_issues_that_a_description_closes_are_those_that_github_closes() -> 
     )
     assert closed_issues(description) == {1033, 12, 7, 8, 9, 10}
     assert closed_issues("") == set()
+
+
+def test_the_example_of_the_template_closes_no_issue() -> None:
+    # Its text names the issues "with Fixes #123", which nobody has to take out.
+    template = (ROOT / ".github/pull_request_template.md").read_text(encoding="utf-8")
+    assert "Fixes #123" in template
+    assert closed_issues(template) == set()
+    assert closed_issues(f"{template}\nFixes #7 <!-- closes #8") == {7}
 
 
 def test_an_issue_named_with_its_repository_counts_only_for_that_one() -> None:
