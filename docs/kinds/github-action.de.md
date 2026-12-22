@@ -35,7 +35,7 @@ Das Ruleset *Protect main* aus `.github/repository.toml` lässt einen Pull Reque
 
 ## Auslieferung
 
-Der Merge des Release-Pull-Requests legt den signierten Release-Tag an, etwa `v1.4.2`, und schiebt den Major-Tag, etwa `v1`, darauf, sodass die Nutzer von `@v1` jedes kompatible Release bekommen. Das Release hat seine SBOM und die signierte Provenance nach SLSA Build Level 3.
+Der Merge des Release-Pull-Requests legt den signierten Release-Tag an, etwa `v1.4.2`, und schiebt den Major-Tag, etwa `v1`, darauf, sodass die Nutzer von `@v1` jedes kompatible Release bekommen. Die Release-App schiebt ihn, mit der Berechtigung *Workflows*: Das Token eines Jobs darf ihn nicht mehr schieben, sobald `main` einen Workflow geändert hat, den auch das Release geändert hat. Das Release hat seine SBOM und die signierte Provenance nach SLSA Build Level 3.
 
 ## Einmal von Hand
 

@@ -1,0 +1,3 @@
+### Bug fixes
+
+- **The major tag of an action follows each release again, also after a change of a workflow:** the release bot moved the major tag, such as `v1`, with the token of its job, which GitHub refuses once `main` has changed a workflow that the release changed as well. A release waits for its build, often half an hour, so a merge in the meantime, such as an update of the blueprint, left `v1` at the release before, and no later run could move it there. The release app now moves it, with the permission *Workflows*, which it has already. Without the release app, the token of the job still does, and a refusal says why: the next release moves the tag.
