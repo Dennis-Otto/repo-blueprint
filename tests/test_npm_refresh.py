@@ -4,9 +4,14 @@ blueprint.py locks --refresh."""
 
 from __future__ import annotations
 
+import http.server
 import json
+import os
 import shutil
 import subprocess
+import threading
+import urllib.parse
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -36,6 +41,8 @@ GIT = shutil.which("git")
 needs_git = pytest.mark.skipif(
     GIT is None, reason="the refresh compares the lock files with those that git keeps"
 )
+NPM = shutil.which("npm")
+needs_npm = pytest.mark.skipif(NPM is None, reason="the test builds with npm itself")
 REGISTRY = "https://registry.npmjs.org/"
 # A Monday of the refresh, whose cutoff is a week before the start of its day.
 NOW = datetime(2026, 12, 21, 10, 0, tzinfo=UTC)
@@ -141,13 +148,18 @@ def released(name: str, version: str) -> datetime:
 
 
 class FakeNpm:
-    """npm, which writes the lock file that a test gives it, and keeps the folder, the
-    moment of --before= and the lock file that it found."""
+    """npm, which writes the lock file that a test gives it, on later runs those of
+    then in turn and the last one again, and keeps the folder, the moment of --before=
+    and the lock file that it found."""
 
     def __init__(
-        self, result: dict[str, Any] | None, returncode: int = 0, stderr: str = ""
+        self,
+        result: dict[str, Any] | None,
+        returncode: int = 0,
+        stderr: str = "",
+        then: tuple[dict[str, Any], ...] = (),
     ) -> None:
-        self.result = result
+        self.results = [result, *then]
         self.returncode = returncode
         self.stderr = stderr
         self.calls: list[tuple[Path, datetime, dict[str, Any]]] = []
@@ -156,11 +168,12 @@ class FakeNpm:
         self, folder: Path, before: datetime
     ) -> subprocess.CompletedProcess[str]:
         path = folder / "package-lock.json"
+        result = self.results[min(len(self.calls), len(self.results) - 1)]
         self.calls.append(
             (folder, before, json.loads(path.read_text(encoding="utf-8")))
         )
-        if self.result is not None:
-            path.write_text(dumped(self.result), encoding="utf-8", newline="\n")
+        if result is not None:
+            path.write_text(dumped(result), encoding="utf-8", newline="\n")
         return subprocess.CompletedProcess(["npm"], self.returncode, "out", self.stderr)
 
 
@@ -485,6 +498,78 @@ def test_a_bundled_package_stays_where_the_one_that_bundles_it_stays() -> None:
     }
 
 
+def rolldown(where: str, version: str, types: str) -> dict[str, dict[str, Any]]:
+    """rolldown in the node_modules/ of where, with the types that it asks for exactly
+    and the binding of each system, which a system goes without unless it is its own."""
+    systems = {"linux-x64-gnu": "linux", "win32-x64-msvc": "win32"}
+    bindings = {f"@rolldown/binding-{system}": version for system in systems}
+    return {
+        f"{where}rolldown": {
+            **package("rolldown", version, **{"@oxc-project/types": f"={types}"}),
+            "optionalDependencies": bindings,
+        },
+        f"{where}@oxc-project/types": package("@oxc-project/types", types),
+        **{
+            f"{where}{name}": {**package(name, version), "optional": True, "os": [os]}
+            for name, os in zip(bindings, systems.values(), strict=True)
+        },
+    }
+
+
+def test_a_package_below_another_one_goes_with_it_when_the_refresh_moves_that_one() -> (
+    None
+):
+    # vitest needs vite and rolldown 1.5.0, vite needs rolldown 1.4.0, which comes below
+    # it with its types and its bindings. The refresh moved vite and left what is below
+    # it as main has it, as in repo-blueprint#1418.
+    vite = "node_modules/vite"
+    old = {
+        "": {"devDependencies": {"vitest": "^5"}},
+        "node_modules/vitest": package("vitest", "5.1.2", vite="^8", rolldown="^1"),
+        vite: package("vite", "8.4.2", rolldown="~1.4.0"),
+        **rolldown("node_modules/", "1.5.0", "0.162.0"),
+        **rolldown(f"{vite}/node_modules/", "1.4.0", "0.161.0"),
+    }
+    new = {**old, vite: package("vite", "8.4.3", rolldown="~1.4.0")}
+
+    folders, young, _ = keep(old, new, WEEK, lambda name, version: LONG_AGO)
+
+    # npm takes vite anew, and with it what it needs below it: left there without it,
+    # npm took some of it and dropped the rest.
+    assert young == set()
+    assert folders == {
+        "",
+        "node_modules/vitest",
+        *rolldown("node_modules/", "1.5.0", "0.162.0"),
+    }
+
+
+def test_a_young_version_below_another_package_keeps_the_packages_that_hold_it() -> (
+    None
+):
+    old = {
+        "": {"devDependencies": {"a": "^1"}},
+        "node_modules/a": package("a", "1.0.0", b="^1", c="^1"),
+        "node_modules/b": package("b", "1.0.0", c="^2"),
+        "node_modules/b/node_modules/c": package("c", "2.0.1"),
+        "node_modules/c": package("c", "1.0.0"),
+    }
+    new = {
+        **old,
+        "node_modules/b": package("b", "1.1.0", c="^2"),
+        "node_modules/b/node_modules/c": package("c", "2.0.0"),
+    }
+
+    # c 2.0.1 is young and stays where it is, below b, which stays as main has it,
+    # though the refresh moved it.
+    folders, young, _ = keep(
+        old, new, WEEK, lambda name, version: YOUNG if version == "2.0.1" else LONG_AGO
+    )
+
+    assert young == {"node_modules/b/node_modules/c"}
+    assert folders == set(old)
+
+
 # ------------------------------------------------------------------ the build
 
 
@@ -497,8 +582,11 @@ def test_npm_builds_the_refresh_again_from_what_it_keeps_of_main(
 
     found = rebuild(root, "package-lock.json", npm, NOW, released)
 
-    [(folder, before, start)] = npm.calls
+    # npm runs once on what the refresh keeps of main, and once more on what it wrote,
+    # which it writes the same.
+    [(folder, before, start), again] = npm.calls
     assert (folder, before) == (root, WEEK)
+    assert again == (root, WEEK, REBUILT)
     assert start == {
         **MAIN,
         "packages": {
@@ -513,6 +601,39 @@ def test_npm_builds_the_refresh_again_from_what_it_keeps_of_main(
         (),
     )
     # The checkout keeps Renovate's lock file until the command writes the new one.
+    assert (root / "package-lock.json").read_text(encoding="utf-8") == dumped(RENOVATE)
+
+
+@needs_git
+def test_npm_runs_again_on_what_it_wrote_until_it_writes_the_same(
+    tmp_path: Path,
+) -> None:
+    root = refreshed_by_renovate(tmp_path)
+    # npm leaves out on its first run what a package that it took from the lock file
+    # needs, and places it on its next one.
+    npm = FakeNpm(MAIN, then=(REBUILT,))
+
+    found = rebuild(root, "package-lock.json", npm, NOW, released)
+
+    assert [(folder, before) for folder, before, _ in npm.calls] == [(root, WEEK)] * 3
+    assert [lock for _, _, lock in npm.calls][1:] == [MAIN, REBUILT]
+    assert (found.failure, json.loads(found.content)) == ("", REBUILT)
+
+
+@needs_git
+def test_a_build_that_npm_never_writes_the_same_leaves_renovates_lock_file(
+    tmp_path: Path,
+) -> None:
+    root = refreshed_by_renovate(tmp_path)
+    npm = FakeNpm(MAIN, then=(REBUILT, RENOVATE, REBUILT))
+
+    found = rebuild(root, "package-lock.json", npm, NOW, released)
+
+    assert len(npm.calls) == 3
+    assert (found.failure, found.content) == (
+        "npm wrote another lock file on each of its 3 runs.",
+        b"",
+    )
     assert (root / "package-lock.json").read_text(encoding="utf-8") == dumped(RENOVATE)
 
 
@@ -583,6 +704,224 @@ def test_npm_writes_only_the_lock_file_from_versions_before_the_cutoff(
         (["/usr/bin/npm", *INSTALL, "--before=2026-12-14T00:00:00Z"], tmp_path, False)
     ]
     assert {"--package-lock-only", "--ignore-scripts"} <= set(INSTALL)
+
+
+# ------------------------------------------------------------ with npm itself
+
+# When a version came out: long ago; before the cutoff; after the cutoff of the day of
+# the refresh, but more than a week before Renovate's refresh; and since the cutoff.
+OLD = "2026-11-01T00:00:00.000Z"
+FRESH = "2026-12-01T00:00:00.000Z"
+BETWEEN = "2026-12-14T05:00:00.000Z"
+SINCE = "2026-12-18T00:00:00.000Z"
+
+
+def core(version: str, types: str) -> tuple[str, dict[str, Any]]:
+    """core, which asks for its types exactly and for the binding of each system, which
+    a system goes without unless it is its own, as rolldown does."""
+    return OLD, {
+        "dependencies": {"types": f"={types}"},
+        "optionalDependencies": {"core-linux": version, "core-win32": version},
+    }
+
+
+# The registry of the test: when each version of a package came out, and what it says
+# of itself. runner needs core 1.5.0 and mid, which needs core 1.4.0 below it, with its
+# own types and bindings, as vite needs rolldown; tester needs exactly one helper, which
+# needs walker, which needs estree, as vitest, @vitest/mocker, estree-walker and
+# @types/estree do (repo-blueprint#1418).
+PACKAGES: dict[str, dict[str, tuple[str, dict[str, Any]]]] = {
+    "runner": {
+        "1.0.0": (OLD, {"dependencies": {"mid": "^1", "core": "^1", "pick": "^2"}})
+    },
+    "mid": {
+        "1.0.0": (OLD, {"dependencies": {"core": "~1.4.0"}}),
+        "1.0.1": (BETWEEN, {"dependencies": {"core": "~1.4.0"}}),
+    },
+    "core": {"1.4.0": core("1.4.0", "0.1.0"), "1.5.0": core("1.5.0", "0.2.0")},
+    "types": {"0.1.0": (OLD, {}), "0.2.0": (OLD, {})},
+    "core-linux": {version: (OLD, {"os": ["linux"]}) for version in ("1.4.0", "1.5.0")},
+    "core-win32": {version: (OLD, {"os": ["win32"]}) for version in ("1.4.0", "1.5.0")},
+    "pick": {"2.0.0": (OLD, {}), "2.0.1": (SINCE, {})},
+    "tester": {
+        "1.0.0": (OLD, {"dependencies": {"helper": "1.0.0"}}),
+        "1.0.1": (FRESH, {"dependencies": {"helper": "1.0.1"}}),
+    },
+    "helper": {
+        version: (when, {"dependencies": {"walker": "^3"}})
+        for version, when in (("1.0.0", OLD), ("1.0.1", FRESH))
+    },
+    "walker": {"3.0.0": (OLD, {"dependencies": {"estree": "^1"}})},
+    "estree": {"1.0.0": (OLD, {}), "1.0.1": (FRESH, {})},
+}
+# The versions that came out after main took its lock file, with pick 2.0.1 by an
+# update of its own.
+LATER = {
+    ("mid", "1.0.1"),
+    ("tester", "1.0.1"),
+    ("helper", "1.0.1"),
+    ("estree", "1.0.1"),
+}
+
+
+def packument(name: str, versions: dict[str, tuple[str, dict[str, Any]]]) -> bytes:
+    """What the registry says of a package: its versions, each with its tarball on the
+    registry of npm, which npm doesn't fetch for the lock file, and when they came."""
+    newest = max(versions, key=lambda version: tuple(map(int, version.split("."))))
+    return json.dumps(
+        {
+            "name": name,
+            "dist-tags": {"latest": newest},
+            "versions": {
+                version: {
+                    "name": name,
+                    "version": version,
+                    **fields,
+                    "dist": {"tarball": f"{REGISTRY}{name}/-/{name}-{version}.tgz"},
+                }
+                for version, (_, fields) in versions.items()
+            },
+            "time": {
+                "created": OLD,
+                "modified": max(when for when, _ in versions.values()),
+                **{version: when for version, (when, _) in versions.items()},
+            },
+        }
+    ).encode()
+
+
+@pytest.fixture
+def registry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[set[tuple[str, str]]]:
+    """The registry of PACKAGES on a port of this machine, without the versions that
+    the test puts in the set; npm asks it alone, with a configuration and a cache of
+    its own."""
+    hidden: set[tuple[str, str]] = set()
+
+    class Registry(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            name = urllib.parse.unquote(self.path.lstrip("/"))
+            versions = {
+                version: entry
+                for version, entry in PACKAGES.get(name, {}).items()
+                if (name, version) not in hidden
+            }
+            if not versions:
+                self.send_error(404)
+                return
+            body = packument(name, versions)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format: str, *args: Any) -> None:
+            """Says nothing of each request."""
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Registry)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    for key in os.environ:
+        if key.lower().startswith("npm_config_"):
+            monkeypatch.delenv(key)
+    settings = {
+        "registry": f"http://127.0.0.1:{server.server_port}/",
+        "cache": str(tmp_path / "cache"),
+        "update_notifier": "false",
+    }
+    for scope in ("userconfig", "globalconfig"):
+        (tmp_path / scope).write_text("", encoding="utf-8")
+        settings[scope] = str(tmp_path / scope)
+    for key, value in settings.items():
+        monkeypatch.setenv(f"npm_config_{key}", value)
+    yield hidden
+    server.shutdown()
+    server.server_close()
+
+
+def versions_of(content: bytes | str) -> dict[str, str]:
+    """The version in each folder of a lock file below node_modules/."""
+    packages = json.loads(content)["packages"]
+    return {folder: entry["version"] for folder, entry in packages.items() if folder}
+
+
+@needs_git
+@needs_npm
+def test_npm_builds_a_lock_file_of_which_each_package_finds_what_it_needs(
+    tmp_path: Path, registry: set[tuple[str, str]]
+) -> None:
+    assert NPM
+    manifest = {"name": "project", "devDependencies": {"runner": "^1", "tester": "^1"}}
+    first = tmp_path / "main"
+    first.mkdir()
+    (first / "package.json").write_text(dumped(manifest), encoding="utf-8")
+    registry |= LATER
+    subprocess.run([NPM, *INSTALL], cwd=first, check=True, capture_output=True)
+    root = repository(
+        tmp_path / "project",
+        {
+            "package.json": dumped(manifest),
+            "package-lock.json": (first / "package-lock.json").read_text("utf-8"),
+        },
+    )
+    main_has = versions_of((root / "package-lock.json").read_bytes())
+    # Renovate's refresh: every range anew, from versions a week old.
+    registry.clear()
+    (root / "package-lock.json").unlink()
+    refresh = [NPM, *INSTALL, "--before=2026-12-14T10:00:00.000Z"]
+    subprocess.run(refresh, cwd=root, check=True, capture_output=True)
+    renovate_has = versions_of((root / "package-lock.json").read_bytes())
+    below = "node_modules/mid/node_modules/"
+    assert {key: main_has[key] for key in ("node_modules/mid", f"{below}core")} == {
+        "node_modules/mid": "1.0.0",
+        f"{below}core": "1.4.0",
+    }
+    assert {key: renovate_has[key] for key in ("node_modules/mid", f"{below}core")} == {
+        "node_modules/mid": "1.0.1",
+        f"{below}core": "1.4.0",
+    }
+
+    found = rebuild(
+        root,
+        "package-lock.json",
+        npm_before(NPM),
+        NOW,
+        lambda name, version: datetime.fromisoformat(PACKAGES[name][version][0]),
+    )
+    write(root, found)
+
+    assert found.failure == ""
+    assert found.young == ("pick@2.0.1",)
+    listed = subprocess.run(
+        [NPM, "ls", "--package-lock-only", "--all"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert listed.returncode == 0, listed.stdout + listed.stderr
+    # mid stays at 1.0.0, a week old, with core 1.4.0 below it; tester, which
+    # package.json names, as main has it; estree moves to a version a week old; pick
+    # 2.0.1 of main, younger than the week, stays.
+    assert versions_of(found.content) == {
+        "node_modules/core": "1.5.0",
+        "node_modules/core-linux": "1.5.0",
+        "node_modules/core-win32": "1.5.0",
+        "node_modules/estree": "1.0.1",
+        "node_modules/helper": "1.0.0",
+        "node_modules/mid": "1.0.0",
+        f"{below}core": "1.4.0",
+        f"{below}core-linux": "1.4.0",
+        f"{below}core-win32": "1.4.0",
+        f"{below}types": "0.1.0",
+        "node_modules/pick": "2.0.1",
+        "node_modules/runner": "1.0.0",
+        "node_modules/tester": "1.0.0",
+        "node_modules/types": "0.2.0",
+        "node_modules/walker": "3.0.0",
+    }
 
 
 # ------------------------------------------------------------------ the command
