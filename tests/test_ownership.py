@@ -972,7 +972,7 @@ def test_the_report_names_the_files_and_the_way_out() -> None:
         f"]({proposal_link(REPO, ['.github/workflows/lint.yml', 'CONTRIBUTING.md'])})"
         in text
     )
-    assert "and … more" not in text
+    assert "- … and " not in text
 
 
 def test_the_report_of_many_files_stays_short() -> None:

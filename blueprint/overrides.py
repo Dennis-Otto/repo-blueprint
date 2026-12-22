@@ -12,8 +12,11 @@ doesn't list it. release-please reads the text between BEGIN_COMMIT_OVERRIDE and
 END_COMMIT_OVERRIDE in the description of the pull request of a commit instead of
 the message. So, before release-please runs, the release bot writes such an override
 into each merged pull request since the last release that can change the release: its
-title, and the lines `Release-As:` and `BREAKING CHANGE:` of its message, each a line
-of its own, in an HTML comment that the page doesn't show.
+title, and the lines `Release-As:` and `BREAKING CHANGE:` of its description, each a
+line of its own, in an HTML comment that the page doesn't show. A description with an
+override of its author stays as it is; one that only names the first marker in a
+sentence gets its override in front of it, as release-please takes what follows the
+first one, whatever it is.
 """
 
 from __future__ import annotations
@@ -26,10 +29,8 @@ from collections.abc import Iterator
 from blueprint.bot_health import code, default_branch
 from blueprint.coach import escape_data
 from blueprint.github import Api, GitHubError, Json
-from blueprint.pr_report import BREAKING, SHOWN, TITLE
+from blueprint.pr_report import BREAKING, END, SHOWN, START, TITLE, override_of
 
-START = "BEGIN_COMMIT_OVERRIDE"
-END = "END_COMMIT_OVERRIDE"
 # The lines of a message that release-please reads besides the title, as the report
 # of a pull request reads them in its description.
 FOOTER = re.compile(r"^(?:BREAKING[ -]CHANGE: |(?i:release-as): *v?\d).*$", re.M)
@@ -74,9 +75,33 @@ def override(message: str) -> str:
     return "\n".join([title, "", *("\n".join(footer) for footer in footers)])
 
 
+def as_written(message: str, body: str) -> str:
+    """The message with the lines of the description as its author wrote them: GitHub
+    breaks them at 72 columns for the squash commit, so that a footer goes on below its
+    first line, and a word such as BREAKING CHANGE: in the middle of a sentence can come
+    to the start of a line. A message whose footers are others than those of the
+    description, as after an edit at the merge, stays as it is."""
+    title, _, rest = message.partition("\n")
+    lines = [line.strip() for line in rest.split("\n") if line.strip()]
+    rows = [row.strip() for row in body.split("\n")]
+    known = all(
+        any(line in row for row in rows) for line in lines if FOOTER.fullmatch(line)
+    )
+    kept = all(
+        any(row.startswith(line) for line in lines)
+        for row in rows
+        if FOOTER.fullmatch(row)
+    )
+    return f"{title}\n\n{body}" if known and kept else message
+
+
 def with_override(body: str, text: str) -> str:
-    """The description of the pull request with the override at its end."""
+    """The description of the pull request with the override at its end. release-please
+    takes what follows the first marker, so the override comes first where the text of
+    the description names the marker itself."""
     block = f"<!-- {START}\n{text}\n{END} -->"
+    if START in body:
+        return f"{block}\n\n{body.rstrip()}"
     return f"{body.rstrip()}\n\n{block}" if body.strip() else block
 
 
@@ -125,14 +150,18 @@ def write_overrides(api: Api, repo: str) -> str:
         message = str(commit["commit"]["message"]).replace("\r\n", "\n")
         if not matters(message):
             continue
-        text = override(message)
-        if message.strip() == text:
+        if message.strip() == override(message):
             continue
         pull = pull_of(api, repo, commit["sha"])
         if pull is None:
             continue
         body = pull.get("body") or ""
-        if START in body:
+        if override_of(body) is not None:
+            continue
+        text = override(as_written(message, body.replace("\r\n", "\n")))
+        if not matters(text):
+            # Only the break of a line made a footer, as in the header of each release
+            # pull request.
             continue
         try:
             api.patch(
