@@ -12090,21 +12090,19 @@ def test_actionlint_ignores_only_the_queue_of_three_workflows(
     config = (projects[kind] / ".github/actionlint.yaml").read_text(encoding="utf-8")
     assert config == (ROOT / ".github/actionlint.yaml").read_text(encoding="utf-8")
     # actionlint 1.7.12 doesn't know the queue of a concurrency group: only that
-    # message, and only in the workflows that have one.
-    paths = config[config.index("\npaths:\n") + 1 :]
-    assert paths.startswith(
-        "paths:\n  .github/workflows/{issue-assistant,publish-store,release}.yml:\n"
-        "    ignore:\n"
-    )
+    # message, and only in the workflows that have one. That of the issue assistant has
+    # an entry of its own, which install of the issue assistant looks for by its path
+    # and would write once more.
+    message = {"ignore": ['unexpected key "queue" for "concurrency" section']}
+    assert load_yaml(config)["paths"] == {
+        ".github/workflows/issue-assistant.yml": message,
+        ".github/workflows/{publish-store,release}.yml": message,
+    }
     assert {
         path.stem
         for path in (ROOT / ".github/workflows").glob("*.yml")
         if "\n  queue: max\n" in path.read_text(encoding="utf-8")
     } == {"issue-assistant", "publish-store", "release"}
-    ignored = [
-        line.strip() for line in paths.splitlines() if line.strip().startswith("- ")
-    ]
-    assert ignored == ['- \'unexpected key "queue" for "concurrency" section\'']
 
 
 @pytest.mark.parametrize("project", ["blueprint", *KINDS])
