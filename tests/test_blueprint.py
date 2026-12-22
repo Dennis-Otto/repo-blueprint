@@ -4221,6 +4221,13 @@ def test_an_error_of_github_that_stays_stops_the_request(waits: list[float]) -> 
         'Get "https://api.github.com/repos/x": context deadline exceeded',
         "read tcp: connection reset by peer",
         'Get "https://api.github.com/repos/x": unexpected EOF',
+        # What gh says when the lookup of the address fails, and how HTTP/2 breaks off.
+        "error connecting to api.github.com\n"
+        "check your internet connection or https://githubstatus.com",
+        'Get "https://api.github.com/repos/x": http2: server sent GOAWAY and closed '
+        "the connection; LastStreamID=1, ErrCode=NO_ERROR",
+        "stream error: stream ID 1; INTERNAL_ERROR; received from peer",
+        "dial tcp 140.82.112.6:443: connect: network is unreachable",
     ],
 )
 def test_a_call_without_an_answer_is_asked_again(
@@ -4231,6 +4238,45 @@ def test_a_call_without_an_answer_is_asked_again(
     assert Api(runner).get("repos/x") == {"id": 1}
     assert len(calls) == 2
     assert waits == [10]
+
+
+@pytest.mark.parametrize(
+    ("answer", "code", "said"),
+    [
+        (
+            "\x00error connecting to api.github.com\ncheck your internet connection",
+            1,
+            "GitHub gave no answer (error connecting to api.github.com), so gh tries "
+            "again in 10 seconds.\n",
+        ),
+        (
+            http(502, {"message": "Bad Gateway"}),
+            0,
+            "GitHub answered 502 (Bad Gateway), so gh tries again in 10 seconds.\n",
+        ),
+        (
+            http(503),
+            0,
+            "GitHub answered 503 (Service Unavailable), so gh tries again in 10 "
+            "seconds.\n",
+        ),
+    ],
+)
+@pytest.mark.parametrize("terminal", [True, False])
+def test_a_person_at_a_terminal_reads_why_a_command_waits(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    answer: str,
+    code: int,
+    said: str,
+    terminal: bool,
+) -> None:
+    monkeypatch.setattr(sys.stderr, "isatty", lambda: terminal)
+    runner, _ = answers(answer, http(200, {"id": 1}), codes=[code, 0])
+
+    assert Api(runner).get("repos/x") == {"id": 1}
+    # The log of a job stays as it is.
+    assert capsys.readouterr().err == (said if terminal else "")
 
 
 def test_a_call_that_never_gets_an_answer_means_github_is_unavailable(

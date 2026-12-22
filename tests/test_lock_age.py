@@ -3,6 +3,7 @@ dependency-review that holds a refresh with a version younger than a week."""
 
 from __future__ import annotations
 
+import http.client
 import io
 import json
 import shutil
@@ -394,6 +395,53 @@ def test_a_version_of_a_week_ago_passes_and_a_younger_one_holds_the_refresh() ->
     assert sorted(answers.asked) == sorted(answers.answers)
 
 
+def test_the_registry_answers_once_for_every_version_of_a_package() -> None:
+    # npm answers with the times of every version of a package, in up to tens of
+    # megabytes, and a refresh moves a package in several lock files.
+    kit = "https://registry.npmjs.org/kit"
+    alpha = "https://pypi.org/pypi/alpha/1.5/json"
+    answers = Registries(
+        {kit: {"time": {"2.0.0": YOUNG, "1.0.0": OLD}}, alpha: refused(404)}
+    )
+    old = datetime(2026, 10, 1, 12, tzinfo=UTC)
+
+    found = lock_age.releases(
+        [
+            Added("a/package-lock.json", "npm", "kit", "2.0.0"),
+            Added("a/package-lock.json", "npm", "kit", "1.0.0", replaced=True),
+            Added("b/package-lock.json", "npm", "kit", "1.0.0"),
+            Added("b/package-lock.json", "npm", "kit", "3.0.0"),
+            Added("a/requirements.txt", "pip", "alpha", "1.5"),
+            Added("b/requirements.txt", "pip", "alpha", "1.5"),
+            Added("b/requirements.txt", "pip", "delta", ""),
+        ],
+        answers,
+    )
+
+    assert sorted(answers.asked) == [alpha, kit]
+    # Each version has its own answer, also one that the package doesn't have.
+    assert {
+        f"{version} {version.replaced}": (
+            when if isinstance(when, datetime) else str(when)
+        )
+        for version, when in found.items()
+    } == {
+        "a/package-lock.json: kit 2.0.0 False": datetime(
+            2026, 11, 7, 8, 15, tzinfo=UTC
+        ),
+        "a/package-lock.json: kit 1.0.0 True": old,
+        "b/package-lock.json: kit 1.0.0 False": old,
+        "b/package-lock.json: kit 3.0.0 False": (
+            "the registry of npm names no time of it"
+        ),
+        "a/requirements.txt: alpha 1.5 False": f"{alpha}: HTTP Error 404: refused",
+        "b/requirements.txt: alpha 1.5 False": f"{alpha}: HTTP Error 404: refused",
+        "b/requirements.txt: delta  False": (
+            "it comes from no registry but by an address of its own"
+        ),
+    }
+
+
 @pytest.mark.parametrize(
     ("version", "answer", "why"),
     [
@@ -460,9 +508,11 @@ def test_the_registry_is_asked_again_after_a_failure_that_may_pass(
         {url: [refused(503), urllib.error.URLError("timed out"), pypi(OLD)]}
     )
 
-    released = lock_age.released(Added("r.txt", "pip", "alpha", "1.5"), answers)
+    version = Added("r.txt", "pip", "alpha", "1.5")
 
-    assert released == datetime(2026, 10, 1, 12, tzinfo=UTC)
+    assert lock_age.releases([version], answers) == {
+        version: datetime(2026, 10, 1, 12, tzinfo=UTC)
+    }
     assert answers.asked == [url, url, url]
     assert no_pause == [lock_age.PAUSE, lock_age.PAUSE]
 
@@ -481,9 +531,51 @@ def test_a_registry_that_doesnt_answer_leaves_the_version_undated(
     url = "https://pypi.org/pypi/alpha/1.5/json"
     answers = Registries({url: list(errors)})
 
-    with pytest.raises(Undated, match=f"^{url}: "):
-        lock_age.released(Added("r.txt", "pip", "alpha", "1.5"), answers)
+    version = Added("r.txt", "pip", "alpha", "1.5")
+
+    why = lock_age.releases([version], answers)[version]
+
+    assert isinstance(why, Undated)
+    assert str(why).startswith(f"{url}: ")
     assert len(answers.asked) == attempts
+
+
+class BrokenOff(io.BytesIO):
+    """An answer whose connection breaks off in the middle of it."""
+
+    def read(self, size: int | None = -1, /) -> bytes:
+        raise http.client.IncompleteRead(b'{"urls": [', 90_000)
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        BrokenOff,
+        lambda: io.BytesIO(b"<html><title>Bad gateway</title></html>"),
+        lambda: io.BytesIO(b'{"urls": ["\xff'),
+    ],
+    ids=["an answer that breaks off", "a page of a gateway", "no text"],
+)
+@pytest.mark.parametrize("passes", [True, False])
+def test_an_answer_that_is_no_json_is_asked_again(
+    no_pause: list[float], broken: Callable[[], io.BytesIO], passes: bool
+) -> None:
+    # The answer about a package of npm can be tens of megabytes, and a connection that
+    # breaks off in it is no OSError: the check would end with a traceback.
+    answers = [broken() for _ in range(2 if passes else lock_age.ATTEMPTS)]
+    if passes:
+        answers.append(io.BytesIO(json.dumps(pypi(OLD)).encode("utf-8")))
+
+    def opener(url: str, timeout: float) -> io.BytesIO:
+        return answers.pop(0)
+
+    if passes:
+        assert lock_age.ask("https://example.org", opener) == pypi(OLD)
+    else:
+        with pytest.raises(lock_age.Unanswered, match=r"^https://example\.org: "):
+            lock_age.ask("https://example.org", opener)
+    assert answers == []
+    assert no_pause == [lock_age.PAUSE] * (lock_age.ATTEMPTS - 1)
 
 
 @pytest.mark.parametrize(
@@ -840,6 +932,16 @@ def test_the_refresh_of_pip_compile_asks_pypi_when_a_version_of_main_came_out() 
     assert lock_age.pypi_uploaded("beta", "2.0", answers) is None
     # A version that has no file.
     assert lock_age.pypi_uploaded("gamma", "3.0", answers) is None
+
+
+def test_the_refresh_of_npm_asks_its_registry_when_a_version_of_main_came_out() -> None:
+    answers = Registries({KIT: {"time": {"1.3.0": YOUNG}}})
+
+    assert lock_age.npm_released("kit", "1.3.0", answers) == datetime(
+        2026, 11, 7, 8, 15, tzinfo=UTC
+    )
+    with pytest.raises(Undated, match="names no time of it"):
+        lock_age.npm_released("kit", "1.2.0", answers)
 
 
 def test_the_refresh_learns_when_pypi_didnt_answer() -> None:

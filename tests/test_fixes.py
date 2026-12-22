@@ -32,7 +32,7 @@ import pins
 import reference
 from blueprint import cli
 from blueprint.changelog import Fragment, fragment_problems
-from blueprint.coach import BOT, DRAFT_HEADLINE, FIX_HEADLINE, Catalog
+from blueprint.coach import BOT, DRAFT_HEADLINE, FIX_HEADLINE, NAME_LENGTH, Catalog
 from blueprint.fixes import (
     BRANCH,
     HEADLINE,
@@ -380,6 +380,20 @@ def test_the_commands_run_again_until_they_change_nothing_more(tmp_path: Path) -
 
 
 @needs_bash
+def test_the_commands_fix_a_file_in_another_encoding(tmp_path: Path) -> None:
+    # Git shows the lines of a text file as they are, also those of one in Latin-1,
+    # and nothing may stop the bot before it keeps what the commands changed.
+    root = repository(tmp_path / "repo", {"latin.txt": b"caf\xe9 \n", "a.txt": "a \n"})
+
+    run_until_done(
+        [("Text files", "sed -i 's/ $//' latin.txt a.txt")], root, shell=BASH
+    )
+
+    assert b"-caf\xe9 \n+caf\xe9\n" in blueprint.fixes.difference(root)
+    assert keep(root, tmp_path / "fixes") == ["a.txt", "latin.txt"]
+
+
+@needs_bash
 def test_commands_that_never_end_their_work_run_only_so_often(tmp_path: Path) -> None:
     root = repository(tmp_path / "repo", {"f.txt": ""})
 
@@ -450,6 +464,16 @@ def test_the_text_fix_is_done_at_once(data: bytes) -> None:
     assert text_fixed(fixed) == fixed
     assert fixed.endswith(b"\n")
     assert not re.search(rb"[ \t\r]\n", fixed)
+    # Only the blanks at the ends of the lines go, and only a line break comes.
+    without = re.sub(rb"[ \t\r]+(?=\n|\Z)", b"", data)
+    assert fixed in (without, without + b"\n")
+
+
+def test_a_long_run_of_blanks_takes_no_longer_than_other_text() -> None:
+    # A line padded to a megabyte: a search that starts at each blank anew takes hours.
+    padded = b"a" + b" " * 1_000_000 + b"b"
+
+    assert text_fixed(padded + b" \t\r\n") == padded + b"\n"
 
 
 def test_text_is_what_grep_takes_for_text() -> None:
@@ -790,6 +814,22 @@ def test_the_listing_names_what_the_bot_left() -> None:
         "",
         "- `b c.md`: why",
     ]
+
+
+def test_the_listing_of_what_the_bot_left_fits_the_text_of_a_pull_request() -> None:
+    # A new version of a formatter changes more files than one commit takes, and
+    # GitHub refuses a text of more than 65,536 characters.
+    reason = blueprint.fixes.UNREAD["main"]
+    folder = "a" * (NAME_LENGTH - len("/0000.py"))
+    left = {f"{folder}/{number:04}.py": reason for number in range(1500)}
+
+    lines = listing(Fixes({"a.py": b""}, left))
+
+    assert lines[-2:] == [
+        f"- `{list(left)[blueprint.fixes.MOST_LEFT - 1]}`: {reason}",
+        f"- and {1500 - blueprint.fixes.MOST_LEFT} more files",
+    ]
+    assert len("\n".join(lines)) < 40_000
 
 
 # ---------------------------------------------------------------- a simulated GitHub
@@ -1207,9 +1247,17 @@ def test_the_fixes_that_a_run_kept() -> None:
         {"name": "fixes-markdown", "expired": True},
         {"name": "coverage"},
         {"name": None},
+        # A name that is no plain name for a folder belongs to no check.
+        {"name": "fixes-a/b"},
+        {"name": "fixes-a\\b"},
+        {"name": "fixes-a\nb"},
+        {"name": "fixes-e2e-1 (node)"},
     ]
 
-    assert artifacts_of(api_of(github), REPO, 1) == ["fixes-check"]
+    assert artifacts_of(api_of(github), REPO, 1) == [
+        "fixes-check",
+        "fixes-e2e-1 (node)",
+    ]
     assert artifacts_of(api_of(github), REPO, 2) == []
 
 
@@ -1935,8 +1983,15 @@ def test_the_bot_knows_whether_anyone_reads_its_commit_before_the_merge(
         (".github/repository.toml", True),
         (".github/workflows/ci.yml", True),
         ("requirements-dev.txt", True),
-        # The template reaches every repository made from the blueprint.
+        # The template and what it takes in reach every repository made from the
+        # blueprint, such as the text that it puts into workflows.
         ("template/README.md.jinja", True),
+        ("includes/replace.jinja", True),
+        ("stacks/docs/osv-scanner.toml", True),
+        # What the container for the development runs, on the machine of a person.
+        (".devcontainer/devcontainer.json", True),
+        # The code of a project in a folder of that name.
+        ("includes/header.php", False),
         # What runs only in a check, or nowhere.
         ("tests/conftest.py", False),
         ("app.py", False),
@@ -1949,6 +2004,27 @@ def test_what_decides_what_a_workflow_runs_or_runs_with_its_rights(
     path: str, with_rights: bool
 ) -> None:
     assert runs_with_rights(path) is with_rights
+
+
+def test_what_the_template_takes_in_reaches_every_repository_only_by_a_person() -> None:
+    taken = {
+        found
+        for folder in ("template", "includes")
+        for path in (ROOT / folder).rglob("*.jinja")
+        for found in re.findall(
+            r'\[%-?\s*(?:include|import|from)\s+"([^"]+)"',
+            path.read_text(encoding="utf-8"),
+        )
+    }
+    assert {"includes/replace.jinja", "blueprint/cli.py"} <= taken
+
+    # A picture and the rules of the prose decide nothing that a workflow runs.
+    assert {
+        path
+        for path in taken
+        if not runs_with_rights(path)
+        and not path.startswith(("docs/images/", "LICENSES/"))
+    } == {".vale.ini"}
 
 
 def test_the_scripts_with_rights_are_those_that_the_workflows_run() -> None:
@@ -2519,12 +2595,14 @@ def test_a_suggestion_of_one_line_and_of_several() -> None:
         # Line endings, and a file of no lines.
         ("a\r\nb\r\n", "a\nb\n", [], True),
         ("", "\n", [], True),
+        # A file of the head that is no UTF-8, whose lines nothing can show.
+        (None, "caf\u00e9\n", [], True),
         # GitHub counts lines by newlines only: a form feed is no line of its own.
         ("a\fb\nc  \n", "a\fb\nc\n", [(2, 2, ("c",))], False),
     ],
 )
 def test_the_suggestions_of_a_fix(
-    before: str,
+    before: str | None,
     after: str,
     expected: list[tuple[int, int, tuple[str, ...]]],
     rest: bool,
@@ -2604,6 +2682,25 @@ def test_a_pull_request_from_a_fork_gets_its_fixes_as_suggestions() -> None:
     assert review["body"].startswith("### The fix bot\n\n")
     assert review["body"].endswith("on your machine:\n\n- `crlf.md`\n- `far.md`")
     assert "more follow" not in review["body"]
+
+
+def test_a_file_in_another_encoding_keeps_no_suggestion_of_the_others_back() -> None:
+    github = FakeGitHub()
+    github.pull(fork=True)
+    github.files = {"app.py": b"x  =  1\n", "latin.txt": b"caf\xe9 \n"}
+    github.patches = {
+        "app.py": "@@ -0,0 +1 @@\n+x  =  1\n",
+        "latin.txt": "@@ -0,0 +1 @@\n+caf\n",
+    }
+    fixes = Fixes({"app.py": b"x = 1\n", "latin.txt": "caf\u00e9\n".encode()})
+
+    assert suggest(api_of(github), REPO, 42, SHA, fixes) == (
+        "Suggested 1 fix(es) on #42.\n"
+    )
+
+    (review,) = github.reviews
+    assert [item["path"] for item in review["comments"]] == ["app.py"]
+    assert review["body"].endswith("on your machine:\n\n- `latin.txt`")
 
 
 def test_the_bot_suggests_a_fix_once_and_only_so_many(
