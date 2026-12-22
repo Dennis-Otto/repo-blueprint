@@ -284,7 +284,8 @@ jobs:
           PULL: ${{ github.event.issue.number }}
           ACTION: ${{ steps.decide.outputs.action }}
           READY: ${{ steps.release-app.outputs.ready }}
-          FAILED: ${{ job.status == 'failure' }}
+          # A job that runs out of its time ends as cancelled.
+          FAILED: ${{ job.status != 'success' }}
           URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           answer="$RUNNER_TEMP/answer.md"
@@ -300,7 +301,7 @@ jobs:
             fi
             if [[ "$FAILED" == true ]]; then
               echo
-              echo "The fix bot failed ($URL); its summary says why. The PR coach names the command of each check that failed, which makes the fixes on your machine."
+              echo "The fix bot failed or ran out of its time ($URL); its summary says why. The PR coach names the command of each check that failed, which makes the fixes on your machine."
             fi
           } > "$RUNNER_TEMP/comment.md"
           gh pr comment "$PULL" --body-file "$RUNNER_TEMP/comment.md"

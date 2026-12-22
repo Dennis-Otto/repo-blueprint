@@ -28,4 +28,8 @@ on:
     - cron: "30 4 * * 3"
 [% endset -%]
 [%- set pairs = [[by_hand, home_assistant if ci_workflow == 'home-assistant' else triggers], [guard, ""]] -%]
+[#- The job home-assistant has a condition of its own, which stays without the blueprint. -#]
+[%- if ci_workflow == 'home-assistant' -%]
+[%- set pairs = pairs + [[" && github.repository != 'Dennis-Otto/repo-blueprint'", ""]] -%]
+[%- endif -%]
 {= replaced(".github/workflows/ci-" ~ ci_workflow ~ ".yml", [] if ci_workflow == 'python' else pairs) -=}

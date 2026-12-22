@@ -8,7 +8,10 @@ watched workflow ends on the default branch, the bot runs its failed jobs once m
 if a second try can pass, and otherwise keeps one issue per workflow current, with
 the failed jobs, their steps and their first errors; a run that passes closes it
 once every job that failed ran again in it and passed, so a run that skipped such a
-job, as one that only plans, leaves it open. A workflow of one try, such as Findings,
+job, as one that only plans, leaves it open. The end of a run that a push or another
+workflow's end started and that passed at its first attempt starts no job of the bot:
+the next run by a schedule or by hand closes the issue, or the daily look (decision
+1456). A workflow of one try, such as Findings,
 gets its second try only when every job that failed failed outside the code: when
 Harden-Runner stopped it, or when GitHub cancelled it at its time limit in the set-up
 of the job, and in Findings also in the runner after its last step. Such a time-out
@@ -230,9 +233,6 @@ LATE = timedelta(hours=6)
 # whose latest run GitHub couldn't start, so that it doesn't take the runners of the
 # account from the pull requests.
 MOST_STARTS = 4
-# How many earlier runs that passed the daily look reads when the latest passed
-# without a job that failed, so that its requests stay few.
-LOOK_BACK = 5
 # The failed jobs that an issue lists, and the length of a line from a log.
 MOST_JOBS = 10
 LONGEST = 200
@@ -634,7 +634,10 @@ def failure_body(
         f"{first}The workflow **{run.name}** fails on `{branch}` since {state['since']}, "
         f"{runs} so far. GitHub mails such a failure only to whoever started the run "
         "or last changed its schedule, often a bot, so this issue stays open until "
-        "the jobs that failed pass again in a run; the bot-health bot closes it then. "
+        "the jobs that failed pass again in a run. The bot-health bot closes it then: "
+        "at the end of a run by a schedule, by hand or of a second attempt, and after "
+        "one that a push or another workflow started in its nightly look, or at once "
+        "when you start *Bot health* by hand. "
         "A run that skips one of them leaves it open: close it by hand when such a "
         "job is gone or has a new name.\n\n"
         f"**The latest failure:** {run.link()}, attempt {run.attempt}, started by "
@@ -999,13 +1002,9 @@ def base_name(job: str) -> str:
     return job.split(" (", 1)[0]
 
 
-def not_passed_again(api: Api, repo: str, run: Run, issue: Issue) -> list[str]:
-    """The jobs that failed in the run of the issue and didn't pass again in the run,
-    by the names before the values of a matrix: such a job passes again when it ran,
-    in every leg, and passed. A workflow that plans first passes without the jobs
-    that it skipped, and a skipped job proves nothing. A failure that names no failed
-    job, as a run that GitHub couldn't start, leaves none."""
-    failed = failed_jobs(
+def failed_in(api: Api, repo: str, issue: Issue) -> list[Json]:
+    """The jobs that failed in the run of the issue."""
+    return failed_jobs(
         jobs_of(
             api,
             repo,
@@ -1013,6 +1012,16 @@ def not_passed_again(api: Api, repo: str, run: Run, issue: Issue) -> list[str]:
             int(issue.state.get("attempt") or 1),
         )
     )
+
+
+def not_passed_again(
+    api: Api, repo: str, run: Run, failed: Sequence[Json]
+) -> list[str]:
+    """The jobs that failed, those of failed_in, and didn't pass again in the run,
+    by the names before the values of a matrix: such a job passes again when it ran,
+    in every leg, and passed. A workflow that plans first passes without the jobs
+    that it skipped, and a skipped job proves nothing. A failure that names no failed
+    job, as a run that GitHub couldn't start, leaves none."""
     if not failed:
         return []
     # The latest try of each job, also of one that a second try of the failed jobs
@@ -1084,7 +1093,7 @@ def look_at(
         # The end of an older run may come after that of the failure: ids only grow.
         if run.id < int(issue.state.get("run") or 0):
             return f"passes, in a run older than the failure of #{issue.number}"
-        missing = not_passed_again(api, repo, run, issue)
+        missing = not_passed_again(api, repo, run, failed_in(api, repo, issue))
         if missing:
             jobs = "the job" if len(missing) == 1 else "the jobs"
             return (
@@ -1638,13 +1647,15 @@ def passed_before(
     after_checks: bool,
 ) -> str:
     """The note of the latest finished run, or of an earlier one that closes the issue
-    when the latest passed without a job that failed. The daily look stands in for
-    an end of a run that GitHub lost, which may be that of a run before the latest,
-    as one that rendered before a push that only planned; it looks at the
-    LOOK_BACK latest of them that came after the failure."""
+    when the latest passed without a job that failed. The daily look alone reads the
+    passes of the pushes (decision 1456), and the one that closes the issue may be before
+    the latest, as one that rendered before the pushes that only planned, of which a
+    busy day has dozens; it looks at every one of the listed runs, a page of them, that
+    came after the failure."""
     if not note.startswith("passes, but without"):
         return note
-    since = int(issues[finished.key].state.get("run") or 0)
+    issue = issues[finished.key]
+    since = int(issue.state.get("run") or 0)
     earlier = [
         run
         for run in runs
@@ -1653,11 +1664,11 @@ def passed_before(
         and run.status == "completed"
         and run.conclusion == PASSED
         and not (after_checks and run.event == "workflow_run")
-    ][:LOOK_BACK]
+    ]
+    failed = failed_in(api, repo, issue)
     for run in earlier:
-        closed = look_at(api, repo, branch, run, issues, now, second_try=False)
-        if closed.startswith("passes again"):
-            return closed
+        if not not_passed_again(api, repo, run, failed):
+            return look_at(api, repo, branch, run, issues, now, second_try=False)
     return note
 
 

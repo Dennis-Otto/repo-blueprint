@@ -13,9 +13,9 @@ name: Dashboard
 # code that reads GitHub. A history or a list of the published dashboard that can't
 # be read fails the build, so that the website keeps its trends until the next run
 # instead of a history of one day; a search that GitHub refuses keeps the list as it
-# was. Everything it shows is public anyway, so the job's own token reads it. This workflow belongs to the blueprint alone; the Docs workflow checks the
-# documentation in every pull request and publishes the website of every other
-# repository.
+# was. Everything it shows is public anyway, so the job's own token reads it. This
+# workflow belongs to the blueprint alone; the Docs workflow checks the documentation
+# in every pull request and publishes the website of every other repository.
 
 on:
   push:

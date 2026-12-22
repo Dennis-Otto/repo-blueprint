@@ -4002,6 +4002,18 @@ done >> "$CALLS"
     return result.stdout, calls.read_text(encoding="utf-8").splitlines()
 
 
+def test_an_integration_is_validated_in_pull_requests_and_each_week_not_after_a_merge(
+    projects: dict[str, Path],
+) -> None:
+    # A merge holds the tree that its pull request was checked with, and this job keeps
+    # no baseline on main, unlike the tests, whose coverage a pull request is compared
+    # with (decision 0009).
+    ci = parse(workflows(projects["home-assistant"])["ci.yml"])
+    assert set(ci["on"]) == {"push", "pull_request", "schedule", "workflow_dispatch"}
+    assert condition_of(ci["jobs"]["home-assistant"]) == "github.event_name != 'push'"
+    assert "if" not in ci["jobs"]["check"]
+
+
 @pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
 def test_hacs_gets_the_inputs_of_its_action(
     projects: dict[str, Path], tmp_path: Path
@@ -20533,6 +20545,63 @@ def test_the_bot_health_bot_acts_on_runs_of_the_default_branch_only() -> None:
     assert "bot-health.yml" in dangerous
 
 
+@pytest.mark.parametrize("project", ["blueprint", *KINDS])
+@pytest.mark.parametrize(
+    ("end", "looks"),
+    [
+        # Hundreds of runs a day, of which hardly one has an issue to close.
+        ({"event": "push", "conclusion": "success"}, False),
+        ({"event": "workflow_run", "conclusion": "success"}, False),
+        # Every failure, and a job that may have run out of its time.
+        ({"event": "push", "conclusion": "failure"}, True),
+        ({"event": "workflow_run", "conclusion": "timed_out"}, True),
+        ({"event": "workflow_run", "conclusion": "cancelled"}, True),
+        ({"event": "push", "conclusion": "startup_failure"}, True),
+        # A second attempt that healed the run, and what comes a few times a day.
+        ({"event": "push", "conclusion": "success", "run_attempt": 2}, True),
+        ({"event": "schedule", "conclusion": "success"}, True),
+        ({"event": "workflow_dispatch", "conclusion": "success"}, True),
+        (
+            {
+                "name": "Release verification",
+                "event": "release",
+                "conclusion": "success",
+                "head_branch": "v1.2.3",
+            },
+            True,
+        ),
+        # As before: neither a run that did nothing nor one of a pull request.
+        ({"event": "schedule", "conclusion": "skipped"}, False),
+        ({"event": "pull_request", "conclusion": "failure"}, False),
+    ],
+)
+def test_a_pass_after_a_push_or_another_workflow_takes_no_runner_of_bot_health(
+    projects: dict[str, Path], project: str, end: dict[str, Any], looks: bool
+) -> None:
+    root = ROOT if project == "blueprint" else projects[project]
+    condition = condition_of(workflow_steps.job("bot-health.yml", "run", root))
+    event = "github.event_name == 'workflow_run'"
+    assert condition.startswith(f"{event} && ")
+    runs = job_expression(condition.replace(event, "True"))
+
+    assert runs(run_of_a_check(name="Release", head_branch="main") | end) is looks
+
+
+def test_a_workflow_whose_passes_the_nightly_look_leaves_out_has_a_schedule(
+    projects: dict[str, Path],
+) -> None:
+    # The nightly look doesn't count the runs of such a workflow that another one
+    # started, and their passes start no job of the bot, so the run of its schedule
+    # alone closes its issue.
+    for root in (ROOT, *projects.values()):
+        named = names_of_workflows(root)
+        watched = parse(named["Bot health"])["on"]["workflow_run"]["workflows"]
+        found = after_pull_requests(named.items()) & set(watched)
+        assert "Findings" in found, root.name
+        for name in found:
+            assert "schedule" in triggers(named[name]), (root.name, name)
+
+
 LAST_JOB_ID = "bot-health"
 # The last job of the variant of the issue assistant's caller, as its template names
 # it.
@@ -32603,7 +32672,14 @@ SETUP = re.compile(
 
 @pytest.mark.parametrize(
     "name",
-    [*UV_WORKFLOWS, "ci-container.yml", "screenshot-bot.yml", "docs-pictures.yml"],
+    [
+        *UV_WORKFLOWS,
+        "ci-container.yml",
+        "ci-node.yml",
+        "ci-php.yml",
+        "screenshot-bot.yml",
+        "docs-pictures.yml",
+    ],
 )
 def test_every_step_that_installs_builds_or_downloads_has_a_time_limit(
     name: str,
@@ -35595,6 +35671,183 @@ def test_a_zip_for_hacs_of_another_domain_fails_before_the_release(
         "::error::The zip for HACS has no manifest.json of demo 1.2.3 at its root.\n"
         in done.stdout
     )
+
+
+# The python of the step that builds a package: its pip installs nothing, its build
+# makes the wheel of the version in pyproject.toml, as a build backend writes it, and
+# everything else is the Python of the tests.
+BUILDS_A_WHEEL = f"""case "$*" in
+  "-m pip "*) exit 0 ;;
+  "-m build "*) set -- -c '
+import sys, tomllib, zipfile
+from packaging.version import Version
+with open("pyproject.toml", "rb") as file:
+    version = tomllib.load(file)["project"].get("version", "1.3.0b2")
+name = "demo-" + str(Version(version))
+with zipfile.ZipFile(sys.argv[1] + "/" + name + "-py3-none-any.whl", "w") as wheel:
+    wheel.writestr(name + ".dist-info/METADATA", "Metadata-Version: 2.4\\nVersion: " + str(Version(version)) + "\\n")
+' "${{!#}}" ;;
+esac
+exec "{Path(sys.executable).as_posix()}" "$@"
+"""
+PYPROJECT = """[build-system]
+requires = ["hatchling"]
+
+[tool.demo]
+version = "9.9.9"
+
+[project]
+name = "demo"
+classifiers = [
+    "Typing :: Typed",
+]
+version = "1.2.3" # x-release-please-version
+
+[tool.other]
+version = "8.8.8"
+"""
+
+
+def build_a_package(
+    tmp_path: Path, step_name: str, version: str, **files: str
+) -> workflow_steps.StepResult:
+    """Runs the step of build-release.yml that builds a package of Python or npm for
+    the version, in a checkout with the files; the assets are in tmp_path/assets."""
+    (tmp_path / "assets").mkdir()
+    return workflow_steps.run_step(
+        tmp_path,
+        "build-release.yml",
+        "assets",
+        step_name,
+        env={"VERSION": version, "ASSETS": (tmp_path / "assets").as_posix()},
+        # The packages of the lock file, which this one doesn't have.
+        stubs={"python": BUILDS_A_WHEEL, "timeout": "exit 0"},
+        files={name.replace("_", "."): text for name, text in files.items()},
+    )
+
+
+@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+@pytest.mark.parametrize("version", ["1.2.3", "1.3.0-beta.2"])
+def test_a_python_package_has_the_version_of_its_release(
+    tmp_path: Path, version: str
+) -> None:
+    # A beta comes from main, whose pyproject.toml has the version of the last release,
+    # which PyPI has already.
+    done = build_a_package(
+        tmp_path, "Build the Python package", version, pyproject_toml=PYPROJECT
+    )
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    [wheel] = (tmp_path / "assets").iterdir()
+    assert wheel.name.startswith(
+        "demo-1.3.0b2-" if version == "1.3.0-beta.2" else "demo-1.2.3-"
+    )
+    text = (done.workspace / "pyproject.toml").read_text(encoding="utf-8")
+    if version == "1.2.3":
+        assert text == PYPROJECT
+    else:
+        # The version of the project alone, not that of a tool before or after it.
+        assert text == PYPROJECT.replace(
+            'version = "1.2.3" # x-release-please-version', f'version = "{version}"'
+        )
+
+
+@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+@pytest.mark.parametrize(
+    ("version", "error"),
+    [
+        ("1.3.0-beta.2", ""),
+        (
+            "1.3.0",
+            "::error::The package that the build made has the version 1.3.0b2, not "
+            "1.3.0, so PyPI would take it for another release.\n",
+        ),
+    ],
+)
+def test_a_python_package_that_takes_its_version_from_elsewhere_keeps_it(
+    tmp_path: Path, version: str, error: str
+) -> None:
+    # Such as from the tag; the build checks what came of it.
+    dynamic = '[project]\nname = "demo"\ndynamic = ["version"]\n'
+
+    done = build_a_package(
+        tmp_path, "Build the Python package", version, pyproject_toml=dynamic
+    )
+
+    assert done.returncode == bool(error), done.stdout + done.stderr
+    assert error in done.stderr
+    assert (done.workspace / "pyproject.toml").read_text(encoding="utf-8") == dynamic
+
+
+@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+def test_a_version_that_the_build_cannot_set_stops_the_release(tmp_path: Path) -> None:
+    inline = 'project = { name = "demo", version = "1.2.3" }\n# [project]\n'
+
+    done = build_a_package(
+        tmp_path, "Build the Python package", "1.3.0-beta.2", pyproject_toml=inline
+    )
+
+    assert done.returncode == 1
+    assert (
+        "::error::The build can't set the version of [project] in pyproject.toml to "
+        "1.3.0-beta.2.\n"
+    ) in done.stderr
+    assert list((tmp_path / "assets").iterdir()) == []
+
+
+@WITH_JQ
+@pytest.mark.skipif(NPM is None, reason="needs npm")
+@pytest.mark.parametrize("version", ["1.2.3", "1.3.0-beta.2"])
+def test_an_npm_package_has_the_version_of_its_release(
+    tmp_path: Path, version: str
+) -> None:
+    package = '{\n  "name": "demo",\n  "version": "1.2.3"\n}\n'
+
+    done = build_a_package(
+        tmp_path, "Pack the npm package", version, package_json=package
+    )
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    [packed] = (tmp_path / "assets").iterdir()
+    assert packed.name == f"demo-{version}.tgz"
+    text = (done.workspace / "package.json").read_text(encoding="utf-8")
+    assert text == package.replace("1.2.3", version)
+
+
+@WITH_JQ
+def test_an_npm_package_of_another_version_stops_the_release(tmp_path: Path) -> None:
+    # A script of the project may write its package.json as it packs.
+    npm = (
+        'if [[ "$1" == pack ]]; then\n'
+        "  mkdir -p package\n"
+        '  echo \'{"version": "1.2.3"}\' > package/package.json\n'
+        '  tar --create --gzip --file "$3/demo-1.2.3.tgz" package\n'
+        "fi\n"
+    )
+    (tmp_path / "assets").mkdir()
+    done = workflow_steps.run_step(
+        tmp_path,
+        "build-release.yml",
+        "assets",
+        "Pack the npm package",
+        env={"VERSION": "1.3.0", "ASSETS": (tmp_path / "assets").as_posix()},
+        stubs={"npm": npm, "timeout": "exit 0"},
+        files={"package.json": '{"version": "1.2.3"}'},
+    )
+
+    assert done.returncode == 1
+    assert (
+        "::error::The package that the build made has the version 1.2.3, not 1.3.0, "
+        "so npm would take it for another release.\n"
+    ) in done.stdout
+
+
+def test_no_job_that_builds_a_release_takes_a_cache_of_npm() -> None:
+    # A poisoned cache could change what the release attests, and setup-node restores
+    # one on its own where package.json names npm as its package manager.
+    for name, job in workflow_steps.workflow("build-release.yml")["jobs"].items():
+        [node] = steps_using(job, "actions/setup-node")
+        assert node["with"]["package-manager-cache"] is False, name
 
 
 # Fragments of the changelog: the check of a pull request and the release bot.

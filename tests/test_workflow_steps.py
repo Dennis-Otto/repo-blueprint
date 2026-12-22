@@ -852,7 +852,9 @@ def run_the_branch_clean_up(
         answers=[
             *more,
             Answer(
-                r"pr list --state open --limit 500 --json headRefName --jq .*", used
+                r"pr list --state open --limit 500 --json headRefName,baseRefName"
+                r" --jq .*",
+                used,
             ),
             Answer(r"api repos/o/r/branches --paginate --jq .*", listed),
             Answer(r"api --method DELETE repos/o/r/git/refs/heads/\S+ --silent"),
@@ -957,11 +959,86 @@ def test_the_clean_up_bot_says_when_there_is_nothing_to_clean_up(
     done = run_the_branch_clean_up(tmp_path, listing("main", "renovate/x"), "")
 
     assert done.commands == [
-        "pr list --state open --limit 500 --json headRefName --jq .[].headRefName",
+        "pr list --state open --limit 500 --json headRefName,baseRefName"
+        " --jq .[] | .headRefName, .baseRefName",
         "api repos/o/r/branches --paginate --jq .[] | select(.protected | not)"
         ' | [.name, (.name | @uri | gsub("%2F"; "/"))] | @tsv',
     ]
     assert done.summary == "### Branches\nNothing to clean up.\n"
+
+
+@WITH_JQ
+def test_the_clean_up_bot_keeps_the_branch_that_a_pull_request_merges_into(
+    tmp_path: Path,
+) -> None:
+    # A branch of an older version, or the base of a stack, has no commit of its own at
+    # first; GitHub closes the pull requests whose base is gone.
+    done = run_the_branch_clean_up(
+        tmp_path,
+        listing("1.x", "fix/a-backport"),
+        "",
+        Answer(
+            r"pr list --state open --limit 500 .*",
+            json=[{"headRefName": "fix/a-backport", "baseRefName": "1.x"}],
+        ),
+    )
+
+    assert done.called("api --method DELETE|api repos/o/r/compare/") == []
+    assert done.summary == "### Branches\nNothing to clean up.\n"
+
+
+@pytest.mark.parametrize(
+    ("step_name", "listed", "refused"),
+    [
+        (
+            "Delete the branches that main holds",
+            r"pr list .*",
+            r"api repos/o/r/branches .*",
+        ),
+        ("Delete the caches of closed pull requests", r"pr list .*", r"cache list .*"),
+    ],
+    ids=["branches", "caches"],
+)
+def test_the_clean_up_bot_fails_when_github_refuses_its_list(
+    tmp_path: Path, step_name: str, listed: str, refused: str
+) -> None:
+    # It would otherwise say every week that there is nothing to clean up.
+    done = run_step(
+        tmp_path,
+        "cleanup.yml",
+        "cleanup",
+        step_name,
+        answers=[
+            Answer(listed),
+            Answer(refused, err="gh: Bad Gateway (HTTP 502)", code=1),
+        ],
+        env={"DEFAULT": "main"},
+    )
+
+    assert done.returncode == 1
+    assert done.summary == ""
+
+
+def test_a_cache_that_is_gone_already_keeps_no_other_one(tmp_path: Path) -> None:
+    done = run_step(
+        tmp_path,
+        "cleanup.yml",
+        "cleanup",
+        "Delete the caches of closed pull requests",
+        answers=[
+            Answer(r"pr list .*", "7\n"),
+            Answer(r"cache list .*", "1 refs/pull/5/merge\n2 refs/pull/6/merge\n"),
+            Answer(r"cache delete 1", err="HTTP 404: Not Found", code=1),
+            Answer(r"cache delete 2"),
+        ],
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert done.stdout == (
+        "::warning::GitHub didn't delete the cache 1 of #5, which may be gone already;"
+        " the clean-up looks again next week.\n"
+    )
+    assert done.summary == "### Caches\nDeleted 1 cache(s) of closed pull requests.\n"
 
 
 def test_a_branch_that_github_refuses_is_a_warning_and_the_bot_goes_on(
@@ -2533,6 +2610,8 @@ def test_the_bot_for_failed_releases_fails_when_github_refuses_otherwise(
 
 # The assets of a release.
 
+HAS_THE_DRAFT = "release view v1.2.0 --repo o/r --json assets --jq .assets[].name"
+
 
 @WITH_JQ
 def test_the_assets_go_to_the_draft_with_their_provenance(tmp_path: Path) -> None:
@@ -2543,7 +2622,10 @@ def test_the_assets_go_to_the_draft_with_their_provenance(tmp_path: Path) -> Non
         "build-release.yml",
         "assets",
         "Attach the assets and their signed provenance to the draft",
-        answers=[Answer(r"release upload v1\.2\.0 .* --clobber --repo o/r")],
+        answers=[
+            exact(HAS_THE_DRAFT),
+            Answer(r"release upload v1\.2\.0 .* --clobber --repo o/r"),
+        ],
         env={
             "TAG": "v1.2.0",
             "BUNDLE_PATH": f"{runner}/bundle.json",
@@ -2558,12 +2640,68 @@ def test_the_assets_go_to_the_draft_with_their_provenance(tmp_path: Path) -> Non
     assert done.returncode == 0, done.stderr
     assets = f"{runner}/assets"
     assert done.commands == [
+        HAS_THE_DRAFT,
         f"release upload v1.2.0 {assets}/app-1.2.0.tar.gz"
         f" {assets}/provenance.intoto.jsonl {assets}/provenance.sigstore.json"
-        " --clobber --repo o/r"
+        " --clobber --repo o/r",
     ]
     statement = (tmp_path / "runner/assets/provenance.intoto.jsonl").read_text()
     assert json.loads(statement) == envelope
+
+
+@WITH_JQ
+def test_the_draft_loses_the_assets_of_an_earlier_build_that_this_one_didnt_make(
+    tmp_path: Path,
+) -> None:
+    # The first build had the installer of macOS and an OpenVEX document, whose
+    # acceptance has ended since; the new provenance names neither, and the check of the
+    # public release would fail for each.
+    runner = (tmp_path / "runner").as_posix()
+    done = run_step(
+        tmp_path,
+        "build-release.yml",
+        "assets",
+        "Attach the assets and their signed provenance to the draft",
+        answers=[
+            Answer(
+                re.escape("release view v1.2.0 --repo o/r --json assets --jq ") + ".*",
+                json={
+                    "assets": [
+                        {"name": name}
+                        for name in (
+                            "app-1.2.0.AppImage",
+                            "app-mac-1.2.0.dmg",
+                            "app.openvex.json",
+                            "provenance.sigstore.json",
+                        )
+                    ]
+                },
+            ),
+            Answer(r"release delete-asset v1\.2\.0 \S+ --yes --repo o/r"),
+            Answer(r"release upload v1\.2\.0 .* --clobber --repo o/r"),
+        ],
+        env={
+            "TAG": "v1.2.0",
+            "BUNDLE_PATH": f"{runner}/bundle.json",
+            "ASSETS": f"{runner}/assets",
+        },
+        files={
+            "$RUNNER_TEMP/bundle.json": json.dumps({"dsseEnvelope": {}}),
+            "$RUNNER_TEMP/assets/app-1.2.0.AppImage": "the package",
+        },
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert done.called("release delete-asset") == [
+        "release delete-asset v1.2.0 app-mac-1.2.0.dmg --yes --repo o/r",
+        "release delete-asset v1.2.0 app.openvex.json --yes --repo o/r",
+    ]
+    assert done.commands[-1].startswith("release upload v1.2.0 ")
+    assert done.summary.splitlines() == [
+        f"- removed `{name}` of an earlier build from the draft, which this build "
+        "didn't make"
+        for name in ("app-mac-1.2.0.dmg", "app.openvex.json")
+    ]
 
 
 # The key and the token of a Nextcloud app, each in an environment of its own (#530).
