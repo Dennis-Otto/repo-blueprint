@@ -40,6 +40,7 @@ from workflow_steps import (
     parse,
     recording,
     run_step,
+    shell_options,
     step,
     step_in,
     workflow,
@@ -4801,6 +4802,82 @@ def test_no_test_slices_workflow_text_or_fakes_gh_on_its_own() -> None:
         if path.name not in ALLOWED
     }
     assert {name: lines for name, lines in found.items() if lines} == {}
+
+
+# gh prints the body of GitHub's answer also when the call fails, so a step takes what gh
+# api printed only from a call that worked: JSON of an error is neither nothing nor an
+# answer. What a script does otherwise, each with its pattern in a line of the code.
+TAKES_AN_ERROR = {
+    "goes on with what a failed call printed": re.compile(
+        r"\$\((?!ask )gh api\b[^\n]*\|\| true\s*\)"
+    ),
+    "looks whether a call printed something": re.compile(r"-[nz] \"\$\(gh api\b"),
+    "never learns that the call failed": re.compile(r"< <\(\s*gh api\b"),
+}
+# A text between single quotes, and a filter between double ones: its pipes are jq's.
+QUOTED = re.compile(r"""'[^']*'|(?<=--jq )"(?:[^"\\]|\\.)*\"""")
+INTO_A_PIPE = re.compile(r"\bgh api\b[^|\n]*(?<!\|)\|(?!\|)")
+
+
+def takes_an_error(script: str, pipefail: bool) -> list[str]:
+    """What the script takes from a call of gh api that may have failed. A pipe hides a
+    failure too, unless pipefail is on."""
+    lines = [line for line in script.splitlines() if not line.lstrip().startswith("#")]
+    code = QUOTED.sub("''", "\n".join(lines).replace("\\\n", " "))
+    found = [what for what, pattern in TAKES_AN_ERROR.items() if pattern.search(code)]
+    if INTO_A_PIPE.search(code) and not (
+        pipefail or re.search(r"^\s*set -\w*o pipefail\b", code, re.MULTILINE)
+    ):
+        found.append("hides a failure in a pipe")
+    return found
+
+
+@pytest.mark.parametrize(
+    ("script", "found"),
+    [
+        (
+            "x=\"$(gh api a --jq '.b || .c' 2>/dev/null || true)\"",
+            ["goes on with what a failed call printed"],
+        ),
+        (
+            'if [[ -z "$(gh api a \\\n  --jq .b)" ]]; then',
+            ["looks whether a call printed something"],
+        ),
+        (
+            "read -r a b < <(gh api graphql)",
+            ["never learns that the call failed"],
+        ),
+        ("x=\"$(gh api a | jq -r '.b')\"", ["hides a failure in a pipe"]),
+        ('set -euo pipefail\nx="$(gh api a | jq .b)"', []),
+        # A call that worked, a function that prints only an answer, a comment, and the
+        # pipe of a filter.
+        ('x="$(gh api a --jq .b)" || x=""', []),
+        ('x="$(ask gh api a --jq .b || true)"', []),
+        ('# x="$(gh api a || true)"', []),
+        ("gh api a --jq '.[] | .b' > file", []),
+        ('gh api a --jq ".[] | select(.id > $X and .n == \\"a\\") | .b" > file', []),
+        ('[[ "$(gh api a --jq .b)" == true ]]', []),
+        ("gh api a || echo failed", []),
+    ],
+)
+def test_what_a_script_takes_from_a_failed_call_is_found(
+    script: str, found: list[str]
+) -> None:
+    assert takes_an_error(script, pipefail=False) == found
+
+
+def test_no_step_takes_the_error_of_a_call_for_an_answer() -> None:
+    found = {}
+    for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
+        for job_id, settings in workflow(path.name)["jobs"].items():
+            for each in settings.get("steps") or []:
+                pipefail = "pipefail" in (
+                    shell_options(path.name, job_id, each) if each.get("run") else []
+                )
+                takes = takes_an_error(each.get("run") or "", pipefail)
+                if takes:
+                    found[f"{path.name}/{job_id}: {each.get('name')}"] = takes
+    assert found == {}
 
 
 # composer audit --locked --format=json, as Composer 2 prints it, with an advisory or
