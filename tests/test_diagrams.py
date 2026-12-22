@@ -1198,6 +1198,55 @@ def test_the_pictures_stay_when_drawing_fails(tmp_path: Path) -> None:
     assert drawn(root) == {"steps.svg": "<svg old>\n"}
 
 
+CARD = (
+    '<rect x="-16" y="-16" width="132" height="82" rx="12"'
+    ' style="fill:#ffffff;stroke:none"/>'
+)
+NAMED = '<title id="t">Steps</title><desc id="d">One and two.</desc>'
+STYLED = "<style>#diagram{font-size:16px;}</style>"
+ACTOR = '<g><rect class="actor"/></g>'
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="the script draws in Node")
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        # A flowchart, as every kind of diagram but one, draws after its styles.
+        (NAMED + STYLED, "<g><rect/></g>"),
+        (STYLED, "<g><rect/></g>"),
+        # A sequence diagram draws its participants before them.
+        (NAMED, ACTOR + STYLED + "<g><text>Hello</text></g>"),
+        ("", ACTOR + STYLED + "<g><text>Hello</text></g>"),
+    ],
+    ids=[
+        "a flowchart",
+        "a flowchart without a title",
+        "a sequence diagram",
+        "a sequence diagram without a title",
+    ],
+)
+def test_the_card_of_a_picture_covers_nothing_of_it(before: str, after: str) -> None:
+    # An SVG paints its elements in their order: the card comes before the first one
+    # that Mermaid draws, and after the styles where they come first, so that the
+    # pictures of flowcharts stay as they are.
+    text = (ROOT / "scripts/diagrams.sh").read_text(encoding="utf-8")
+    functions = text[text.index("const PADDING = ") : text.index("const browser = ")]
+    drawn = f'<svg width="100%" viewBox="0 0 100 50">{before}{after}</svg>'
+
+    result = subprocess.run(
+        ["node", "--input-type=module", "-"],
+        input=f'{functions}process.stdout.write(onCard({json.dumps(drawn)}, "#ffffff"));',
+        capture_output=True,
+        encoding="utf-8",
+        check=True,
+    )
+
+    assert result.stdout == (
+        '<svg width="132" height="82" viewBox="-16 -16 132 82">'
+        f"{before}{CARD}{after}</svg>\n"
+    )
+
+
 def minimal_python(tmp_path: Path) -> dict[str, str]:
     """The variables under which every Python is one without its standard library, as
     python3-minimal of Debian is, the only Python of the dev container of PHP until its
@@ -1758,37 +1807,58 @@ def test_a_changed_picture_is_checked_too(tmp_path: Path) -> None:
     assert files_of(tmp_path / "runner/diagrams") == {"files/README.md": readme}
 
 
-@runs_a_copy_of_the_tool
 @needs_bash
 @pytest.mark.parametrize(
-    ("change", "drawn", "message"),
+    ("change", "changed"),
     [
         # Text alone, and a block that only a page in the change mentions.
-        (
-            {"README.md": "# Demo\n\nA `mermaid` block is code.\n"},
-            False,
-            "The pull request changes no diagram.\n",
-        ),
-        (
-            {"docs/diagrams/steps.mmd": DIAGRAM + "\n"},
-            True,
-            "Every diagram is a picture of its source, as drawn.\n",
-        ),
+        ({"README.md": "# Demo\n\nA `mermaid` block is code.\n"}, False),
+        ({"src/app.py": "FENCE = '```mermaid'\n"}, False),
+        # A block, also in a quote, a picture that a page shows, a source, a picture and
+        # the script.
+        ({"docs/guide.md": "# Guide\n\n" + block(MERGES)}, True),
+        ({"docs/guide.md": "# Guide\n\n" + QUOTED}, True),
+        ({"README.md": picture("steps", Path("README.md"), "Steps")}, True),
+        ({"docs/diagrams/steps.mmd": DIAGRAM + "\n"}, True),
+        ({"docs/images/diagrams/steps.svg": "<svg other>\n"}, True),
+        ({"scripts/diagrams.sh": "# Updated\n"}, True),
     ],
 )
-def test_the_check_passes_when_every_diagram_is_a_picture(
-    tmp_path: Path, change: dict[str, str], drawn: bool, message: str
+def test_the_diagrams_take_a_runner_only_for_a_pull_request_that_changes_one(
+    tmp_path: Path, change: dict[str, str], changed: bool
 ) -> None:
+    root = repository(tmp_path / "repository", {**MAIN, "scripts/diagrams.sh": "#\n"})
+    commit(root, "Main")
+    # What main changed meanwhile is none of the pull request.
+    pull_request(root, change, main={"docs/images/diagrams/steps.dark.svg": "<svg >\n"})
+
+    result = run_step(
+        ("lint.yml", "lint", "Find whether the pull request changes a diagram"),
+        root,
+        tmp_path,
+        {},
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.outputs == {"changed": str(changed).lower()}
+    assert result.summary == (
+        "" if changed else "The pull request changes no diagram.\n"
+    )
+
+
+@runs_a_copy_of_the_tool
+@needs_bash
+def test_the_check_passes_when_every_diagram_is_a_picture(tmp_path: Path) -> None:
     root = with_tools(repository(tmp_path / "repository", MAIN))
     commit(root, "Main")
-    pull_request(root, change)
+    pull_request(root, {"docs/diagrams/steps.mmd": DIAGRAM + "\n"})
 
     result = run_step(DRAW, root, tmp_path, {"docker": DOCKER}, (), **FORK)
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert result.outputs == {}
-    assert result.summary == message
-    assert (tmp_path / "calls").exists() == drawn
+    assert result.summary == "Every diagram is a picture of its source, as drawn.\n"
+    assert (tmp_path / "calls").exists()
 
 
 @runs_a_copy_of_the_tool
@@ -1916,14 +1986,15 @@ def bot_answers(
     return [
         downloaded,
         Answer(r"api repos/o/r/commits/abc1234def --jq .*", f"{message}\n"),
-        exact("api repos/o/r/git/ref/heads/feature --jq .object.sha", f"{head}\n"),
+        exact("api repos/o/r/pulls/7 --jq .head.sha", f"{head}\n"),
         exact("api repos/o/r/git/ref/heads/bot/diagrams", code=0 if exists else 1),
         exact("api repos/o/r/git/ref/heads/bot/diagrams-next", code=0 if left else 1),
         Answer(r"api --method .*"),
         exact("api users/app[bot] --jq .id", "42\n"),
         Answer(r"api graphql --input .*", "c0ffee\n"),
         Answer(
-            r"pr list --head bot/diagrams --state open --json number --jq .*",
+            r"pr list --head bot/diagrams --state open"
+            r" --json number,isCrossRepository,author --jq .*",
             f"{open_number}\n",
         ),
         Answer(r"pr (?:comment|create|edit|merge|close) .*"),
@@ -2100,6 +2171,60 @@ def test_the_diagram_bot_leaves_a_branch_that_moved_on(tmp_path: Path) -> None:
     assert not result.called("api graphql")
 
 
+@runs_a_copy_of_the_tool
+@needs_bash
+@pytest.mark.parametrize(
+    ("then", "code", "summary"),
+    [
+        # The fix bot, whose job runs beside this one after the same run of Lint, was
+        # first: the checks of its commit draw the diagrams again. That failed the bot,
+        # and the pull request read that a person has to draw them.
+        (
+            "f00ba4",
+            0,
+            "feature moved on from abc1234; the checks of its new head draw the "
+            "diagrams again.\n",
+        ),
+        # Any other refusal is a failure.
+        ("abc1234def", 1, ""),
+    ],
+)
+def test_a_commit_of_diagrams_that_lost_the_race_to_another_is_no_failure(
+    tmp_path: Path, then: str, code: int, summary: str
+) -> None:
+    folder = kept(tmp_path / "kept", {"docs/images/diagrams/steps.svg": "<svg >\n"})
+    shutil.copytree(folder, tmp_path / "runner/diagrams")
+    asked = "api repos/o/r/pulls/7 --jq .head.sha"
+
+    result = run_step(
+        COMMIT,
+        with_tools(tmp_path / "main"),
+        tmp_path,
+        SLEEP,
+        [
+            Answer(re.escape(asked), "abc1234def\n", once=True),
+            exact(asked, f"{then}\n"),
+            Answer(
+                r"api graphql --input .*",
+                err='gh: Expected branch to point to "abc1234def" but it did not.\n',
+                code=1,
+            ),
+            *bot_answers(),
+        ],
+        APP_SLUG="app",
+        BRANCH="feature",
+        NUMBER="7",
+        SHA="abc1234def",
+        URL="https://github.com/o/r/actions/runs/5",
+        HEADLINE=HEADLINE,
+    )
+
+    assert result.returncode == code, result.stdout + result.stderr
+    assert result.summary == summary
+    assert len(result.called("api graphql")) == 1
+    assert not result.called("pr comment")
+
+
 FAILED = (
     "after-checks.yml",
     "diagrams",
@@ -2108,10 +2233,7 @@ FAILED = (
 
 
 @needs_bash
-@pytest.mark.parametrize(("number", "target"), [("7", "7"), ("", "feature")])
-def test_a_diagram_bot_that_fails_says_so_on_the_pull_request(
-    tmp_path: Path, number: str, target: str
-) -> None:
+def test_a_diagram_bot_that_fails_says_so_on_the_pull_request(tmp_path: Path) -> None:
     # The failed check promised the bot's commit; without it, the pull request learns
     # what to do itself.
     # Not when Harden-Runner couldn't block, which stopped the job (decision 0134).
@@ -2126,14 +2248,13 @@ def test_a_diagram_bot_that_fails_says_so_on_the_pull_request(
         tmp_path,
         {},
         [Answer(r"pr comment .*")],
-        BRANCH="feature",
-        NUMBER=number,
+        NUMBER="7",
         URL="https://github.com/o/r/actions/runs/8",
     )
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert result.commands == [
-        f"pr comment {target} --body The diagram bot couldn't commit the diagrams"
+        "pr comment 7 --body The diagram bot couldn't commit the diagrams"
         " of this pull request; the summary of its run says why"
         " (https://github.com/o/r/actions/runs/8). Run"
         " `bash scripts/diagrams.sh --extract` with Docker and commit what it changes,"
@@ -2196,7 +2317,7 @@ def test_a_diagram_bot_without_the_key_of_the_app_says_so_on_the_pull_request(
         tmp_path,
         {},
         [
-            Answer(r"api .*repos/o/r/git/ref/heads/feature .*", f"{head}\n"),
+            exact("api repos/o/r/pulls/7 --jq .head.sha", f"{head}\n"),
             Answer(r"pr view 7 --json comments .*", comments),
             Answer(r"pr comment .*"),
         ],
@@ -2249,7 +2370,7 @@ def test_the_diagram_bot_sits_out_an_outage_in_its_fetch(tmp_path: Path) -> None
 
 @needs_bash
 def test_the_diagram_bot_sits_out_an_outage_before_its_commit(tmp_path: Path) -> None:
-    head = r"api repos/o/r/git/ref/heads/feature .*"
+    head = r"api repos/o/r/pulls/7 .*"
     folder = kept(tmp_path / "kept", {"docs/images/diagrams/steps.svg": "<svg >\n"})
     shutil.copytree(folder, tmp_path / "runner/diagrams")
 
@@ -2318,7 +2439,6 @@ def test_the_diagram_bot_says_it_failed_only_once_while_github_fails(
         tmp_path,
         SLEEP,
         [Answer(r"pr comment .*", err="HTTP 502: Bad Gateway\n", code=1)],
-        BRANCH="feature",
         NUMBER="7",
         URL="https://github.com/o/r/actions/runs/8",
     )
@@ -2590,8 +2710,9 @@ def test_the_bot_of_main_opens_one_pull_request_that_merges_itself(
 
     assert result.returncode == 0, result.stdout + result.stderr
     pull_request_list = (
-        "pr list --head bot/diagrams --state open --json number "
-        "--jq .[0].number // empty"
+        "pr list --head bot/diagrams --state open "
+        "--json number,isCrossRepository,author --jq map(select("
+        '.isCrossRepository == false and .author.login == "app/app"))[0].number // empty'
     )
     assert result.commands == [
         pull_request_list,
@@ -2676,6 +2797,30 @@ def test_the_bot_of_main_closes_its_pull_request_once_main_is_fixed(
 
 
 REPORT = ("diagrams.yml", "report", "Keep the issue of the diagram bot current")
+# The look of a bot for its open issue, whose number the filter prints.
+OPEN_ISSUES = r"api --paginate repos/o/r/issues\?state=open&per_page=100 --jq .*"
+
+
+def test_the_report_counts_a_job_that_ran_out_of_time_as_failed() -> None:
+    # Its time limit makes a job cancelled, not failed: the weekly run said that the bot
+    # passes again and closed the issue. The second try of a push that failed, which the
+    # bot-health bot starts, closes it at once and not a week later.
+    broken = (
+        "contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')"
+    )
+    report = workflow_steps.job("diagrams.yml", "report")
+    assert workflow_steps.condition_of(report) == (
+        "!cancelled() && !github.event.repository.fork && "
+        f"({broken} || github.event_name != 'push' || github.run_attempt > 1)"
+    )
+    failed = workflow_steps.step(*REPORT)["env"]["FAILED"]
+    assert failed == f"${{{{ {broken} }}}}"
+
+
+def test_a_change_of_the_changelog_alone_starts_no_diagram_bot() -> None:
+    # Nearly every merge brings a fragment, and each took a runner that found nothing.
+    paths = workflow_steps.workflow("diagrams.yml")["on"]["push"]["paths"]
+    assert paths[:3] == ["**.md", "!CHANGELOG.md", "!changelog.d/**"]
 
 
 @needs_bash
@@ -2694,7 +2839,7 @@ REPORT = ("diagrams.yml", "report", "Keep the issue of the diagram bot current")
             "issue close 12 --comment The diagram bot passes again:"
             " https://github.com/o/r/actions/runs/6",
         ),
-        ("false", "", "issue list "),
+        ("false", "", "api --paginate "),
     ],
 )
 def test_a_failed_run_of_the_bot_keeps_one_issue(
@@ -2706,7 +2851,7 @@ def test_a_failed_run_of_the_bot_keeps_one_issue(
         tmp_path,
         {},
         [
-            Answer(r"issue list .*", f"{issue}\n"),
+            Answer(OPEN_ISSUES, f"{issue}\n"),
             Answer(r"issue (?:create|edit|close) .*"),
         ],
         FAILED=failed,
@@ -2715,10 +2860,8 @@ def test_a_failed_run_of_the_bot_keeps_one_issue(
 
     assert result.returncode == 0, result.stdout + result.stderr
     made = result.commands
-    assert made[0].startswith(
-        'issue list --state open --search "The diagram bot fails" in:title'
-    )
-    assert len(made) == (1 if last.startswith("issue list") else 2)
+    assert re.fullmatch(OPEN_ISSUES, made[0], re.DOTALL)
+    assert len(made) == (1 if last.startswith("api ") else 2)
     assert made[-1].startswith(last)
     if failed == "true":
         assert made[-1].endswith(

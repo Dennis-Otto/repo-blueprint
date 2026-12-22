@@ -31,7 +31,7 @@ With [uv](https://docs.astral.sh/uv/) and the GitHub CLI, as [the quick start](.
 The ruleset *Protect main* of `.github/repository.toml` lets a pull request merge once these checks pass:
 
 - `check (home-assistant)`: `scripts/check.sh` with the tools of Home Assistant.
-- `home-assistant`: the HACS action and hassfest, the validation of Home Assistant, and the oldest Home Assistant that the integration promises.
+- `home-assistant`: the HACS action and hassfest, the validation of Home Assistant, and the oldest Home Assistant that the integration promises. It runs in every pull request and each week on `main`, not again after a merge.
 - `lint`, `diagrams`, `docs`, `conventional title`, `codeql`, `dependency-review` and `gitleaks`, which every kind needs: every linter in one job, the pictures of the diagrams, the strict build of the website, the title of the pull request with its entry in the changelog, CodeQL, the review of new dependencies and the secret scan.
 
 ### The oldest Home Assistant

@@ -1,6 +1,6 @@
 # The bots of events start the bot-health bot after a failure
 
-- Status: accepted, amends [0141](0141-the-bot-health-bot-runs-every-bot-again-that-harden-runner-stopped.md) and the filter of the branches that [0151](0151-the-bots-after-the-checks-start-the-branch-bot-when-a-check-failed-for-good.md) turned down
+- Status: accepted, amends [0141](0141-the-bot-health-bot-runs-every-bot-again-that-harden-runner-stopped.md) and the filter of the branches that [0151](0151-the-bots-after-the-checks-start-the-branch-bot-when-a-check-failed-for-good.md) turned down, amended by [1456](1456-a-pass-after-a-push-waits-for-the-nightly-look.md), with which the job *run* leaves out a run that passed at once after a push or another workflow
 - Date: 2026-11-17
 
 ## Context

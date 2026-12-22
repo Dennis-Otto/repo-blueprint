@@ -100,8 +100,9 @@ _skip_if_exists:
 # wrote the files. The README says the same in its quick start, for a new copy:
 # blueprint.py create comes with every copy, so no checkout of the blueprint is needed.
 _message_before_copy: |
-  Repo Blueprint asks for the name, the kind and the owner of the project and writes
-  its files. Copying runs no code of the blueprint, so Copier needs no --trust. The
+  Repo Blueprint asks for the name, a description, the kind and the owner of the
+  project; Enter takes the default of every other question.
+  Copying runs no code of the blueprint, so Copier needs no --trust. The
   repository on GitHub follows with one command, which needs Git, Python 3.12 or
   later and GitHub CLI 2.48 or later, signed in as an administrator of the owner
   (gh auth login).
@@ -134,12 +135,38 @@ project_name:
   validator: >-
     [% if not project_name.strip() %]Name the project.[% elif project_name | regex_search('"""|[*]/|]]>|[\\\\\r\n]') %]Write the name without """, */, ]]>, backslashes and line breaks, which would end or break the code that names it.[% endif %]
 
+# The name in the letters of English, which the names of a repository, of a package and
+# of a namespace of PHP are made of: Müller gives Mueller and Café gives Cafe, where
+# leaving out such a letter would tear the name apart. The last pair of the list takes
+# away the accents that macOS writes after their letter. Never asked and not stored.
+latin_name:
+  type: str
+  when: false
+  default: >-
+    [%- set name = namespace(text=project_name) -%]
+    [%- for letters, latin in [
+      ('Ä', 'Ae'), ('Ö', 'Oe'), ('Ü', 'Ue'), ('ä', 'ae'), ('ö', 'oe'), ('ü', 'ue'), ('ß', 'ss'),
+      ('[ÀÁÂÃÅĀĂĄ]', 'A'), ('[àáâãåāăą]', 'a'), ('Æ', 'Ae'), ('æ', 'ae'), ('[ÇĆČ]', 'C'), ('[çćč]', 'c'),
+      ('[ĎĐÐ]', 'D'), ('[ďđð]', 'd'), ('[ÈÉÊËĒĖĘĚ]', 'E'), ('[èéêëēėęě]', 'e'), ('Ğ', 'G'), ('ğ', 'g'),
+      ('[ÌÍÎÏĪĮİ]', 'I'), ('[ìíîïīįı]', 'i'), ('Ł', 'L'), ('ł', 'l'), ('[ÑŃŇ]', 'N'), ('[ñńň]', 'n'),
+      ('[ÒÓÔÕØŌŐ]', 'O'), ('[òóôõøōő]', 'o'), ('Œ', 'Oe'), ('œ', 'oe'), ('Ř', 'R'), ('ř', 'r'),
+      ('[ŚŞŠȘ]', 'S'), ('[śşšș]', 's'), ('[ŢŤȚ]', 'T'), ('[ţťț]', 't'), ('Þ', 'Th'), ('þ', 'th'),
+      ('[ÙÚÛŪŮŰ]', 'U'), ('[ùúûūůű]', 'u'), ('[ÝŸ]', 'Y'), ('[ýÿ]', 'y'), ('[ŹŻŽ]', 'Z'), ('[źżž]', 'z'),
+      ('[\u0300-\u036f]', ''),
+    ] -%]
+    [%- set name.text = name.text | regex_replace(letters, latin) -%]
+    [%- endfor -%]
+    {= name.text =}
+
+# A name without such a letter, such as one in Japanese, gives no default: Copier asks
+# with an empty line then. An empty default would be one that the validator refuses,
+# at which Copier stops with every answer lost instead of asking.
 project_slug:
   type: str
   help: The name of the repository; owner.github.io, such as dennis-otto.github.io, for the website of the owner itself
-  default: "{= project_name | lower | regex_replace('[^a-z0-9]+', '-') | trim('-') =}"
+  default: "{= (latin_name | lower | regex_replace('[^a-z0-9]+', '-') | trim('-')) or UNSET =}"
   validator: >-
-    [% if not (project_slug | regex_search('^[a-z0-9]([a-z0-9-]*[a-z0-9])?$') or (project_slug.endswith('.github.io') and project_slug[:-10] | regex_search('^[a-z0-9]([a-z0-9-]*[a-z0-9])?$'))) %]Use lowercase letters, digits and hyphens, or the name of the website of an owner, such as dennis-otto.github.io.[% endif %]
+    [% if not (project_slug | regex_search('^[a-z0-9]([a-z0-9-]*[a-z0-9])?$') or (project_slug.endswith('.github.io') and project_slug[:-10] | regex_search('^[a-z0-9]([a-z0-9-]*[a-z0-9])?$'))) %]Use lowercase letters, digits and hyphens, or the name of the website of an owner, such as dennis-otto.github.io. Rename an existing repository with another name first: GitHub leads its old address to the new one.[% endif %]
 
 description:
   type: str
@@ -200,7 +227,7 @@ license:
   default: "[% if project_type == 'nextcloud-app' %]AGPL-3.0-or-later[% else %]MIT[% endif %]"
   choices:
     MIT: MIT
-    MIT No Attribution (MIT-0): MIT-0
+    MIT No Attribution (MIT-0), which the Nextcloud App Store doesn't take: MIT-0
     BSD 3-Clause: BSD-3-Clause
     Apache 2.0: Apache-2.0
     GPL 3.0 or later: GPL-3.0-or-later
@@ -237,11 +264,12 @@ nextcloud_app_id:
 
 # Each word with a capital first letter, and its other letters as they are:
 # PaperlessSync stays PaperlessSync and iCal Sync becomes ICalSync, where the filter
-# title would lower the inner capitals; App before a name that starts with a digit.
+# title would lower the inner capitals; App before a name that starts with a digit; and
+# the words of the repository for a name without a letter of English.
 nextcloud_namespace:
   type: str
   help: The PHP namespace of the app, under OCA
-  default: "[% for word in (project_name | regex_replace('[^A-Za-z0-9]+', ' ')).split() %][% if loop.first and word | regex_search('^[0-9]') %]App[% endif %]{= word[:1] | upper ~ word[1:] =}[% endfor %]"
+  default: "[% for word in (latin_name | regex_replace('[^A-Za-z0-9]+', ' ')).split() or project_slug.split('-') %][% if loop.first and word | regex_search('^[0-9]') %]App[% endif %]{= word[:1] | upper ~ word[1:] =}[% endfor %]"
   when: "{= project_type == 'nextcloud-app' =}"
   validator: >-
     [% if not (nextcloud_namespace | regex_search('^[A-Z][A-Za-z0-9_]*$')) %]Use a name of PHP in CamelCase, such as PaperlessSync or Files_Sharing: a capital letter, then letters, digits and underscores.[% endif %]
@@ -313,10 +341,12 @@ topics:
     [%- elif project_type == 'home-assistant' and not names -%]HACS lists an integration only with topics, and its check asks for them: name at least one, such as home-assistant.
     [%- endif -%]
 
+# Empty for every other owner than the blueprint's: most have no page on GitHub
+# Sponsors, whose address then leads to their profile, where nobody can give anything.
 sponsor:
   type: str
   help: The GitHub Sponsors account of the sponsor button; empty for none
-  default: "{= owner =}"
+  default: "[% if owner == blueprint_owner.account %]{= owner =}[% endif %]"
   validator: >-
     [% if sponsor and not (sponsor | regex_search('^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$')) %]Name a GitHub account, or leave it empty.[% endif %]
 
@@ -333,10 +363,12 @@ release_app:
   validator: >-
     [% if release_app and not (release_app | regex_search('^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$')) %]Name the app as its address does, github.com/apps/NAME, with lowercase letters, digits and hyphens, or leave it empty.[% endif %]
 
+# An app of another owner has no default for its two IDs, as with the name of the
+# repository above: UNSET, which Copier knows from 9.11 on.
 release_app_client_id:
   type: str
   help: The Client ID of the release app, on its settings page, such as Iv23li…
-  default: "[% if release_app == blueprint_owner.release_app %]{= blueprint_owner.release_app_client_id =}[% endif %]"
+  default: "[% if release_app == blueprint_owner.release_app %]{= blueprint_owner.release_app_client_id =}[% elif release_app %]{= UNSET =}[% endif %]"
   when: "{= release_app != '' =}"
   validator: >-
     [% if not (release_app_client_id | regex_search('^[A-Za-z0-9.]+$')) or release_app_client_id | regex_search('^[0-9]+$') %]Copy the Client ID from the settings page of the app, such as Iv23li…; the App ID is the number next to it.[% endif %]
@@ -344,7 +376,7 @@ release_app_client_id:
 release_app_id:
   type: str
   help: The App ID of the release app, the number on its settings page
-  default: "[% if release_app == blueprint_owner.release_app %]{= blueprint_owner.release_app_id =}[% endif %]"
+  default: "[% if release_app == blueprint_owner.release_app %]{= blueprint_owner.release_app_id =}[% elif release_app %]{= UNSET =}[% endif %]"
   when: "{= release_app != '' =}"
   validator: >-
     [% if not (release_app_id | regex_search('^[0-9]+$')) %]Copy the App ID, a number, from the settings page of the app.[% endif %]
@@ -352,17 +384,23 @@ release_app_id:
 # Who runs Renovate, which opens the updates of the dependencies: a workflow of the
 # repository itself, as the release app; the Mend Renovate app, which the owner
 # installs; or the Renovate workflow of the blueprint, which runs it for every
-# repository of the blueprint's owner and only for them.
+# repository of the blueprint's owner and only for them. Each choice says for itself
+# whom it isn't for, so that nobody can select it: Copier asks the validator of a
+# question about an answer of --data and of an update, but not about a selected choice.
 renovate_runner:
   type: str
   help: Who runs Renovate, which opens the updates of the dependencies
   choices:
-    A Renovate workflow in this repository, as the release app (self): self
-    The Mend Renovate app, which the owner installs (mend): mend
-    The Renovate workflow of the blueprint, for the repositories of its owner (hub): hub
+    A Renovate workflow in this repository, as the release app (self):
+      value: self
+      validator: &runs_already "[% if owner == blueprint_owner.account %]the workflow of the blueprint (hub) runs for every repository of {= blueprint_owner.account =} already, and a second Renovate would fight it over the branches[% endif %]"
+    The Mend Renovate app, which the owner installs (mend):
+      value: mend
+      validator: *runs_already
+    The Renovate workflow of the blueprint, for the repositories of its owner (hub):
+      value: hub
+      validator: "[% if owner != blueprint_owner.account %]it runs only for the repositories of {= blueprint_owner.account =}: take self or mend[% endif %]"
   default: "[% if owner == blueprint_owner.account %]hub[% else %]self[% endif %]"
-  validator: >-
-    [% if renovate_runner == 'hub' and owner != blueprint_owner.account %]The Renovate workflow of the blueprint runs only for the repositories of {= blueprint_owner.account =}: choose a workflow in this repository (self) or the Mend Renovate app (mend).[% elif renovate_runner != 'hub' and owner == blueprint_owner.account %]The Renovate workflow of the blueprint already runs for every repository of {= blueprint_owner.account =} that has its rules, so a second Renovate would fight it over the branches: choose the blueprint's workflow (hub).[% endif %]
 
 # The issue assistant labels the issues and answers its commands without AI; with
 # AI, the engine of .github/issue-assistant/config.toml, Claude, also analyzes each

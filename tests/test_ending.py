@@ -109,12 +109,62 @@ def test_an_acceptance_is_named_from_two_weeks_before_its_end() -> None:
 def test_the_line_names_what_ends_and_how_near(days: int, said: str) -> None:
     until = TODAY + datetime.timedelta(days=days)
 
-    assert ending.line(acceptance(until), TODAY) == (
+    [package] = ending.groups([acceptance(until)])
+    [advisory] = ending.groups([acceptance(until, advisory="GHSA-x")])
+
+    assert package.line(TODAY) == (
         f"osv-scanner.toml accepts every advisory of pillow 12.3.0 {said}: Pinned."
     )
-    assert ending.line(acceptance(until, advisory="GHSA-x"), TODAY).startswith(
+    assert advisory.line(TODAY).startswith(
         "osv-scanner.toml accepts the advisory GHSA-x until"
     )
+
+
+def test_what_ends_together_for_one_reason_is_said_once() -> None:
+    # As in repo-blueprint#1436: tar 7 has no fixed version, so its acceptance has two
+    # dozen entries with one reason of 170 words, which the issue repeated for each.
+    until = TODAY + datetime.timedelta(days=14)
+    reason = "No version of tar 7 fixes it."
+    tar = [
+        acceptance(until, advisory=f"GHSA-{name}", reason=reason)
+        for name in ("a", "b", "c")
+    ]
+    packages = [acceptance(until, name=name, reason=reason) for name in ("tar", "x")]
+    others = [
+        acceptance(until, advisory="GHSA-d"),
+        acceptance(
+            until, advisory="GHSA-e", reason=reason, config="web/osv-scanner.toml"
+        ),
+        acceptance(TODAY, advisory="GHSA-f", reason=reason),
+        acceptance(TODAY, advisory="GHSA-g", reason=reason),
+    ]
+
+    soon = ending.ending([*tar, *packages, *others], TODAY)
+
+    assert [group.line(TODAY) for group in ending.groups(soon)] == [
+        "osv-scanner.toml accepts the 2 advisories GHSA-f and GHSA-g until 2026-11-12, "
+        f"which has come: OSV-Scanner reports them again: {reason}",
+        "osv-scanner.toml accepts every advisory of tar 12.3.0 and x 12.3.0 and the 3 "
+        f"advisories GHSA-a, GHSA-b and GHSA-c until 2026-11-26, in 14 days: {reason}",
+        "osv-scanner.toml accepts the advisory GHSA-d until 2026-11-26, in 14 days: "
+        "Pinned.",
+        "web/osv-scanner.toml accepts the advisory GHSA-e until 2026-11-26, in 14 days: "
+        f"{reason}",
+    ]
+    text = body(soon)
+    assert text.count(f"until **2026-11-26**: {reason}\n") == 2
+    assert "accepts every advisory of tar 12.3.0 and x 12.3.0 and the 3 adv" in text
+
+
+@needs_git
+def test_a_reason_cant_end_the_warning_of_the_runner(tmp_path: Path) -> None:
+    text = PILLOW.replace("Only the tests reach it.", "100%25 of it is unused.")
+    root = repository(tmp_path, {"osv-scanner.toml": text})
+
+    outcome = keep_issue(FakeClient([]), REPO, root)
+
+    # The runner reads %25 as a percent sign.
+    assert outcome.warnings[0].endswith(": 100%2525 of it is unused.")
 
 
 def test_the_issue_names_the_file_the_package_the_version_and_the_date() -> None:
@@ -191,7 +241,44 @@ class FakeClient:
 
 
 def issue(number: int, text: str, **more: object) -> Json:
-    return {"number": number, "body": text, **more}
+    """An issue as GitHub lists it, by default one that the token of a job opened."""
+    ours = {"user": {"type": "Bot"}, "author_association": "NONE"}
+    return {"number": number, "body": text, **ours, **more}
+
+
+@needs_git
+@pytest.mark.parametrize(
+    ("kind", "association", "ours"),
+    [
+        ("Bot", "NONE", True),
+        ("User", "OWNER", True),
+        ("User", "MEMBER", True),
+        ("User", "COLLABORATOR", True),
+        ("User", "CONTRIBUTOR", False),
+        ("User", "NONE", False),
+        # The account of a person who has left GitHub.
+        (None, "NONE", False),
+    ],
+)
+@pytest.mark.parametrize("ends", [True, False], ids=["ends", "nothing ends"])
+def test_the_command_writes_only_into_an_issue_of_the_repository(
+    tmp_path: Path, kind: str | None, association: str, ours: bool, ends: bool
+) -> None:
+    root = repository(tmp_path, {"osv-scanner.toml": PILLOW if ends else LATER})
+    opener = {
+        "user": kind and {"type": kind},
+        "author_association": association,
+    }
+    client = FakeClient([issue(7, f"{MARKER}\nMine.", **opener)])
+
+    keep_issue(client, REPO, root)
+
+    changed = [(method, path) for method, path, _ in client.changes]
+    if ours:
+        assert changed == [("PATCH", f"repos/{REPO}/issues/7")]
+    else:
+        # It opens one of its own while an acceptance ends, and closes no other.
+        assert changed == ([("POST", f"repos/{REPO}/issues")] if ends else [])
 
 
 @needs_git

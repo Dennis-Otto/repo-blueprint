@@ -339,8 +339,10 @@ def repositories(api: Api, owner: str) -> list[str]:
 
 # How far back the release cadence and the answers to issues look.
 WINDOW = timedelta(days=90)
-# The issues whose first answer the dashboard reads, the newest first.
-ISSUES = 30
+# The issues of others than the owner whose first answer the dashboard reads, the newest
+# first, those of the bots among them, and the comments of each that it looks through.
+ISSUES = 100
+COMMENTS = 30
 # The entries of the history: one a day.
 HISTORY = 120
 TREND = (
@@ -415,9 +417,10 @@ class Release:
 
 
 def stable_releases(api: Api, repo: str) -> list[Release]:
-    """The published releases of repo, of the 100 newest that GitHub lists, without
-    prereleases and drafts, the newest first."""
-    found = api.get(f"repos/{repo}/releases?per_page=100") or []
+    """The published releases of repo, without prereleases and drafts, the newest
+    first: every page of GitHub's list, since a busy repository makes more than the
+    hundred of one page within WINDOW."""
+    found = api.get_all(f"repos/{repo}/releases?per_page=100")
     stable = [
         Release(
             repo,
@@ -522,32 +525,55 @@ def mutation(files: dict[str, bytes]) -> float | None:
     return None
 
 
-def bot(user: dict[str, Any]) -> bool:
-    """Whether a user of GitHub is a bot, such as the issue assistant or an app."""
-    return user.get("type") == "Bot" or str(user.get("login", "")).endswith("[bot]")
+def writer(item: dict[str, Any]) -> tuple[str, bool]:
+    """The login of the author of an issue or a comment of GraphQL, and whether it is
+    a bot, such as the issue assistant or an app. GitHub names no author of a deleted
+    account, which was a person."""
+    author = item.get("author") or {}
+    return str(author.get("login", "")), author.get("__typename") == "Bot"
+
+
+def issues_query(repo: str, since: datetime) -> str:
+    """The query of GraphQL for the issues that others than the owner of repo opened
+    since then, with the first comments of each: one request for them all. GitHub's
+    list of the issues holds the pull requests as well, and a page of it covers only
+    the last days of a busy repository."""
+    owner = repo.split("/", 1)[0]
+    wanted = (
+        f"repo:{repo} is:issue created:>={stamp(since)} -author:{owner}"
+        " sort:created-desc"
+    )
+    written = "createdAt author { __typename login }"
+    return (
+        f"{{ search(type: ISSUE, first: {ISSUES}, query: {json.dumps(wanted)}) "
+        f"{{ nodes {{ ... on Issue {{ {written} "
+        f"comments(first: {COMMENTS}) {{ nodes {{ {written} }} }} }} }} }} }}"
+    )
 
 
 def answer_hours(api: Api, repo: str, since: datetime) -> float | None:
-    """The median hours from a new issue to its first answer by a person other than
-    its reporter. The answer of a bot, such as the issue assistant, comes within
-    minutes and tells nothing about the maintainers, and an issue that a bot opened,
-    such as the report of a failed run, waits for no answer."""
-    stamp = since.strftime("%Y-%m-%dT%H:%M:%SZ")
-    issues = api.get(f"repos/{repo}/issues?state=all&since={stamp}&per_page=100") or []
-    asked = [
-        item for item in issues if "pull_request" not in item and not bot(item["user"])
-    ]
-    hours = []
-    for issue in asked[:ISSUES]:
-        if when(issue["created_at"]) < since:
-            continue
-        reporter = issue["user"]["login"]
-        comments = (
-            api.get(f"repos/{repo}/issues/{issue['number']}/comments?per_page=30") or []
+    """The median hours from a new issue of someone else than the owner to its first
+    answer by a person other than its reporter. The answer of a bot, such as the issue
+    assistant, comes within minutes and tells nothing about the maintainers, and an
+    issue that a bot opened, such as the report of a failed run, waits for no answer."""
+    try:
+        found = api.graphql(issues_query(repo, since)) or {}
+    except GitHubError as error:
+        # An extra of the page, as the delay of the schedules below.
+        print(
+            f"dashboard.py: the issues of {repo} are unreadable: {error}",
+            file=sys.stderr,
         )
-        for comment in comments:
-            if comment["user"]["login"] != reporter and not bot(comment["user"]):
-                answered = when(comment["created_at"]) - when(issue["created_at"])
+        return None
+    hours = []
+    for issue in (found.get("search") or {}).get("nodes") or []:
+        reporter, by_bot = writer(issue)
+        if by_bot:
+            continue
+        for comment in (issue.get("comments") or {}).get("nodes") or []:
+            name, answered_by_bot = writer(comment)
+            if name != reporter and not answered_by_bot:
+                answered = when(comment["createdAt"]) - when(issue["createdAt"])
                 hours.append(answered.total_seconds() / 3600)
                 break
     return statistics.median(hours) if hours else None
@@ -1105,10 +1131,17 @@ a { color: inherit; }
 """
 
 
-def cell(text: str, url: str = "", css: str = "", title: str = "") -> str:
+def cell(
+    text: str, url: str = "", css: str = "", title: str = "", label: str = ""
+) -> str:
+    """A cell of a table. A symbol has a label, which a screen reader says in place of
+    it: the title is a hint of the mouse alone."""
     content = html.escape(text)
+    said = f' aria-label="{html.escape(label)}"' if label else ""
     if url:
-        content = f'<a href="{html.escape(url)}">{content}</a>'
+        content = f'<a href="{html.escape(url)}"{said}>{content}</a>'
+    elif label:
+        content = f'<span role="img"{said}>{content}</span>'
     attributes = f' class="{css}"' if css else ""
     attributes += f' title="{html.escape(title)}"' if title else ""
     return f"<td{attributes}>{content}</td>"
@@ -1190,7 +1223,7 @@ def health_table(rows: list[Row], previous: dict[str, Any]) -> str:
         "<p>The line coverage and the share of mutants that the tests catch, from the "
         "reports of the last successful runs on main, or ✘ where none has one and the "
         "last run failed; the stable releases and the median time to the first answer "
-        "by a person, not a bot, to a new issue over 90 days; the median time of the "
+        "by a person, not a bot, to a new issue of someone else over 90 days; the median time of the "
         "CI on main; the median delay with which GitHub started the scheduled runs "
         "over 7 days, after the time of their cron, of the schedules that come round "
         "12 hours apart or more, whose runs are clear. An arrow shows a change since a "
@@ -1406,7 +1439,8 @@ def render(
         for name in WORKFLOWS:
             run = row.runs.get(name, Run("none"))
             symbol, css, words = SYMBOLS[run.state]
-            cells.append(cell(symbol, run.url, f"state {css}", f"{name}: {words}"))
+            state = f"{name}: {words}"
+            cells.append(cell(symbol, run.url, f"state {css}", state, state))
         score = DASH if row.scorecard is None else f"{row.scorecard:.1f}"
         scorecard_url = f"https://scorecard.dev/viewer/?uri=github.com/{row.repo}"
         cells.append(

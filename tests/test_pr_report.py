@@ -25,12 +25,14 @@ from blueprint.pr_report import (
     CODE_LINES,
     CODE_WIDTH,
     DRAWN,
+    END,
     ENTRY_LINES,
     MOST_PAGES,
     QUIET,
     REPORT_BYTES,
     REPORT_LENGTH,
     REPORT_TEXT,
+    START,
     TABLE_COLUMNS,
     TABLE_ROWS,
     Artifact,
@@ -40,6 +42,7 @@ from blueprint.pr_report import (
     bump,
     coverage_part,
     newest_artifact,
+    override_of,
     pending_release,
     read_report,
     release_part,
@@ -99,6 +102,8 @@ def pull(title: str, body: str = "", number: int = 42) -> dict[str, Any]:
     return {
         "number": number,
         "title": title,
+        # Someone who belongs to the repository, whose description counts as well.
+        "author_association": "OWNER",
         "body": body,
         "head": {"sha": SHA, "ref": "feat/dark-mode"},
     }
@@ -295,6 +300,71 @@ def test_a_breaking_change_of_the_description_makes_a_major_release() -> None:
     text = text_of("fix: the settings", body, releases=releases)
 
     assert "**2.0.0**, a major release after 1.2.3. It is a breaking change." in text
+
+
+def overridden(*lines: str) -> str:
+    """A description with an override of its author."""
+    return "\n".join(["The text.", "", f"<!-- {START}", *lines, f"{END} -->", ""])
+
+
+READ_ALONE = (
+    f"\n\nThe override of its description, `{START}`, says so instead of its title: "
+    "release-please reads that alone."
+)
+
+
+@pytest.mark.parametrize(
+    ("title", "lines", "expected"),
+    [
+        # As Dennis-Otto/promptline#397, whose report named a patch release: the release
+        # after it was a minor one.
+        (
+            "fix: the model of an assembly",
+            ["fix: each step", "feat(UI): glued parts move", "docs: the guide"],
+            "the next release **1.3.0**, a minor release after 1.2.3.",
+        ),
+        ("feat: a theme", ["fix: a color"], "**1.2.4**, a patch release after 1.2.3."),
+        (
+            "docs: the guide",
+            ["fix: x", "", "BREAKING CHANGE: the settings move."],
+            "**2.0.0**, a major release after 1.2.3. It is a breaking change.",
+        ),
+        ("fix: x", ["feat!: y"], "after 1.2.3. It is a breaking change."),
+        (
+            "fix: x",
+            ["docs: y", "", "Release-As: 3.0.0"],
+            "of the description makes the next release **3.0.0**.",
+        ),
+        (
+            "feat: x",
+            ["docs: y"],
+            "a change of the kind `docs` goes out with the next release that another "
+            "one makes.",
+        ),
+    ],
+)
+def test_an_override_of_the_description_counts_instead_of_the_title(
+    title: str, lines: list[str], expected: str
+) -> None:
+    text = text_of(title, overridden(*lines), releases=Releases((1, 2, 3)))
+
+    assert expected + READ_ALONE in text
+    assert "list its title" not in text
+
+
+def test_only_a_conventional_commit_after_the_mark_is_an_override() -> None:
+    assert override_of(overridden("fix: x", "feat: y")) == "fix: x\nfeat: y"
+    # release-please takes the rest of the description without the end mark.
+    assert override_of(f"{START}\r\nfix: x\r\n") == "fix: x"
+    assert override_of("The text.") is None
+    assert override_of(overridden()) is None
+    assert override_of(overridden("wip: x")) is None
+    # A description that names the mark in a sentence: the release bot writes the
+    # override of its title in front of it, so the title counts.
+    body = f"Reads the `{START}` block.\n\nRelease-As: 3.0.0"
+    assert override_of(body) is None
+    assert "**3.0.0**" in text_of("fix: x", body)
+    assert START not in text_of("fix: x", f"Reads the `{START}` block.")
 
 
 def test_a_prerelease_names_no_version() -> None:
@@ -1084,3 +1154,24 @@ def test_the_parts_of_a_pull_request() -> None:
         "#### The size of the card",
     ]
     assert about(Api(runner=api), REPO, pull("Dark mode"), ROOT) == [parts[2]]
+
+
+@pytest.mark.parametrize("line", ["Release-As: 99.0.0", "BREAKING CHANGE: x goes"])
+def test_the_report_says_that_only_the_title_of_anyone_else_counts(line: str) -> None:
+    files = [fragment("### Bug fixes", "", "- x works.")]
+    for body in (f"The text.\n\n{line}", overridden("feat: x", "", line)):
+        theirs = {**pull("fix: x", body), "author_association": "CONTRIBUTOR"}
+
+        part = release_part(theirs, files, BLUEPRINT, lambda: None)
+
+        assert part is not None
+        assert part.text.startswith(
+            "#### Release\n\n📦 Merging this pull request makes the next release "
+            "**0.12.1**, a patch release after 0.12.0."
+        )
+        assert "A line `Release-As:` or `BREAKING CHANGE:` and an override" in part.text
+    # Nothing to say about a description without such a line.
+    theirs = {**pull("fix: x", "The text."), "author_association": "CONTRIBUTOR"}
+    part = release_part(theirs, files, BLUEPRINT, lambda: None)
+    assert part is not None
+    assert "don't count" not in part.text

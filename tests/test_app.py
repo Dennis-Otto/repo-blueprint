@@ -338,7 +338,7 @@ def test_the_manifest_asks_for_every_permission_without_a_webhook(
         "actions": "write",
         "actions_variables": "write",
         "administration": "write",
-        "checks": "write",
+        "checks": "read",
         "statuses": "write",
         "contents": "write",
         "vulnerability_alerts": "write",
@@ -347,7 +347,6 @@ def test_the_manifest_asks_for_every_permission_without_a_webhook(
         "pull_requests": "write",
         "workflows": "write",
         "environments": "read",
-        "secrets": "read",
     }
     # Every permission of the checklist, which the old link couldn't do for Variables.
     assert all(key for _, key, _ in RELEASE_APP_PERMISSIONS)

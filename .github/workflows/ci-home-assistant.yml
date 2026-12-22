@@ -221,8 +221,10 @@ jobs:
   # reports all of them, and the PR coach explains each one that failed.
   home-assistant:
     name: home-assistant
-    # Not in the blueprint itself; generated repositories don't have this line.
-    if: github.repository != 'Dennis-Otto/repo-blueprint'
+    # Not after a merge, whose tree its pull request was checked with: main runs only
+    # what keeps a baseline, such as the coverage of the job check (decision 0009), and
+    # this job each week.
+    if: github.event_name != 'push' && github.repository != 'Dennis-Otto/repo-blueprint'
     runs-on: ubuntu-24.04
     # The sum of the timeouts of its steps (HACS, hassfest, the oldest Home Assistant)
     # and room for the PR coach, so that a slow pull still gets its explanation.

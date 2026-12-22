@@ -1,6 +1,6 @@
 # Every pull request generates the mutants of the Python that it changes, with mutmut's own generator
 
-- Status: accepted, amends [0090](0090-mutmut-collects-its-stats-once-for-every-part.md)
+- Status: accepted, amends [0090](0090-mutmut-collects-its-stats-once-for-every-part.md), amended by [1458](1458-a-merge-takes-no-runner-for-what-its-pull-request-showed.md), with which the check also looks for the plan of the mutants, which takes no runner of its own any more
 - Date: 2026-11-28
 
 ## Context

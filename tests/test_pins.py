@@ -8,8 +8,10 @@ import importlib.util
 import io
 import re
 import subprocess
+import threading
 import urllib.error
 from email.message import Message
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -649,6 +651,57 @@ def test_the_download_tries_three_times(tmp_path: Path) -> None:
     # Each answer is closed, as the newest Python warns of one left open.
     assert len(errors) == 3
     assert all(error.closed for error in errors)
+
+
+class Torn(BaseHTTPRequestHandler):
+    """A server that ends the connection before the whole file is there: the first
+    time after a part of the length that it named, then within a chunk."""
+
+    chunked = False
+    asked = 0
+
+    def do_GET(self) -> None:
+        type(self).asked += 1
+        self.send_response(200)
+        if self.chunked:
+            self.send_header("Transfer-Encoding", "chunked")
+            self.end_headers()
+            self.wfile.write(b"a\r\nhalf")
+        else:
+            self.send_header("Content-Length", "10")
+            self.end_headers()
+            self.wfile.write(b"half")
+
+    def log_message(self, format: str, *arguments: Any) -> None:
+        """Nothing in the output of the tests."""
+
+
+@pytest.mark.parametrize("chunked", [False, True], ids=["length", "chunked"])
+def test_a_download_that_ends_early_gives_no_checksum(chunked: bool) -> None:
+    # Python reads a file whose connection ended early to its end without an error,
+    # and the checksum of the part went into the workflows.
+    class Handler(Torn):
+        pass
+
+    Handler.chunked = chunked
+    waits: list[float] = []
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        thread = threading.Thread(target=server.serve_forever)
+        thread.start()
+        try:
+            url = f"http://127.0.0.1:{server.server_port}/tool"
+            with pytest.raises(
+                pins.PinError, match="could not be downloaded: "
+            ) as torn:
+                pins.download(url, sleep=waits.append)
+        finally:
+            server.shutdown()
+            thread.join()
+
+    assert "IncompleteRead" in str(torn.value)
+    # Asked again like any other failure, since the next try mostly gets it whole.
+    assert Handler.asked == pins.TRIES
+    assert waits == [10, 20]
 
 
 def test_a_download_that_fails_writes_nothing(

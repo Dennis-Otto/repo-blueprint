@@ -20,9 +20,18 @@ on:
 permissions:
   contents: read
 
-# The GitHub CLI of the jobs sends no telemetry to GitHub.
 env:
+  # The GitHub CLI of the jobs sends no telemetry to GitHub.
   GH_TELEMETRY: "false"
+  # Each call of its API asks for the version of the REST API that the steps are
+  # written for (decision 0125).
+  API_VERSION_HEADER: "X-GitHub-Api-Version: 2022-11-28"
+  # The open issue that a bot keeps, for the --jq of the list of the open issues: the one
+  # with the title in TITLE that a bot opened, or a person who belongs to the repository.
+  # An issue of anybody else with that title is theirs, and the bot leaves it alone.
+  OWN_ISSUE: >-
+    .[] | select(.pull_request == null and .title == env.TITLE and (.user.type == "Bot"
+    or (.author_association | IN("OWNER", "MEMBER", "COLLABORATOR")))) | .number
 
 jobs:
   next-runner:
@@ -148,13 +157,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          TITLE: The variants fail on the next runner
           RESULT: ${{ needs.next-runner.result }}
           RUNNER: ubuntu-26.04
           URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          title="The variants fail on the next runner"
-          number="$(gh issue list --state open --search "\"$title\" in:title" --json number,title \
-            --jq "map(select(.title == \"$title\"))[0].number // empty")"
+          numbers="$(gh api --header "$API_VERSION_HEADER" --paginate \
+            "repos/$GH_REPO/issues?state=open&per_page=100" --jq "$OWN_ISSUE")"
+          number="${numbers%%$'\n'*}"
           if [[ "$RESULT" == success ]]; then
             if [[ -n "$number" ]]; then
               gh issue close "$number" --comment "The variants pass on $RUNNER again."
@@ -167,7 +177,7 @@ jobs:
           if [[ -n "$number" ]]; then
             gh issue edit "$number" --body "$body"
           else
-            gh issue create --title "$title" --label maintenance --body "$body"
+            gh issue create --title "$TITLE" --label maintenance --body "$body"
           fi
       - name: Wait until Harden-Runner has removed Docker
         # Harden-Runner removes Docker with apt-get in the background; a job that ends

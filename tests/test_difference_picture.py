@@ -60,9 +60,10 @@ def test_the_dashboard_an_hour_later_shows_its_first_passed_workflow_failed(
         dashboard.Row("Dennis-Otto/first", runs=runs),
         dashboard.Row("Dennis-Otto/second", runs=runs),
     )
-    link = '<a href="https://codeql">'
-    passed = f'<td class="state ok" title="CodeQL: passed">{link}✔</a></td>'
-    failed = f'<td class="state bad" title="CodeQL: failed">{link}✘</a></td>'
+    # The label of the link is what a screen reader says of the symbol.
+    link = '<a href="https://codeql" aria-label="CodeQL: '
+    passed = f'<td class="state ok" title="CodeQL: passed">{link}passed">✔</a></td>'
+    failed = f'<td class="state bad" title="CodeQL: failed">{link}failed">✘</a></td>'
     assert page.count(passed) == 2
     assert "as of 2026-11-09 07:00 UTC" in page
 
@@ -88,7 +89,8 @@ def test_an_hour_later_can_be_the_next_day(picture: ModuleType) -> None:
 
     assert "as of 2027-01-01 00:30 UTC" in later
     assert (
-        '<td class="state bad" title="CI: failed"><a href="https://ci">✘</a>' in later
+        '<td class="state bad" title="CI: failed">'
+        '<a href="https://ci" aria-label="CI: failed">✘</a>' in later
     )
 
 
@@ -99,6 +101,13 @@ def test_a_passed_workflow_without_a_link_fails_without_one(
 
     assert picture.changed(page) == (
         'as of 2026-11-09 08:00 UTC <td class="state bad" title="CI: failed">✘</td>'
+    )
+    # As dashboard.py writes it for a run without an address.
+    page = page_of(
+        dashboard.Row("Dennis-Otto/demo", runs={"CI": dashboard.Run("success")})
+    )
+    assert '<span role="img" aria-label="CI: failed">✘</span></td>' in (
+        picture.changed(page)
     )
 
 

@@ -44,12 +44,12 @@ from blueprint.social_preview import (
 )
 
 # The permissions of the release app, as its settings page names them and as its
-# manifest does, with the access that the bots need: the settings bot, Renovate, the
-# release bot, the blueprint bot and the others.
+# manifest does, with the access that the bots need and no more, since whoever has the
+# private key of the app has all of it: the settings bot, Renovate, the release bot, the
+# blueprint bot and the others.
 RELEASE_APP_PERMISSIONS = (
     ("Actions", "actions", "write"),
     ("Administration", "administration", "write"),
-    ("Checks", "checks", "write"),
     ("Commit statuses", "statuses", "write"),
     ("Contents", "contents", "write"),
     # The Release workflow closes the alerts of the accepted advisories with it.
@@ -59,8 +59,8 @@ RELEASE_APP_PERMISSIONS = (
     ("Pull requests", "pull_requests", "write"),
     ("Variables", "actions_variables", "write"),
     ("Workflows", "workflows", "write"),
+    ("Checks", "checks", "read"),
     ("Environments", "environments", "read"),
-    ("Secrets", "secrets", "read"),
 )
 RELEASE_APP_DESCRIPTION = (
     "Opens the release and update pull requests of the repositories made from Repo"

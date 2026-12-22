@@ -24,3 +24,5 @@ Option 3 was declined: whether an app is installed is a question that only the a
 ## Consequences
 
 A repository with the release app installed gets exactly the rulesets and variables of before. A refused ruleset no longer leaves a review required that the file dropped, and the bots after the checks start the branch bot only where main requires reviews. A variable that the file sets to `""` is deleted on GitHub, also one that a person set; before, such a value was refused by GitHub and never applied.
+
+Since December 2026, each environment, each label and each switch of the security goes by itself in the same way, since one refused label kept every label after it from being set, and the run named only the part.

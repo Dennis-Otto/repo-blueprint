@@ -439,17 +439,20 @@ test("REPORT_ONLY reports a violation as a warning", async (t) => {
   assert.match(lines[0], /^::warning file=docs\/faint\.md,/);
 });
 
-test("the digest leaves out the date of a page and names what every page shares", async (t) => {
+test("the digest leaves out the date and the version of a page and names what every page shares", async (t) => {
   const repo = await repository(t, "");
   const before = await digestOf(repo.built, repo.root);
   assert.deepEqual(Object.keys(before.pages), ["faint.html", "hook.html", "index.html"]);
-  assert.deepEqual(Object.keys(before.shared), ["site/assets/theme.css", "mkdocs.yml", ".github/a11y-accepted.toml"]);
+  // No page names the stylesheet, so any of them may load it.
+  assert.deepEqual(Object.keys(before.shared), ["site/assets/theme.css", "mkdocs.yml"]);
   assert.match(before.pages["index.html"], /^[0-9a-f]{64}$/);
 
-  const dated = (date) => clean("Home").replace("</main>", `<aside class="md-source-file">${date}</aside></main>`);
-  await writeFile(path.join(repo.built, "index.html"), dated("January"));
+  // As the header shows the version of the latest release: the pull request of a release
+  // changes it on every page.
+  const dated = (date, version) => clean("Home").replace("</main>", `<ul><li class="md-source__fact md-source__fact--version">${version}</li></ul><aside class="md-source-file">${date}</aside></main>`);
+  await writeFile(path.join(repo.built, "index.html"), dated("January", "v1.9.0"));
   const january = await digestOf(repo.built, repo.root);
-  await writeFile(path.join(repo.built, "index.html"), dated("March"));
+  await writeFile(path.join(repo.built, "index.html"), dated("March", "v1.10.0"));
   const march = await digestOf(repo.built, repo.root);
   assert.deepEqual(changedPages(march, january), { pages: [], reason: "" });
   await writeFile(path.join(repo.built, "index.html"), clean("Other"));
@@ -457,10 +460,67 @@ test("the digest leaves out the date of a page and names what every page shares"
   assert.deepEqual(changedPages(other, march), { pages: ["index.html"], reason: "" });
 });
 
+test("a stylesheet or a script counts for the pages that load it", async (t) => {
+  const repo = await repository(t, "");
+  const { built } = repo;
+  const demo = path.join(built, "demo");
+  await mkdir(path.join(demo, "text"), { recursive: true });
+  const head = (text) => clean("Page").replace("</head>", `${text}</head>`);
+  // The home page has the theme and a script of another website, the demo a script that
+  // imports another one, whose languages it names; a page writes about that script, and
+  // one shows it in a frame.
+  await writeFile(path.join(built, "index.html"), head('<link rel="stylesheet" href="assets/theme.css"><script src="https://example.com/far.js"></script>'));
+  await writeFile(path.join(demo, "index.html"), head('<script type="module">import "./card.js?v=1";</script>'));
+  await writeFile(path.join(built, "faint.html"), clean("Load <code>&lt;script src=card.js&gt;</code>, which is card.js"));
+  await writeFile(path.join(built, "hook.html"), clean('<iframe src="demo/" title="The demo"></iframe>'));
+  await writeFile(path.join(demo, "card.js"), 'import("./text/de.mjs"); import("./card.js");\n');
+  await writeFile(path.join(demo, "text", "de.mjs"), "export default {};\n");
+  // Built from pieces, a name shows nowhere: the file counts for every page.
+  await writeFile(path.join(built, "assets", "lunr.de.js"), "// German\n");
+  const before = await digestOf(built, repo.root);
+  assert.deepEqual(Object.keys(before.shared), ["site/assets/lunr.de.js", "mkdocs.yml"]);
+
+  const after = async (file, text) => {
+    const kept = await readFile(path.join(built, file), "utf-8");
+    await writeFile(path.join(built, file), text);
+    const found = changedPages(await digestOf(built, repo.root), before);
+    await writeFile(path.join(built, file), kept);
+    return found;
+  };
+  assert.deepEqual(await after("demo/card.js", 'import("./text/de.mjs");\n'), { pages: ["demo/index.html", "hook.html"], reason: "" });
+  assert.deepEqual(await after("demo/text/de.mjs", "export default 1;\n"), { pages: ["demo/index.html", "hook.html"], reason: "" });
+  assert.deepEqual(await after("assets/theme.css", "body { margin: 1px; }\n"), { pages: ["hook.html", "index.html"], reason: "" });
+  assert.equal((await after("assets/lunr.de.js", "// Deutsch\n")).reason, "`site/assets/lunr.de.js`, which every page shares, differ from main");
+});
+
+test("two scripts of one name both count", async (t) => {
+  const repo = await repository(t);
+  for (const folder of ["a", "b"]) {
+    await mkdir(path.join(repo.built, folder));
+    await writeFile(path.join(repo.built, folder, "app.js"), `// ${folder}\n`);
+  }
+  await writeFile(path.join(repo.built, "index.html"), clean('Home<script src="a/app.js"></script>'));
+  const before = await digestOf(repo.built, repo.root);
+  await writeFile(path.join(repo.built, "b", "app.js"), "// changed\n");
+  assert.deepEqual(changedPages(await digestOf(repo.built, repo.root), before), { pages: ["index.html"], reason: "" });
+});
+
+test("a violation that the file accepts counts for its page alone, and its reason for none", async (t) => {
+  const repo = await repository(t);
+  const accepted = (reason) => [{ page: "faint.html", rule: "color-contrast", reason }];
+  const before = await digestOf(repo.built, repo.root, accepted("A demo."));
+  assert.deepEqual(changedPages(await digestOf(repo.built, repo.root, accepted("Another.")), before), { pages: [], reason: "" });
+  assert.deepEqual(changedPages(await digestOf(repo.built, repo.root), before), { pages: ["faint.html"], reason: "" });
+  const both = [{ page: "faint.html", rule: "reflow", reason: "A demo." }, ...accepted("A demo.")];
+  assert.deepEqual(changedPages(await digestOf(repo.built, repo.root, both), before), { pages: ["faint.html"], reason: "" });
+});
+
 test("only a page that differs, or a new one, needs the check, unless what all share differs", () => {
-  const before = { format: 1, shared: { a: "1", b: "2", c: "3", d: "4" }, pages: { "x.html": "1", "y.html": "2", "gone.html": "3" } };
+  const before = { format: 2, shared: { a: "1", b: "2", c: "3", d: "4" }, pages: { "x.html": "1", "y.html": "2", "gone.html": "3" } };
   const same = { ...before, pages: { "x.html": "1", "y.html": "changed", "new.html": "4" } };
   assert.deepEqual(changedPages(same, before), { pages: ["y.html", "new.html"], reason: "" });
+  // On main, a page that the digest leaves open as well, while it exists.
+  assert.deepEqual(changedPages(same, before, ["x.html", "y.html", "gone.html"]), { pages: ["x.html", "y.html", "new.html"], reason: "" });
   assert.equal(changedPages(same, null).pages, null);
   assert.match(changedPages(same, null).reason, /no digest of main/);
   const one = changedPages({ ...before, shared: { ...before.shared, a: "new" } }, before);
@@ -476,12 +536,12 @@ test("a digest that is missing, broken or of another format counts as none", asy
   const repo = await repository(t);
   const file = path.join(repo.root, "digest.json");
   assert.equal(await readDigest(file), null);
-  for (const text of ["not json", '{"format":2,"shared":{},"pages":{}}', '{"format":1,"pages":{}}', '{"format":1,"shared":{}}']) {
+  for (const text of ["not json", '{"format":1,"shared":{},"pages":{}}', '{"format":2,"pages":{}}', '{"format":2,"shared":{}}']) {
     await writeFile(file, text);
     assert.equal(await readDigest(file), null);
   }
-  await writeFile(file, '{"format":1,"shared":{},"pages":{}}');
-  assert.deepEqual(await readDigest(file), { format: 1, shared: {}, pages: {} });
+  await writeFile(file, '{"format":2,"shared":{},"pages":{},"open":[]}');
+  assert.deepEqual(await readDigest(file), { format: 2, shared: {}, pages: {}, open: [] });
 });
 
 test("a pull request checks the pages that differ from the digest of main alone", async (t) => {
@@ -490,7 +550,10 @@ test("a pull request checks the pages that differ from the digest of main alone"
   const base = await run(repo, [repo.built, "--write-digest", digest], { onRunner: true });
   assert.equal(base.status, 0);
   assert.match(base.lines.at(-1), /on 3 page\(s\)/);
-  assert.equal(JSON.parse(await readFile(digest, "utf-8")).format, 1);
+  const written = JSON.parse(await readFile(digest, "utf-8"));
+  assert.equal(written.format, 2);
+  // What the file accepts leaves nothing open.
+  assert.deepEqual(written.open, []);
 
   // Nothing differs: no browser starts, as a Chrome that doesn't exist shows.
   const noChrome = path.join(repo.root, "no-chrome");
@@ -521,6 +584,63 @@ test("a pull request checks the pages that differ from the digest of main alone"
   const named = await run(repo, [repo.built, "index.html", "--changed-since", digest]);
   assert.equal(named.status, 0);
   assert.match(named.lines.at(-1), /on 1 page\(s\)/);
+});
+
+test("a push to main checks the pages that differ and those that the digest leaves open", async (t) => {
+  const repo = await repository(t, entry("faint.html"));
+  const digest = path.join(repo.root, "digest.json");
+  const opened = async () => JSON.parse(await readFile(digest, "utf-8")).open;
+  const push = [repo.built, "--changed-since", digest, "--write-digest", digest];
+
+  // The first run has no digest, opens every page and fails on one of them.
+  const first = await run(repo, push, { onRunner: true });
+  assert.equal(first.status, 1);
+  assert.ok(first.lines.some((line) => /no digest of main/.test(line)));
+  assert.deepEqual(await opened(), ["hook.html"]);
+
+  // The next one changes another page: the page that failed stays red.
+  await writeFile(path.join(repo.built, "index.html"), clean("Home, again"));
+  const second = await run(repo, push, { onRunner: true });
+  assert.equal(second.status, 1);
+  assert.match(second.lines.at(-1), /on the 2 changed page\(s\) of 3 /);
+  assert.match(second.lines.find((line) => line.startsWith("::error ")), /on hook\.html/);
+  assert.deepEqual(await opened(), ["hook.html"]);
+  // A pull request that changes nothing of it answers for nothing.
+  const pull = await run(repo, [repo.built, "--changed-since", digest], { onRunner: true });
+  assert.equal(pull.status, 0);
+  assert.match(pull.lines[0], /No page differs/);
+
+  // A run that ends before it opened its pages leaves them open.
+  await writeFile(path.join(repo.built, "index.html"), clean("Home, once more"));
+  const stopped = await run(repo, push, { onRunner: true, CHROME: path.join(repo.root, "no-chrome") });
+  assert.equal(stopped.status, 2);
+  assert.deepEqual(await opened(), ["hook.html", "index.html"]);
+  await writeFile(path.join(repo.built, "hook.html"), clean("Hook"));
+  const fixed = await run(repo, push, { onRunner: true });
+  assert.equal(fixed.status, 0);
+  assert.match(fixed.lines.at(-1), /on the 2 changed page\(s\) of 3 /);
+  assert.deepEqual(await opened(), []);
+  const quiet = await run(repo, push, { onRunner: true, CHROME: path.join(repo.root, "no-chrome") });
+  assert.equal(quiet.status, 0);
+  assert.deepEqual(await opened(), []);
+});
+
+test("a run on main with the line baseline looks at every page", async (t) => {
+  const repo = await repository(t, "baseline = true\n");
+  const digest = path.join(repo.root, "digest.json");
+  await writeFile(digest, JSON.stringify({ ...await digestOf(repo.built, repo.root), open: [] }));
+  const { status, lines, output } = await run(repo, [repo.built, "--changed-since", digest, "--write-digest", digest], { onRunner: true });
+  assert.equal(status, 0);
+  assert.equal(output, "written=true\n");
+  assert.ok(lines.some((line) => /^It checked every page, because `\.github\/a11y-accepted\.toml` has its line `baseline = true`\.$/.test(line)));
+});
+
+test("pages named alone leave every page open in the digest that they write", async (t) => {
+  const repo = await repository(t);
+  const digest = path.join(repo.root, "digest.json");
+  const { status } = await run(repo, [repo.built, "index.html", "--write-digest", digest]);
+  assert.equal(status, 0);
+  assert.deepEqual(JSON.parse(await readFile(digest, "utf-8")).open, ["faint.html", "hook.html", "index.html"]);
 });
 
 test("a page without a translation stays out when it differs as well", async (t) => {

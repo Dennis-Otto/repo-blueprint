@@ -328,6 +328,32 @@ def test_a_row_takes_the_status_of_its_record(line: str, expected: str) -> None:
     assert restated(line, "# A\n") == line
 
 
+@pytest.mark.parametrize(
+    ("status", "expected"),
+    [
+        # Indented below its item, as a formatter wraps it, or not.
+        ("- Status: accepted, amended by\n  [1033](1033-d.md)\n", True),
+        ("- Status: accepted, amended by \n[1033](1033-d.md)\n- Date: today\n", True),
+        ("- Status: accepted, amended\n  by\n  [1033](1033-d.md)\n\nText.\n", True),
+        # What follows the item is no part of its status.
+        ("- Status: accepted\n  - A note\n", False),
+        ("- Status: accepted\n* Date: today\n", False),
+        ("- Status: accepted\n1. First\n", False),
+        ("- Status: accepted\n## Context\n", False),
+        ("- Status: accepted\n  \n  More.\n", False),
+        ("- Status: accepted", False),
+    ],
+)
+def test_a_status_that_wraps_reaches_the_index_whole(
+    status: str, expected: bool
+) -> None:
+    text = f"# A decision\n\n{status}"
+    whole = "accepted, amended by [1033](1033-d.md)" if expected else "accepted"
+
+    assert row_of(A, text) == f"| [0001](0001-a.md) | A decision | {whole} |\n"
+    assert restated(row(A), text) == row_of(A, text)
+
+
 def test_a_new_row_of_a_record_without_heading_or_status_takes_its_name() -> None:
     assert row_of("0004-the-new-way.md", "Text.\n") == (
         "| [0004](0004-the-new-way.md) | The new way |  |\n"
@@ -609,6 +635,29 @@ def test_the_command_completes_the_index_as_the_release_does(
     assert main(["decisions", "--complete"], root=root) == 0
     assert "fixed" not in capsys.readouterr().out
     assert (root / "docs/decisions" / INDEX).read_text(encoding="utf-8") == index
+
+
+def test_the_complete_index_asks_for_the_number_that_the_check_takes() -> None:
+    # The index belongs to the project, so the update that changed the rule left the
+    # old one there (decision 1033); the release writes the words of the template.
+    told = (ROOT / "template/docs/decisions/README.md").read_text(encoding="utf-8")
+    old = "Copy [the template](0000-template.md) to the next free number"
+    [new] = [line for line in told.splitlines() if line.startswith("Copy [the")]
+    table = index_of(row(A))
+    rest = " and describe the decision in the pull request that makes it."
+
+    def complete(line: str) -> str:
+        return fixed(f"{line}\n\n{table}", [INDEX, A], lambda _: "", complete=True)
+
+    assert complete(old + rest) == f"{new}\n\n{table}"
+    # With words of the project's own behind it, and a link to the template on GitHub.
+    link = "https://github.com/o/r/blob/main/docs/decisions/0000-template.md"
+    moved = new.removesuffix(rest).replace("0000-template.md", link)
+    assert complete(f"{old.replace('0000-template.md', link)}, and more.") == (
+        f"{moved} and more.\n\n{table}"
+    )
+    # Only the release writes it: the fix of the index leaves the words alone.
+    assert fixed(f"{old}{rest}\n\n{table}", [INDEX, A], lambda _: "").startswith(old)
 
 
 def test_the_command_takes_either_the_fix_or_the_complete_index(
@@ -935,6 +984,14 @@ def test_the_issues_that_a_description_closes_are_those_that_github_closes() -> 
     )
     assert closed_issues(description) == {1033, 12, 7, 8, 9, 10}
     assert closed_issues("") == set()
+
+
+def test_the_example_of_the_template_closes_no_issue() -> None:
+    # Its text names the issues "with Fixes #123", which nobody has to take out.
+    template = (ROOT / ".github/pull_request_template.md").read_text(encoding="utf-8")
+    assert "Fixes #123" in template
+    assert closed_issues(template) == set()
+    assert closed_issues(f"{template}\nFixes #7 <!-- closes #8") == {7}
 
 
 def test_an_issue_named_with_its_repository_counts_only_for_that_one() -> None:

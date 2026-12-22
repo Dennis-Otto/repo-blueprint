@@ -1,9 +1,11 @@
-"""Tests of .github/github_anchors.py, the anchors of the headings of the website.
+"""Tests of .github/github_anchors.py, the anchors of the headings of the website and
+its lists.
 
 The headings are rendered with the Markdown extensions of .github/mkdocs-blueprint.yml,
 and GitHub's anchors come from GitHub itself: its renderer, POST /markdown in the mode
 markdown, gave these ids (user-content-...) on 2026-11-23, and the tables of
-https://github.com/Dennis-Otto/repo-blueprint/issues/1117 have the same.
+https://github.com/Dennis-Otto/repo-blueprint/issues/1117 have the same. GitHub's
+renderer gave the items of the lists on 2026-12-22 in the same way.
 """
 
 from __future__ import annotations
@@ -13,6 +15,7 @@ import importlib.util
 import re
 import subprocess
 import sys
+from html.parser import HTMLParser
 from pathlib import Path
 from types import ModuleType
 from typing import Any, ClassVar
@@ -282,6 +285,119 @@ def test_only_the_title_of_an_emoji_counts() -> None:
     assert ids(picture) == ["pic--end"]
     long = website_markdown(**{"pymdownx.emoji": {"title": "long"}})
     assert ids("## Emoji :dart: dart\n", long) == ["emoji--dart"]
+
+
+# What GitHub shows of each list: every item with its level and its text.
+LISTS = {
+    "a list in a list, two columns further in": (
+        "- a\n  - b\n    - c\n- d\n",
+        [(1, "a"), (2, "b"), (3, "c"), (1, "d")],
+    ),
+    "a list in the item of a number, three columns further in": (
+        "1. a\n   - b\n   - c\n2. d\n   1. e\n",
+        [(1, "a"), (2, "b"), (2, "c"), (1, "d"), (2, "e")],
+    ),
+    "four columns, as Python-Markdown asks for": (
+        "- a\n    - b\n        - c\n- d\n",
+        [(1, "a"), (2, "b"), (3, "c"), (1, "d")],
+    ),
+    "markers with more spaces, one of them before code": (
+        "-   a\n    - b\n-      c\n- d\n",
+        [(1, "a"), (2, "b"), (1, "c"), (1, "d")],
+    ),
+    "a paragraph, code and a picture in an item, which don't end its list": (
+        "- a\n\n  More of a.\n- b\n\n  ```sh\n  - no item\n  ```\n\n- c\n\n"
+        '  <picture>\n    <img src="c.png" alt="c">\n  </picture>\n\n  More of c.\n'
+        "- d\n",
+        [(1, "a More of a."), (1, "b - no item"), (1, "c More of c."), (1, "d")],
+    ),
+    "an item after one further in": (
+        "1. a\n\n   More of a:\n   - b\n\n   - c\n2. d\n",
+        [(1, "a More of a:"), (2, "b"), (2, "c"), (1, "d")],
+    ),
+    "a list right after a paragraph": (
+        "Text:\n- a\n- b\n",
+        [(1, "a"), (1, "b")],
+    ),
+    "a year at the start of a line": ("It began in\n1986. A year.\n", []),
+    "a line that continues its item from further out": (
+        "- a\n  - b\nmore of b\n\nText.\n",
+        [(1, "a"), (2, "b more of b")],
+    ),
+    "a rule between two lists": (
+        "- a\n\n- - -\n\n* b\n",
+        [(1, "a"), (1, "b")],
+    ),
+    "code in an item": (
+        "- a\n\n      - no item\n\n  - b\n",
+        [(1, "a - no item"), (2, "b")],
+    ),
+}
+
+
+class Items(HTMLParser):
+    """The items of the lists of a page, each with its level and its own text."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.level = 0
+        self.open: list[int] = []
+        self.found: list[tuple[int, str]] = []
+
+    def handle_starttag(self, tag: str, attrs: Any) -> None:
+        if tag in ("ul", "ol"):
+            self.level += 1
+        elif tag == "li":
+            self.open.append(len(self.found))
+            self.found.append((self.level, ""))
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in ("ul", "ol"):
+            self.level -= 1
+        elif tag == "li":
+            level, text = self.found[self.open[-1]]
+            self.found[self.open.pop()] = (level, " ".join(text.split()))
+
+    def handle_data(self, data: str) -> None:
+        if self.open:
+            level, text = self.found[self.open[-1]]
+            self.found[self.open[-1]] = (level, text + data)
+
+
+def items(text: str) -> list[tuple[int, str]]:
+    """The items of the lists of the page, as the website shows them."""
+    reader = Items()
+    reader.feed(WEBSITE.reset().convert(text))
+    return reader.found
+
+
+@pytest.mark.parametrize(("page", "github"), LISTS.values(), ids=LISTS)
+def test_a_list_nests_as_github_nests_it(
+    page: str, github: list[tuple[int, str]]
+) -> None:
+    assert items(page) == github
+
+
+def test_a_list_nests_in_the_blocks_that_only_the_website_has() -> None:
+    # An admonition, a tab and a footnote, whose content is four columns further in.
+    listed = "    - a\n      - b\n"
+    for opener in ("!!! note", '??? note "Notes"', '=== "Linux"', "Text.[^1]\n\n[^1]:"):
+        levels = {text: level for level, text in items(f"{opener}\n\n{listed}")}
+        assert levels["b"] == levels["a"] + 1, opener
+    # Also in an item, and a line after such a block is outside of it.
+    page = f"- c\n\n  !!! note\n\n{listed}\n- d\n"
+    page = page.replace(listed, "      - a\n        - b\n")
+    assert items(page) == [(1, "c Note"), (2, "a"), (3, "b"), (1, "d")]
+
+
+def test_a_page_without_a_list_in_a_list_stays_as_it_is() -> None:
+    lists = anchors.GitHubLists(WEBSITE)
+    for page in (
+        "# Title\n\nText\n  further in.\n\n    code\n    - no item\n\n  Text.",
+        "- a\n- b\n\n    More of b.\n\n1. c\n2. d\nmore of d",
+        '=== "One"\n\n    Text.\n\n    - a\n\n=== "Two"\n\n    Text.\n\nText.',
+    ):
+        assert lists.run(page.split("\n")) == page.split("\n")
 
 
 def test_the_website_names_the_extension_and_puts_its_folder_on_the_path() -> None:

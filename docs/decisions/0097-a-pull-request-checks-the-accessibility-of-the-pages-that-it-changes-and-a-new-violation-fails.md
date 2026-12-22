@@ -1,6 +1,6 @@
 # A pull request checks the accessibility of the pages that it changes, and a new violation fails
 
-- Status: accepted, amended by [0113](0113-the-accessibility-check-opens-every-page-as-a-phone-shows-it.md), which doubles the time of a run of every page and raises its limits
+- Status: accepted, amended by [0113](0113-the-accessibility-check-opens-every-page-as-a-phone-shows-it.md), which doubles the time of a run of every page and raises its limits, and by [1458](1458-a-merge-takes-no-runner-for-what-its-pull-request-showed.md), with which a push to `main` opens only the pages that differ as well, and a stylesheet, a script or an accepted violation counts for its pages alone
 - Date: 2026-11-01
 
 ## Context
@@ -32,7 +32,7 @@ Option 3 for both.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/diagrams/which-pages-the-accessibility-check-opens.dark.svg">
-  <img src="../images/diagrams/which-pages-the-accessibility-check-opens.svg" alt="Which pages the accessibility check opens: A push to main and the run of each week open every page and keep a digest of the website in the cache. A pull request restores that digest. Without one, or when a stylesheet, a script, mkdocs.yml, the accepted violations or the tools differ, it opens every page, and otherwise only the pages that differ. A serious or critical violation that .github/a11y-accepted.toml doesn't accept fails the check docs.">
+  <img src="../images/diagrams/which-pages-the-accessibility-check-opens.svg" alt="Which pages the accessibility check opens: The run of each week opens every page. A pull request and a push to main restore the digest that main keeps in the cache. Without one, or when mkdocs.yml or the tools of the check differ, they open every page, and otherwise only the pages that differ, with their stylesheets, scripts and accepted violations; a push to main also opens those that failed there before. Every run on main keeps a new digest. A serious or critical violation that .github/a11y-accepted.toml doesn't accept fails the check docs.">
 </picture>
 
 - **A digest of what was built.** `--write-digest` writes `site-digest.json`: the sha256 of each page without the date of its last change, and of what every page shares: the stylesheets and scripts of the website, `mkdocs.yml`, `.github/mkdocs-blueprint.yml`, `.github/a11y-accepted.toml`, `check.mjs` and the lock file of its tools. Two builds of the same files differ in nothing else, and one changed page changes one digest. A new axe-core may find more on any page, so it opens them all, and a Renovate pull request fails before its update reaches `main`.

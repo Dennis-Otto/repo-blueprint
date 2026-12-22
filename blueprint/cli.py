@@ -115,6 +115,7 @@ from blueprint.fixes import (
     report_kept,
     run_until_done,
     suggest,
+    waits_for,
     watched,
     writes_in,
 )
@@ -138,7 +139,7 @@ from blueprint.outage import (
     sit_out,
     unreachable,
 )
-from blueprint.overrides import write_overrides
+from blueprint.overrides import unexpected_version, write_overrides
 from blueprint.ownership import check as ownership_check
 from blueprint.pages import (
     BLOCK_WORDS,
@@ -176,7 +177,7 @@ from blueprint.site_check import check as check_site
 from blueprint.site_check import map_rule
 from blueprint.stale_runs import cancel_stale_runs
 from blueprint.unreleased import close_unreleased
-from blueprint.update import SOURCE, Outdated, update_pull_request
+from blueprint.update import SOURCE, Outdated, gh, update_pull_request
 from blueprint.vex import openvex
 from blueprint.workflows import COMMAND as REGISTER_COMMAND
 from blueprint.workflows import (
@@ -1016,6 +1017,7 @@ def fix_bot_command(
                 arguments.folder,
                 downloader(api, repo),
                 workflows,
+                waits=waits_for(arguments.event, number),
             )
             decided = plan(
                 api,
@@ -1458,9 +1460,8 @@ def advisories_command(arguments: argparse.Namespace, root: Path) -> int:
         )
     # Only a note: the job dependabot alerts of the Release workflow warns and opens
     # the issue.
-    day = dependabot.today()
-    for soon in ending.ending(ending.dated(root), day):
-        print(f"Ends soon: {ending.line(soon, day)}")
+    for soon in ending.lines(root, dependabot.today()):
+        print(f"Ends soon: {soon}")
     return 0
 
 
@@ -1498,7 +1499,18 @@ def release_command(
     api: Api, repo: str, arguments: argparse.Namespace, root: Path
 ) -> int:
     """Whether the release pull request merges itself in this run of the release bot,
-    into the file of the step, with the notice of the daily release (decision 0180)."""
+    into the file of the step, with the notice of the daily release (decision 0180); or
+    whether its version is one that a release may have, before anything else happens."""
+    if arguments.action == "version":
+        pull, problem = unexpected_version(api, repo, root)
+        if pull is None:
+            print("The version of the release pull request follows from the last one.")
+            return 0
+        if pull.get("auto_merge") is not None:
+            number = str(pull["number"])
+            gh(api, "pr", "merge", number, "--repo", repo, "--disable-auto")
+        print(f"::error title=The version of the release::{escape_data(problem)}")
+        return 1
     workflow = root / ".github/workflows/release.yml"
     time = schedule_time(
         workflow.read_text(encoding="utf-8") if workflow.is_file() else ""
@@ -2572,6 +2584,53 @@ def add_settings_parsers(
     )
 
 
+def add_release_parsers(
+    commands: argparse._SubParsersAction[argparse.ArgumentParser],
+) -> None:
+    """What the release bot asks about the release pull request."""
+    release_parser = commands.add_parser(
+        "release", help="the release pull request, for the release bot"
+    )
+    release_actions = release_parser.add_subparsers(dest="action", required=True)
+    dependency_parser = release_actions.add_parser(
+        "dependency-only",
+        help="whether the release pull request merges itself as a release of "
+        "dependency updates, by the commits since the last release (decision 0087)",
+    )
+    dependency_parser.add_argument(
+        "--event",
+        required=True,
+        help="the event of the run of the release bot, such as schedule or push",
+    )
+    dependency_parser.add_argument(
+        "--output",
+        required=True,
+        help="the file to write merge=true or merge=false into",
+    )
+    dependency_parser.add_argument(
+        "--merge",
+        default="",
+        help="the variable RELEASE_MERGE: daily merges every release once a day "
+        "(decision 0180); any other value leaves it to the maintainer",
+    )
+    dependency_parser.add_argument(
+        "--actor",
+        default="",
+        help="who started the run, GITHUB_TRIGGERING_ACTOR: a run that a bot started "
+        "by hand keeps to the day, as the daily run does",
+    )
+    dependency_parser.add_argument(
+        "--notice",
+        help="the file to write the comment into that says in the release pull "
+        "request when it goes, with RELEASE_MERGE daily; empty otherwise",
+    )
+    release_actions.add_parser(
+        "version",
+        help="fail when the version of the release pull request neither follows from the "
+        "last one nor was set by someone who belongs to the repository",
+    )
+
+
 def add_changelog_parsers(
     commands: argparse._SubParsersAction[argparse.ArgumentParser],
 ) -> None:
@@ -2619,42 +2678,6 @@ def add_changelog_parsers(
         "--dry-run",
         action="store_true",
         help="only say which issues the bot would close",
-    )
-    release_parser = commands.add_parser(
-        "release", help="the release pull request, for the release bot"
-    )
-    release_actions = release_parser.add_subparsers(dest="action", required=True)
-    dependency_parser = release_actions.add_parser(
-        "dependency-only",
-        help="whether the release pull request merges itself as a release of "
-        "dependency updates, by the commits since the last release (decision 0087)",
-    )
-    dependency_parser.add_argument(
-        "--event",
-        required=True,
-        help="the event of the run of the release bot, such as schedule or push",
-    )
-    dependency_parser.add_argument(
-        "--output",
-        required=True,
-        help="the file to write merge=true or merge=false into",
-    )
-    dependency_parser.add_argument(
-        "--merge",
-        default="",
-        help="the variable RELEASE_MERGE: daily merges every release once a day "
-        "(decision 0180); any other value leaves it to the maintainer",
-    )
-    dependency_parser.add_argument(
-        "--actor",
-        default="",
-        help="who started the run, GITHUB_TRIGGERING_ACTOR: a run that a bot started "
-        "by hand keeps to the day, as the daily run does",
-    )
-    dependency_parser.add_argument(
-        "--notice",
-        help="the file to write the comment into that says in the release pull "
-        "request when it goes, with RELEASE_MERGE daily; empty otherwise",
     )
     beta_parser = commands.add_parser(
         "beta", help="the notes of a beta of the next release, for the release bot"
@@ -2801,8 +2824,8 @@ def add_ownership_parser(
         "--parts-diff",
         type=Path,
         help="the file with the git diff of the files with parts of the project, "
-        "CONTRIBUTING.md and SUPPORT.md: a change that stays between the two marked "
-        "lines of one of their parts belongs to the project",
+        "such as CONTRIBUTING.md: a change that stays between the two marked lines of "
+        "one of their parts belongs to the project",
     )
     parser.add_argument("--branch", default="", help="the head branch")
     parser.add_argument("--head-repo", default="", help="the repository of the branch")
@@ -3798,6 +3821,7 @@ def parser() -> argparse.ArgumentParser:
     for add in (
         add_settings_parsers,
         add_changelog_parsers,
+        add_release_parsers,
         add_update_parsers,
         add_coach_parsers,
         add_ownership_parser,

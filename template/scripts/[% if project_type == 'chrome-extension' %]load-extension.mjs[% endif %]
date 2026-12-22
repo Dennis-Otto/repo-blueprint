@@ -100,7 +100,8 @@ let next = 0;
 const waiting = new Map();
 socket.addEventListener("message", ({ data }) => {
   const answer = JSON.parse(data);
-  waiting.get(answer.id)?.(answer);
+  const done = waiting.get(answer.id);
+  if (typeof done === "function") done(answer);
   waiting.delete(answer.id);
 });
 const send = (method, params = {}, sessionId = undefined) =>

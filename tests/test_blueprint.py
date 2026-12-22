@@ -30,10 +30,12 @@ from blueprint.checklist import (
     NO_RELEASE_APP,
     RELEASE_APP_PERMISSIONS,
     Step,
+    applied_step,
     best_practices,
     bot_tools_allowed,
     change_answer,
     checklist,
+    describe_steps,
     moved_step,
     release_app_name,
     renovate,
@@ -51,6 +53,7 @@ from blueprint.settings import (
     ConfigError,
     Drift,
     Plan,
+    Refused,
     Reviews,
     Settings,
     actions_that_run,
@@ -66,11 +69,14 @@ from blueprint.settings import (
     check_labels,
     check_pages,
     check_security,
+    check_variables,
     code_scanning_tools,
+    describe,
     fitted,
     line_of,
     load_labels,
     main_ruleset,
+    major_tag_ruleset,
     merge,
     read_plan,
     references,
@@ -796,6 +802,9 @@ class FakeGitHub:
             environment["policy"] = body["deployment_branch_policy"]
             # GitHub lets administrators bypass the rules unless the write says no.
             environment["bypass"] = body.get("can_admins_bypass", True)
+            # A write sets every rule: whether GitHub keeps one that the write leaves
+            # out, its documentation doesn't say.
+            environment["rules"] = self.protection_rules(body)
         if name not in self.environments:
             return 404, {"message": "Not Found"}
         answer = {
@@ -804,7 +813,31 @@ class FakeGitHub:
         }
         if "bypass" in self.environments[name]:
             answer["can_admins_bypass"] = self.environments[name]["bypass"]
+        if "rules" in self.environments[name]:
+            answer["protection_rules"] = self.environments[name]["rules"]
         return 200, answer
+
+    @staticmethod
+    def protection_rules(body: Any) -> list[dict[str, Any]]:
+        """The rules of an environment as GitHub answers them after a write."""
+        rules: list[dict[str, Any]] = [{"id": 1, "type": "branch_policy"}]
+        if body.get("wait_timer"):
+            rules.append(
+                {"id": 2, "type": "wait_timer", "wait_timer": body["wait_timer"]}
+            )
+        if body.get("reviewers"):
+            rules.append(
+                {
+                    "id": 3,
+                    "type": "required_reviewers",
+                    "prevent_self_review": body.get("prevent_self_review", False),
+                    "reviewers": [
+                        {"type": item["type"], "reviewer": {"id": item["id"]}}
+                        for item in body["reviewers"]
+                    ],
+                }
+            )
+        return rules
 
     def branch_policy(
         self, method: str, body: Any, name: str, number: str | None
@@ -1111,11 +1144,19 @@ def test_a_write_that_github_answers_with_404_is_refused_with_the_hint(
 
 
 @pytest.mark.parametrize(
-    ("path", "part", "permissions"),
+    ("path", "refused", "permissions"),
     [
         # GitHub writes an environment with Administration, not with Environments.
-        ("environments/release", "environments", "permission Administration"),
-        ("pages", "pages", "permissions Administration and Pages"),
+        (
+            "environments/release",
+            "  environment release: refused: GitHub answered 403",
+            "permission Administration",
+        ),
+        (
+            "pages",
+            "the pages could not be applied: GitHub answered 403",
+            "permissions Administration and Pages",
+        ),
     ],
 )
 def test_the_hint_names_each_permission_that_the_write_needs(
@@ -1123,7 +1164,7 @@ def test_the_hint_names_each_permission_that_the_write_needs(
     root: Path,
     capsys: pytest.CaptureFixture[str],
     path: str,
-    part: str,
+    refused: str,
     permissions: str,
 ) -> None:
     github.fail[("PUT", f"repos/{REPO}/{path}")] = 403
@@ -1132,7 +1173,7 @@ def test_the_hint_names_each_permission_that_the_write_needs(
     assert run(github, root, "settings", "apply") == 2
 
     err = capsys.readouterr().err
-    assert f"the {part} could not be applied: GitHub answered 403" in err
+    assert refused in err
     assert f"the token may lack the {permissions} (read and write)" in err
 
 
@@ -1229,8 +1270,59 @@ def test_a_label_that_github_refuses_is_reported(
     assert run(github, root, "settings", "apply") == 2
 
     err = capsys.readouterr().err
-    assert "the labels could not be applied: GitHub answered 422" in err
+    assert "GitHub refused some of the labels, and took the others:\n" in err
+    assert "  label release: refused: GitHub answered 422" in err
     assert "permission" not in err
+
+
+def test_a_refused_label_keeps_no_other_from_being_set(
+    github: FakeGitHub, capsys: pytest.CaptureFixture[str]
+) -> None:
+    color = {"color": "0e8a16", "description": ""}
+    want = {"area/docs": color, "bug": color, "chore": color}
+    github.labels = {"bug": {"color": "000000", "description": ""}}
+    github.fail[("PATCH", f"repos/{REPO}/labels/bug")] = 422
+    api = Api(github)
+
+    with pytest.raises(Refused) as refused:
+        apply_labels(api, REPO, want, check_labels(api, REPO, want))
+
+    assert [item for item, _ in refused.value.outcomes] == [
+        "label area/docs",
+        "label bug",
+        "label chore",
+    ]
+    assert refused.value.outcomes[1][1].startswith("refused: GitHub answered 422")
+    assert set(github.labels) == {"area/docs", "bug", "chore"}
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        ('[[label]]\ncolor = "0e8a16"\n', r"each \[\[label\]\] needs a name"),
+        ('[label]\nname = "bug"\n', r"each \[\[label\]\] needs a name"),
+        ('[[label]]\nname = "bug"\n', r"the label bug needs a color .* not None"),
+        (
+            '[[label]]\nname = "bug"\ncolor = "#0e8a16"\n',
+            r"digits without #, such as \"0e8a16\", not '#0e8a16'",
+        ),
+        (
+            f'[[label]]\nname = "bug"\ncolor = "0e8a16"\ndescription = "{"x" * 101}"\n',
+            r"the description of the label bug is a text of 100 characters at most",
+        ),
+        (
+            '[[label]]\nname = "bug"\ncolor = "0e8a16"\ndescription = 1\n',
+            r"the description of the label bug is a text",
+        ),
+    ],
+)
+def test_a_label_that_github_would_refuse_is_an_error_of_labels_toml(
+    tmp_path: Path, text: str, message: str
+) -> None:
+    path = tmp_path / "labels.toml"
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(ConfigError, match=rf"labels\.toml: .*{message}"):
+        load_labels(path)
 
 
 def test_rulesets_beyond_the_first_page_are_found(
@@ -2008,7 +2100,10 @@ def test_a_switch_whose_write_github_refused_is_no_notice(
     assert run(github, root, "settings", "apply") == 2
 
     captured = capsys.readouterr()
-    assert "the security could not be applied: GitHub answered 403" in captured.err
+    assert "GitHub refused some of the security switches, and took the" in captured.err
+    assert (
+        "security.secret_scanning_non_provider_patterns: refused: GitHub answered 403"
+    ) in captured.err
     assert "fails nothing" not in captured.out
     assert (
         "security.secret_scanning_non_provider_patterns: GitHub has false"
@@ -3374,6 +3469,43 @@ def test_the_reviews_of_main_are_checked(root: Path, branch: str, message: str) 
         Settings.load(root / ".github/repository.toml")
 
 
+def test_a_variable_without_quotes_is_the_text_that_github_keeps(
+    github: FakeGitHub, root: Path
+) -> None:
+    (root / ".github/repository.project.toml").write_text(
+        "[variables]\nRELEASE_AUTOMATION_APP_ID = 4739928\nBETA_CHANNEL = true\n"
+        "AUTOMERGE = false\n",
+        encoding="utf-8",
+    )
+    settings = Settings.load(root / ".github/repository.toml")
+
+    assert settings.variables["RELEASE_AUTOMATION_APP_ID"] == "4739928"
+    assert settings.variables["BETA_CHANNEL"] == "true"
+    assert settings.variables["AUTOMERGE"] == "false"
+    run(github, root, "settings", "apply")
+    assert github.variables["RELEASE_AUTOMATION_APP_ID"] == "4739928"
+    assert check_variables(Api(github), REPO, settings.variables) == []
+
+
+@pytest.mark.parametrize("value", ["1.5", '["a"]', "2026-12-22"])
+def test_a_variable_that_is_no_text_is_an_error_of_the_settings(
+    root: Path, value: str
+) -> None:
+    (root / ".github/repository.project.toml").write_text(
+        f"[variables]\nCHANNEL = {value}\n", encoding="utf-8"
+    )
+    with pytest.raises(ConfigError, match=r"CHANNEL of \[variables\] is a text in quo"):
+        Settings.load(root / ".github/repository.toml")
+
+
+def test_the_differences_show_the_letters_of_the_settings() -> None:
+    drift = [Drift("repository.description", "Für alle: \u2728", None)]
+    assert describe(drift) == (
+        "  repository.description: GitHub has null, the configuration wants "
+        '"Für alle: \u2728"'
+    )
+
+
 def test_a_variable_of_the_settings_wins_over_the_reviews(root: Path) -> None:
     path = root / ".github/repository.toml"
     path.write_text(
@@ -3855,6 +3987,33 @@ def creation_rulesets(github: FakeGitHub) -> list[dict[str, Any]]:
     ]
 
 
+def test_only_the_release_app_moves_the_major_tag_of_an_action(root: Path) -> None:
+    # An action has users that follow its major tag; nothing else has one.
+    assert "Major tag" not in {each["name"] for each in with_app_id(root).rulesets}
+    path = root / ".github/repository.project.toml"
+    path.write_text('[variables]\nPUBLISH_TO = "github-action"\n', encoding="utf-8")
+
+    settings = with_app_id(root)
+
+    major = settings.rulesets[-1]
+    assert major == major_tag_ruleset(4739928)
+    # Every tag of a version but those of the releases, which never move.
+    assert major["conditions"]["ref_name"] == {
+        "include": ["refs/tags/v*"],
+        "exclude": ["refs/tags/v*.*.*"],
+    }
+    assert {rule["type"] for rule in major["rules"]} == {
+        "creation",
+        "deletion",
+        "non_fast_forward",
+        "update",
+    }
+    assert [each["actor_id"] for each in major["bypass_actors"]] == [4739928]
+    # Without the release app, the token of the job moves it, so nothing keeps it out.
+    alone = with_app_id(root, "")
+    assert "Major tag" not in {each["name"] for each in alone.rulesets}
+
+
 def test_apply_lets_only_the_release_app_create_release_tags(
     github: FakeGitHub, root: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -4028,6 +4187,100 @@ def test_another_refusal_of_an_environment_stops_the_apply(
         apply_environments(
             Api(github), REPO, [Drift("environment release", "main only", "missing")]
         )
+
+
+def test_a_refused_environment_keeps_no_other_from_being_set(
+    github: FakeGitHub, root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    github.fail[("PUT", f"repos/{REPO}/environments/release")] = 403
+
+    assert run(github, root, "settings", "apply") == 2
+
+    assert set(github.environments) == {"pypi"}
+    err = capsys.readouterr().err
+    assert "GitHub refused some of the environments, and took the others:\n" in err
+    assert "  environment pypi: main only\n" in err
+
+
+def test_a_refused_switch_of_the_security_keeps_no_other_from_being_set(
+    github: FakeGitHub, root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The alerts go first, as the security updates need them.
+    github.fail[("PUT", f"repos/{REPO}/vulnerability-alerts")] = 403
+
+    assert run(github, root, "settings", "apply") == 2
+
+    assert github.switches["immutable-releases"]
+    analysis = github.repo["security_and_analysis"]
+    assert analysis["secret_scanning"] == {"status": "enabled"}
+    err = capsys.readouterr().err
+    assert "  security.dependabot_alerts: refused: GitHub answered 403" in err
+    assert "  security.immutable_releases: on\n" in err
+
+
+def test_the_approvals_and_the_wait_of_an_environment_stay(github: FakeGitHub) -> None:
+    # A repository that takes the blueprint may have an environment that asks for an
+    # approval, which the write of its branches must not take away.
+    rules = [
+        {"id": 1, "type": "branch_policy"},
+        {"id": 2, "type": "wait_timer", "wait_timer": 30},
+        {
+            "id": 3,
+            "type": "required_reviewers",
+            "prevent_self_review": True,
+            "reviewers": [
+                {"type": "User", "reviewer": {"id": 7}},
+                {"type": "Team", "reviewer": {"id": 8}},
+                # A person whose account is gone.
+                {"type": "User", "reviewer": None},
+            ],
+        },
+    ]
+    github.environments["release"] = {
+        "policy": None,
+        "branches": [],
+        "secrets": [],
+        "bypass": True,
+        "rules": rules,
+    }
+    api = Api(github)
+    drift = check_environments(api, REPO, {"release": {}})
+
+    for refuses in (0, 422):
+        github.refuses_bypass = refuses
+        apply_environments(api, REPO, drift)
+
+        release = github.environments["release"]
+        assert release["policy"] == MAIN_ONLY
+        assert release["rules"][:2] == rules[:2]
+        assert release["rules"][2]["prevent_self_review"] is True
+        assert release["rules"][2]["reviewers"] == [
+            {"type": "User", "reviewer": {"id": 7}},
+            {"type": "Team", "reviewer": {"id": 8}},
+        ]
+
+
+def test_an_environment_may_have_a_space_in_its_name() -> None:
+    calls: list[str] = []
+
+    def runner(
+        arguments: Sequence[str], body: str | None
+    ) -> subprocess.CompletedProcess[str]:
+        calls.append(next(part for part in arguments if part.startswith("repos/")))
+        missing = 'HTTP/2.0 404 Not Found\r\n\r\n{"message": "Not Found"}'
+        return subprocess.CompletedProcess(
+            arguments, 1, missing, "gh: Not Found (HTTP 404)"
+        )
+
+    drift = check_environments(
+        Api(runner), REPO, {"Production (EU)/a": {"secrets": ["KEY"]}}
+    )
+
+    assert calls[0] == f"repos/{REPO}/environments/Production%20%28EU%29%2Fa"
+    assert drift[0].setting == "environment Production (EU)/a"
+    assert drift[1].manual == (
+        f"gh secret set KEY --env 'Production (EU)/a' --repo {REPO}"
+    )
 
 
 def test_pages_that_build_from_a_branch_switch_to_the_workflow(
@@ -4221,6 +4474,13 @@ def test_an_error_of_github_that_stays_stops_the_request(waits: list[float]) -> 
         'Get "https://api.github.com/repos/x": context deadline exceeded',
         "read tcp: connection reset by peer",
         'Get "https://api.github.com/repos/x": unexpected EOF',
+        # What gh says when the lookup of the address fails, and how HTTP/2 breaks off.
+        "error connecting to api.github.com\n"
+        "check your internet connection or https://githubstatus.com",
+        'Get "https://api.github.com/repos/x": http2: server sent GOAWAY and closed '
+        "the connection; LastStreamID=1, ErrCode=NO_ERROR",
+        "stream error: stream ID 1; INTERNAL_ERROR; received from peer",
+        "dial tcp 140.82.112.6:443: connect: network is unreachable",
     ],
 )
 def test_a_call_without_an_answer_is_asked_again(
@@ -4231,6 +4491,45 @@ def test_a_call_without_an_answer_is_asked_again(
     assert Api(runner).get("repos/x") == {"id": 1}
     assert len(calls) == 2
     assert waits == [10]
+
+
+@pytest.mark.parametrize(
+    ("answer", "code", "said"),
+    [
+        (
+            "\x00error connecting to api.github.com\ncheck your internet connection",
+            1,
+            "GitHub gave no answer (error connecting to api.github.com), so gh tries "
+            "again in 10 seconds.\n",
+        ),
+        (
+            http(502, {"message": "Bad Gateway"}),
+            0,
+            "GitHub answered 502 (Bad Gateway), so gh tries again in 10 seconds.\n",
+        ),
+        (
+            http(503),
+            0,
+            "GitHub answered 503 (Service Unavailable), so gh tries again in 10 "
+            "seconds.\n",
+        ),
+    ],
+)
+@pytest.mark.parametrize("terminal", [True, False])
+def test_a_person_at_a_terminal_reads_why_a_command_waits(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    answer: str,
+    code: int,
+    said: str,
+    terminal: bool,
+) -> None:
+    monkeypatch.setattr(sys.stderr, "isatty", lambda: terminal)
+    runner, _ = answers(answer, http(200, {"id": 1}), codes=[code, 0])
+
+    assert Api(runner).get("repos/x") == {"id": 1}
+    # The log of a job stays as it is.
+    assert capsys.readouterr().err == (said if terminal else "")
 
 
 def test_a_call_that_never_gets_an_answer_means_github_is_unavailable(
@@ -5274,6 +5573,22 @@ def test_the_review_reads_a_flow_list_last_in_the_file_over_several_lines(
             "allow-dependencies-licenses: pkg:pypi/regex, 'pkg:pypi/snitun'\n",
             ["pkg:pypi/regex", "pkg:pypi/snitun"],
         ),
+        # That string in quotes, of either kind, or as a block of its own.
+        (
+            "allow-dependencies-licenses: 'pkg:pypi/regex, pkg:pypi/snitun' # ours\n",
+            ["pkg:pypi/regex", "pkg:pypi/snitun"],
+        ),
+        (
+            'allow-dependencies-licenses: "pkg:pypi/regex,pkg:pypi/snitun"\n',
+            ["pkg:pypi/regex", "pkg:pypi/snitun"],
+        ),
+        ("allow-dependencies-licenses: 'pkg:pypi/regex'\n", ["pkg:pypi/regex"]),
+        (
+            "allow-dependencies-licenses: >-\n  pkg:pypi/regex,\n\n  pkg:pypi/snitun\n"
+            "allow-licenses: [MIT]\n",
+            ["pkg:pypi/regex", "pkg:pypi/snitun"],
+        ),
+        ("allow-dependencies-licenses: |\n  pkg:pypi/regex\n", ["pkg:pypi/regex"]),
         ("allow-dependencies-licenses: []\n", []),
         # A block list at the indentation of its key.
         (
@@ -5602,6 +5917,54 @@ def test_one_badge_of_openssf_best_practices_leads_to_the_other(
     ]
 
 
+@pytest.mark.parametrize(
+    ("other", "done"),
+    [
+        (None, None),
+        # A setting that every plan offers is open, whatever the plan lacks beside it.
+        (Drift("variable PUBLISH_TO", "pypi", None), False),
+        (Drift("security.dependabot_alerts", True, False), False),
+        # What only a person sets has a step of its own.
+        (
+            Drift("secret KEY of release", "set", "missing", manual="gh secret set"),
+            None,
+        ),
+    ],
+    ids=["the plan alone", "a variable", "a switch", "a secret"],
+)
+def test_a_private_repository_lacks_more_than_its_plan(
+    other: Drift | None, done: bool | None
+) -> None:
+    drift = [
+        Drift("ruleset Protect main", "present", "missing"),
+        Drift("pages", "on", "off"),
+        *([other] if other else []),
+    ]
+
+    assert applied_step(drift, private=True).done is done
+    # A public repository has the rulesets and the website, whatever the plan.
+    assert applied_step(drift).done is False
+
+
+def test_a_step_that_is_done_says_nothing_more() -> None:
+    steps = [
+        Step("One", True, "how"),
+        Step("Two", False, "first\nsecond"),
+        Step("Three", None, "look"),
+        Step("Four", False),
+    ]
+
+    assert describe_steps(steps).splitlines() == [
+        "  ✔ One",
+        "  ✘ Two",
+        "      first",
+        "      second",
+        "  · Three",
+        "      look",
+        "  ✘ Four",
+    ]
+
+
 def test_the_checklist_leaves_a_switch_that_github_keeps_off_neutral(
     github: FakeGitHub,
     root: Path,
@@ -5675,29 +6038,36 @@ def test_the_checklist_tells_secrets_and_the_community_profile_apart(
 
 
 @pytest.mark.parametrize(
-    ("target", "text"),
+    ("target", "wanted"),
     [
-        ("npm", "Trusted publisher on npm"),
-        ("ghcr", "package of the image is public"),
-        ("hacs", "HACS default repositories"),
-        ("nextcloud-appstore", "App certificate"),
-        ("cloudflare-workers", "connected with Workers Builds"),
-        ("none", None),
+        ("pypi", ["Trusted publisher on PyPI"]),
+        ("npm", ["Trusted publisher on npm"]),
+        ("ghcr", ["package of the image is public"]),
+        ("hacs", ["Description and topics set", "HACS default repositories"]),
+        ("nextcloud-appstore", ["App certificate"]),
+        ("cloudflare-workers", ["connected with Workers Builds"]),
+        ("chrome-web-store", ["uploaded by hand", "sign-in without a stored secret"]),
+        ("installers", ["an installer tried by hand on each system"]),
+        # The release itself is the delivery of an action.
+        ("github-action", []),
     ],
 )
-def test_the_checklist_names_the_delivery(
-    github: FakeGitHub, root: Path, target: str, text: str | None
+def test_the_checklist_names_the_steps_of_the_delivery_and_no_others(
+    github: FakeGitHub, root: Path, target: str, wanted: list[str]
 ) -> None:
-    settings = Settings.load(root / ".github/repository.toml")
-    settings.variables["PUBLISH_TO"] = target
+    def texts(target: str) -> list[str]:
+        settings = Settings.load(root / ".github/repository.toml")
+        settings.variables["PUBLISH_TO"] = target
+        steps = checklist(Api(github), REPO, settings, root, reuse=lambda repo: False)
+        return [step.text for step in steps]
 
-    steps = checklist(Api(github), REPO, settings, root, reuse=lambda repo: False)
+    everyones = texts("none")
+    own = [text for text in texts(target) if text not in everyones]
 
-    texts = [step.text for step in steps]
-    if text is None:
-        assert len(texts) == 15
-    else:
-        assert any(text in step for step in texts)
+    assert len(own) == len(wanted)
+    assert all(part in text for part, text in zip(wanted, own, strict=True))
+    # Those of every repository stay, whatever it delivers.
+    assert [text for text in texts(target) if text not in own] == everyones
 
 
 def test_the_checklist_of_an_extension_asks_for_the_item_and_the_sign_in_of_the_store(
@@ -5797,9 +6167,9 @@ def test_the_checklist_names_the_command_that_registers_a_release_app(
     assert blueprint.bootstrap.SIGNING in lines[0]
     assert lines[1] == "python3 .github/blueprint.py app register"
     assert lines[2] == (
-        "The app gets read and write access to Actions, Administration, Checks, Commit"
+        "The app gets read and write access to Actions, Administration, Commit"
         " statuses, Contents, Dependabot alerts, Issues, Pages, Pull requests,"
-        " Variables and Workflows, read access to Environments and Secrets, and no"
+        " Variables and Workflows, read access to Checks and Environments, and no"
         " webhook. For an app that exists, such as for a further repository:"
         " python3 .github/blueprint.py app connect --key-file FILE"
     )
@@ -5981,6 +6351,20 @@ def test_the_checklist_links_the_mend_app_and_leaves_its_rule_to_the_blueprint(
     assert not [path for _, path in github.calls if path.startswith("users/")]
 
 
+def test_a_repository_that_took_the_mend_app_needs_no_release_app_for_it(
+    github: FakeGitHub, root: Path
+) -> None:
+    (root / ".copier-answers.yml").write_text(
+        "renovate_runner: mend\n", encoding="utf-8"
+    )
+
+    step = renovate(Api(github), REPO, root, no_app=True)
+
+    # The answer is given: nothing to change, only the app to install.
+    assert step == renovate(Api(github), REPO, root)
+    assert "--data renovate_runner=mend" not in step.how
+
+
 @pytest.mark.parametrize(
     ("app", "answers", "asked"),
     [
@@ -6006,9 +6390,10 @@ def test_the_checklist_asks_for_the_answer_of_an_app_that_only_the_settings_name
         assert "\n".join(change_answer(f"release_app={app}")) in how
 
 
-def test_the_release_app_has_every_permission_that_a_workflow_asks_for() -> None:
+def test_the_release_app_has_the_permissions_that_the_workflows_ask_for() -> None:
     granted = {key: access for _, key, access in RELEASE_APP_PERMISSIONS}
     rank = {"read": 1, "write": 2}
+    needed: dict[str, str] = {}
     for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
         text = path.read_text(encoding="utf-8")
         # An input of the token action, or the variable that the action reads alike
@@ -6023,6 +6408,9 @@ def test_the_release_app_has_every_permission_that_a_workflow_asks_for() -> None
                 continue
             assert key in granted, (path.name, key)
             assert rank[granted[key]] >= rank[access], (path.name, key)
+            needed[key] = max(needed.get(key, access), access, key=lambda a: rank[a])
+    # And none that no workflow asks for: the private key of the app opens them all.
+    assert needed == granted
     # The guide names the same permissions, in the item right after that of the app.
     lines = (ROOT / "docs/guide.md").read_text(encoding="utf-8").splitlines()
     at = next(n for n, line in enumerate(lines) if "**The release app**" in line)

@@ -48,6 +48,9 @@ from jinja2.exceptions import FilterArgumentError
 from jinja2.sandbox import SandboxedEnvironment
 from mypy import api as mypy_api
 from PIL import Image
+from prompt_toolkit.application import create_app_session
+from prompt_toolkit.input import create_pipe_input
+from prompt_toolkit.output import DummyOutput
 from shared import (
     BY_HAND,
     blueprint_environment,
@@ -813,14 +816,8 @@ TRIGGERS: dict[str, dict[str, Any]] = {
     # Only the release pull request and a run by hand build the installers, so a push
     # to main starts none (decision 1336).
     "installers.yml": {"pull_request": None},
-    "newest-node.yml": {
-        "push": {"branches": ["main"]},
-        "schedule": [{"cron": "40 3 * * 2"}],
-    },
-    "newest-php.yml": {
-        "push": {"branches": ["main"]},
-        "schedule": [{"cron": "55 3 * * 2"}],
-    },
+    "newest-node.yml": {"schedule": [{"cron": "40 3 * * 2,4,6"}]},
+    "newest-php.yml": {"schedule": [{"cron": "55 3 * * 2,4,6"}]},
     "properties.yml": {"schedule": [{"cron": "41 2 * * *"}]},
     "upstream.yml": {"schedule": [{"cron": "50 4 * * 3"}]},
 }
@@ -2604,7 +2601,10 @@ def keep_the_issue_of_a_bot(
         "report",
         step,
         answers=[
-            Answer(r"issue list --state open .*", f"{open_issue}\n"),
+            Answer(
+                r"api --paginate repos/o/r/issues\?state=open&per_page=100 --jq .*",
+                f"{open_issue}\n",
+            ),
             Answer(r"issue (create|edit|close) .*"),
         ],
         env=variables,
@@ -3030,6 +3030,45 @@ def test_every_area_of_the_forms_has_a_label(
     area = form.split("label: Area", 1)[1].split("validations:", 1)[0]
     for option in re.findall(r"^        - (.+)$", area, re.M):
         assert option in mapped or option == "Other", option
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_the_issue_assistant_hears_where_the_project_has_its_things(
+    projects: dict[str, Path], kind: str
+) -> None:
+    # The AI reads this text with each issue: every file and folder that it names is
+    # there, and a kind of the stack node has more than a package in src/.
+    project = projects[kind]
+    text = (project / ".github/issue-assistant/project.md").read_text(encoding="utf-8")
+    named = re.findall(r"`([\w./-]+(?:/|\.\w+))`", text)
+    assert {"README.md", "CHANGELOG.md"} <= set(named)
+    for path in named:
+        assert (project / path).exists(), path
+    versions = {
+        "chrome-extension": "extension/manifest.json",
+        "electron-app": "src/main/",
+        "cloudflare-worker": "wrangler.jsonc",
+    }
+    assert versions.get(kind, "README.md") in named
+
+
+def test_the_forms_promise_no_analysis_without_the_ai(
+    projects: dict[str, Path], tmp_path: Path
+) -> None:
+    without = render(
+        tmp_path / "project",
+        project_name="Demo Project",
+        description="A demo.",
+        project_type="generic",
+        issue_assistant_ai=False,
+    )
+    for name in ("bug_report.yml", "feature_request.yml"):
+        path = f".github/ISSUE_TEMPLATE/{name}"
+        promise = "Within a few minutes, the issue assistant posts a first analysis"
+        assert promise in (projects["generic"] / path).read_text(encoding="utf-8")
+        text = load_yaml((without / path).read_text(encoding="utf-8"))["body"][0]
+        assert "analysis" not in text["attributes"]["value"]
+        assert "The maintainer reads every issue ([" in text["attributes"]["value"]
 
 
 def test_someone_sets_every_label(projects: dict[str, Path]) -> None:
@@ -4000,6 +4039,18 @@ done >> "$CALLS"
     )
     assert result.returncode == 0, result.stderr
     return result.stdout, calls.read_text(encoding="utf-8").splitlines()
+
+
+def test_an_integration_is_validated_in_pull_requests_and_each_week_not_after_a_merge(
+    projects: dict[str, Path],
+) -> None:
+    # A merge holds the tree that its pull request was checked with, and this job keeps
+    # no baseline on main, unlike the tests, whose coverage a pull request is compared
+    # with (decision 0009).
+    ci = parse(workflows(projects["home-assistant"])["ci.yml"])
+    assert set(ci["on"]) == {"push", "pull_request", "schedule", "workflow_dispatch"}
+    assert condition_of(ci["jobs"]["home-assistant"]) == "github.event_name != 'push'"
+    assert "if" not in ci["jobs"]["check"]
 
 
 @pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
@@ -10802,6 +10853,19 @@ def test_secrets_stay_out_of_git(projects: dict[str, Path], kind: str) -> None:
         assert pattern in ignored, pattern
 
 
+@pytest.mark.parametrize("kind", KINDS)
+def test_what_coding_agents_keep_on_the_machine_stays_out_of_git(
+    projects: dict[str, Path], kind: str
+) -> None:
+    ignored = (projects[kind] / ".gitignore").read_text(encoding="utf-8").split("\n")
+    for pattern in (
+        "/.claude/settings.local.json",
+        "/.claude/worktrees/",
+        "/.playwright-mcp/",
+    ):
+        assert pattern in ignored, pattern
+
+
 def files_of_the_project() -> list[str]:
     """The patterns of _skip_if_exists in copier.yml: the files that belong to a
     project after its first copy, which an update never overwrites."""
@@ -10911,7 +10975,10 @@ AGENT_COMMANDS = {
         "`npx wrangler secret put NAME`",
     ],
     "container": ["docker run --rm demo-project:check --self-test"],
-    "generic": ["no build and no tests of its own"],
+    "generic": [
+        "The blueprint brings no build and no tests",
+        "in `scripts/check-project",
+    ],
 }
 
 
@@ -11039,6 +11106,9 @@ def test_the_step_of_a_project_annotates_what_the_pull_request_changes(
         ("CONTRIBUTING.md", ownership.RELEASES_END, "## Releases"),
         ("SUPPORT.md", ownership.SUPPORT_END, "## What happens with your issue"),
         ("SUPPORT.md", ownership.ISSUES_END, "## What happens with your issue"),
+        ("SECURITY.md", ownership.SECURITY_END, "## What happens next"),
+        ("GOVERNANCE.md", ownership.DECISIONS_END, "## Reviews"),
+        (".gitignore", ownership.IGNORED_END, "/.venv-docs/"),
     ],
 )
 @pytest.mark.parametrize(
@@ -11469,7 +11539,13 @@ def test_a_release_names_the_files_to_verify(projects: dict[str, Path]) -> None:
     # A project that no registry delivers verifies each asset, those of its own
     # scripts/release-assets.sh too, such as the zip of a browser extension.
     generic = security("generic")
-    assert "gh attestation verify <asset>" in generic
+    assert (
+        "--pattern 'demo-project.spdx.json'\ngh attestation verify demo-project.spdx.json"
+    ) in generic
+    # A name in < and > is a redirection of the shell, so no command holds one.
+    for kind in KINDS:
+        for block in re.findall(r"```sh\n(.*?)```", security(kind), re.DOTALL):
+            assert not re.search(r"<\w+>", block), kind
     assert "those that the project builds itself with `scripts/release-assets.sh`" in (
         generic
     )
@@ -12008,21 +12084,25 @@ def test_actionlint_knows_the_next_runner() -> None:
 
 
 @pytest.mark.parametrize("kind", KINDS)
-def test_actionlint_ignores_only_the_queue_of_the_issue_assistant(
+def test_actionlint_ignores_only_the_queue_of_three_workflows(
     projects: dict[str, Path], kind: str
 ) -> None:
     config = (projects[kind] / ".github/actionlint.yaml").read_text(encoding="utf-8")
     assert config == (ROOT / ".github/actionlint.yaml").read_text(encoding="utf-8")
-    # actionlint 1.7.12 doesn't know the queue of a concurrency group, which the issue
-    # assistant uses since 1.3.0: only that message, and only in its workflow.
-    paths = config[config.index("\npaths:\n") + 1 :]
-    assert paths.startswith(
-        "paths:\n  .github/workflows/issue-assistant.yml:\n    ignore:\n"
-    )
-    ignored = [
-        line.strip() for line in paths.splitlines() if line.strip().startswith("- ")
-    ]
-    assert ignored == ['- \'unexpected key "queue" for "concurrency" section\'']
+    # actionlint 1.7.12 doesn't know the queue of a concurrency group: only that
+    # message, and only in the workflows that have one. That of the issue assistant has
+    # an entry of its own, which install of the issue assistant looks for by its path
+    # and would write once more.
+    message = {"ignore": ['unexpected key "queue" for "concurrency" section']}
+    assert load_yaml(config)["paths"] == {
+        ".github/workflows/issue-assistant.yml": message,
+        ".github/workflows/{publish-store,release}.yml": message,
+    }
+    assert {
+        path.stem
+        for path in (ROOT / ".github/workflows").glob("*.yml")
+        if "\n  queue: max\n" in path.read_text(encoding="utf-8")
+    } == {"issue-assistant", "publish-store", "release"}
 
 
 @pytest.mark.parametrize("project", ["blueprint", *KINDS])
@@ -12798,8 +12878,7 @@ def test_a_package_that_publishes_nowhere_speaks_of_no_registry(
         assert word not in what_a_project_says_of_its_delivery(nowhere), word
     # The commands that hold for any asset, as for a project that has no package.
     security = (nowhere / "SECURITY.md").read_text(encoding="utf-8")
-    assert "--pattern '<asset>'" in security
-    assert "gh attestation verify <asset> --repo" in security
+    assert ".spdx.json'\ngh attestation verify " in security
     contributing = (nowhere / "CONTRIBUTING.md").read_text(encoding="utf-8")
     assert "creates the release with its SBOM and signed provenance." in contributing
     # Its social preview installs it from GitHub.
@@ -12824,6 +12903,61 @@ def test_a_package_that_publishes_nowhere_speaks_of_no_registry(
     assert registry not in settings(nowhere)["repository"]["topics"]
     answers = (nowhere / ".copier-answers.yml").read_text(encoding="utf-8")
     assert load_yaml(answers)["publish_package"] is False
+
+
+def test_a_python_package_that_publishes_nowhere_says_how_to_install_it(
+    tmp_path: Path, projects: dict[str, Path]
+) -> None:
+    # pip builds it from the tag of a release; no registry has it.
+    nowhere = package_that_publishes_nowhere(tmp_path, "python-package")
+    install = "pip install git+https://github.com/Dennis-Otto/demo-project@vX.Y.Z\n"
+    for project, said in ((nowhere, True), (projects["python-package"], False)):
+        readme = (project / "README.md").read_text(encoding="utf-8")
+        assert (f"## Installation\n\n```sh\n{install}```\n" in readme) is said
+        assert "Describe here how to use the project." not in readme
+
+
+@pytest.mark.parametrize(
+    ("homepage", "package", "project"),
+    [
+        (
+            "https://octo-org.github.io/demo-project/",
+            "https://octo-org.github.io/demo-project/",
+            "https://octo-org.github.io/demo-project/",
+        ),
+        (
+            "",
+            "https://github.com/octo-org/demo-project#readme",
+            "https://github.com/octo-org/demo-project",
+        ),
+    ],
+)
+def test_npm_and_pypi_link_the_website_of_a_package(
+    tmp_path: Path, homepage: str, package: str, project: str
+) -> None:
+    answers: dict[str, Any] = {
+        "owner": "octo-org",
+        "project_name": "Demo Project",
+        "description": "A demo",
+        "homepage": homepage,
+    }
+    node = render(
+        tmp_path / "node", only=["package.json"], project_type="node-package", **answers
+    )
+    manifest = json.loads((node / "package.json").read_text(encoding="utf-8"))
+    assert manifest["homepage"] == package
+    python = render(
+        tmp_path / "python",
+        only=["pyproject.toml"],
+        project_type="python-package",
+        **answers,
+    )
+    urls = tomllib.loads((python / "pyproject.toml").read_text(encoding="utf-8"))
+    assert urls["project"]["urls"]["Homepage"] == project
+    # Beside the website, both name the repository.
+    repository = "https://github.com/octo-org/demo-project"
+    assert manifest["repository"]["url"] == f"git+{repository}.git"
+    assert urls["project"]["urls"]["Repository"] == repository
 
 
 def test_a_node_package_that_publishes_nowhere_is_private(
@@ -13669,21 +13803,39 @@ def test_an_update_of_playwright_gives_npm_no_release_age(
     assert not [message for message in remapped if "before" in message]
 
 
-def group_of(rules: list[dict[str, Any]], name: str, dep_type: str) -> Any:
-    # The groupName of a minor update of the npm package `name` of the dependency type
-    # `dep_type`, from the rules of Renovate in their order; a rule with a match of
-    # another kind, such as of a file, is left out.
+def group_of(
+    rules: list[dict[str, Any]],
+    name: str,
+    dep_type: str,
+    datasource: str = "npm",
+    manager: str = "npm",
+    file: str = "package.json",
+) -> Any:
+    # The groupName of a minor update of the package `name` of the dependency type
+    # `dep_type` in `file`, from the rules of Renovate in their order; a rule with a
+    # match of another kind, such as of the name of a dependency, is left out.
     group = None
     for rule in rules:
         matches = {key for key in rule if key.startswith("match")}
         known = {"matchManagers", "matchDepTypes", "matchPackageNames"}
-        if matches - known - {"matchUpdateTypes"} or "groupName" not in rule:
+        known |= {"matchUpdateTypes", "matchDatasources", "matchFileNames"}
+        if matches - known or "groupName" not in rule:
             continue
-        if "npm" not in rule.get("matchManagers", ["npm"]):
+        if manager not in rule.get("matchManagers", [manager]):
+            continue
+        if datasource not in rule.get("matchDatasources", [datasource]):
             continue
         if dep_type not in rule.get("matchDepTypes", [dep_type]):
             continue
         if "minor" not in rule.get("matchUpdateTypes", ["minor"]):
+            continue
+        # As Renovate reads a list of patterns: one with ! must not match, and one
+        # without it has to when there are any.
+        files = rule.get("matchFileNames", [file])
+        wanted = [pattern for pattern in files if not pattern.startswith("!")]
+        if wanted and not any(fnmatch.fnmatchcase(file, item) for item in wanted):
+            continue
+        if any(fnmatch.fnmatchcase(file, item[1:]) for item in files if item[0] == "!"):
             continue
         patterns = rule.get("matchPackageNames", [name])
         if any(fnmatch.fnmatchcase(name, pattern) for pattern in patterns):
@@ -13729,6 +13881,38 @@ def test_playwright_leaves_the_group_of_the_npm_tools(
         "matchUpdateTypes": ["minor", "patch"],
         "groupName": "Playwright of the Electron apps",
     }
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_an_image_of_playwright_moves_with_the_package_that_drives_it(
+    projects: dict[str, Path], kind: str
+) -> None:
+    # An image holds the browsers of one release, which only the package of the same
+    # release starts: in two pull requests, each fails until the other one has merged,
+    # so four repositories wrote these groups by hand. Playwright for Python has
+    # releases that Node never had, so one group of both would never agree.
+    text = (projects[kind] / ".github/renovate-blueprint.json5").read_text("utf-8")
+    rules = renovate_rules(text)["packageRules"]
+
+    def image(name: str, file: str = "tests/e2e/run.sh") -> Any:
+        return group_of(rules, name, "", "docker", "custom.regex", file)
+
+    def package(name: str, *found: str) -> Any:
+        return group_of(rules, name, "devDependencies", *found)
+
+    for name in ("playwright", "playwright-core", "@playwright/test"):
+        assert package(name) == "Playwright", name
+    assert image("mcr.microsoft.com/playwright") == "Playwright"
+    lock = "tests/e2e/requirements-browser.txt"
+    python = package("playwright", "pypi", "pip-compile", lock)
+    assert python == "Playwright for Python"
+    assert image("mcr.microsoft.com/playwright/python") == python
+    # The picture of the blueprint comes with the Playwright of the blueprint, and any
+    # other image or tool stays in its group.
+    social = ".github/social-preview/Dockerfile"
+    assert image("mcr.microsoft.com/playwright/python", social) == "the images"
+    assert image("ghcr.io/paperless-ngx/paperless-ngx") == "the images"
+    assert package("pytest", "pypi", "pip-compile", lock) in (None, "the Python tools")
 
 
 # It asks Git for the files of the repository, which the copy of the mutation tests
@@ -14035,9 +14219,9 @@ def test_an_advisory_without_a_fix_is_accepted_alone_and_ends(config: str) -> No
 
 # The packages of the build of an Electron app whose advisories no version that its
 # tools ask for fixes yet (repo-blueprint#1232): tar 7 under electron-builder and
-# node-gyp, glob 7 under @electron/asar 3 and rimraf 2, and plist 3 under
-# app-builder-lib, @electron/osx-sign and @electron/universal.
-ELECTRON_ACCEPTED = ("tar", "glob", "plist")
+# node-gyp, and plist 3 under app-builder-lib, @electron/osx-sign and
+# @electron/universal.
+ELECTRON_ACCEPTED = ("tar", "plist")
 
 
 def test_the_build_of_an_electron_app_accepts_advisories_alone_and_for_a_month() -> (
@@ -15551,6 +15735,10 @@ def test_the_tests_of_a_nextcloud_app_run_in_a_new_random_order(
     assert root.get("beStrictAboutOutputDuringTests") == "true"
     assert root.get("failOnRisky") == "true"
     assert root.get("failOnPhpunitDeprecation") == "true"
+    # No limit of PHP on their memory, as in the CI: its own of 128 MB stops the tests
+    # of a larger app with their coverage on the machine of a contributor.
+    [limit] = root.findall("php/ini[@name='memory_limit']")
+    assert limit.get("value") == "-1"
     # How to run an order again, which PHPUnit names as it starts.
     contributing = (project / "CONTRIBUTING.md").read_text(encoding="utf-8")
     assert "`vendor/bin/phpunit --random-order-seed 1734`" in contributing
@@ -15781,10 +15969,13 @@ BLUEPRINTS = {
 }
 
 
-def run_the_release_step(tmp_path: Path, source: str) -> workflow_steps.StepResult:
+def run_the_release_step(
+    tmp_path: Path, source: str, *first: Answer
+) -> workflow_steps.StepResult:
     """The step of the blueprint bot that finds the release to update to, with the
     fake gh, which knows the releases of the blueprint and of a fork, and their names
-    as GitHub spells them."""
+    as GitHub spells them, and fails as gh does for a repository without a release;
+    the answers first come before those."""
     answers = [
         answer
         for name, tag in BLUEPRINTS.items()
@@ -15793,6 +15984,8 @@ def run_the_release_step(tmp_path: Path, source: str) -> workflow_steps.StepResu
             exact(
                 f"release view --repo {name} --json tagName --jq .tagName",
                 f"{tag}\n" if tag else "",
+                err="" if tag else "release not found\n",
+                code=0 if tag else 1,
             ),
         )
     ]
@@ -15807,8 +16000,9 @@ def run_the_release_step(tmp_path: Path, source: str) -> workflow_steps.StepResu
         "blueprint-update.yml",
         "update",
         "Find the latest published release of the blueprint",
-        answers=[*answers, not_found],
+        answers=[*first, *answers, not_found],
         files={".copier-answers.yml": f"_commit: v1.0.0\n_src_path: {source}\n"},
+        stubs={"sleep": workflow_steps.recording("sleep")},
     )
 
 
@@ -15873,6 +16067,46 @@ def test_the_blueprint_bot_needs_a_published_release(tmp_path: Path) -> None:
     assert "::error::The blueprint Someone/new has no published release" in (
         done.stdout
     )
+    assert done.stubbed == []
+
+
+@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+def test_the_blueprint_bot_asks_for_the_release_again_when_github_fails(
+    tmp_path: Path,
+) -> None:
+    # One 502 failed the weekly run, which mails the maintainer.
+    done = run_the_release_step(
+        tmp_path,
+        "gh:Someone/blueprint",
+        *(
+            Answer(call, err="HTTP 502: Bad Gateway\n", code=1, once=True)
+            for call in (
+                r"api repos/Someone/blueprint .*",
+                r"release view .*",
+                r"release view .*",
+            )
+        ),
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert done.outputs == {"source": "Someone/blueprint", "tag": "v0.3.0"}
+    assert done.stubbed == ["sleep 10", "sleep 10", "sleep 20"]
+
+
+@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+def test_the_blueprint_bot_fails_when_github_keeps_failing_the_release(
+    tmp_path: Path,
+) -> None:
+    done = run_the_release_step(
+        tmp_path,
+        "gh:Someone/blueprint",
+        Answer(r"release view .*", err="HTTP 502: Bad Gateway\n", code=1),
+    )
+
+    assert done.returncode == 1
+    assert done.stderr.count("HTTP 502") == 3
+    assert "no published release" not in done.stdout
+    assert done.outputs == {}
 
 
 @pytest.mark.parametrize("kind", KINDS)
@@ -16962,7 +17196,9 @@ def test_a_foreign_owner_gets_no_wiring_of_the_blueprint_owner(
     # Their own name, in the license and the governance.
     answers = load_yaml((project / ".copier-answers.yml").read_text("utf-8"))
     assert answers["author"] == "octo-org"
-    assert answers["sponsor"] == "octo-org"
+    # No sponsor button: most owners have no page on GitHub Sponsors.
+    assert answers["sponsor"] == ""
+    assert not (project / ".github/FUNDING.yml").exists()
     assert "maintained by octo-org" in (project / "GOVERNANCE.md").read_text("utf-8")
     # Their apps may lack the permission of the Dependabot alerts: a refused token is a
     # notice there, and fails the check only in the repositories of the blueprint's
@@ -17823,13 +18059,13 @@ def test_a_foreign_owner_names_a_release_app_of_their_own(tmp_path: Path) -> Non
         ),
         (
             {"owner": "octo-org", "renovate_runner": "hub"},
-            "The Renovate workflow of the blueprint runs only for the repositories of"
+            "Invalid choice for 'renovate_runner': it runs only for the repositories of"
             " Dennis-Otto",
         ),
         (
             {"owner": "Dennis-Otto", "renovate_runner": "mend"},
-            "The Renovate workflow of the blueprint already runs for every repository"
-            " of Dennis-Otto",
+            "Invalid choice for 'renovate_runner': the workflow of the blueprint (hub)"
+            " runs for every repository of Dennis-Otto already",
         ),
     ],
     ids=["no owner", "owner", "app", "client id", "app id", "hub", "not hub"],
@@ -17967,6 +18203,24 @@ def test_answers_that_would_break_a_file_are_refused(
             {"python_package": "py_2fa_helper", "ha_domain": "py_2fa_helper"},
         ),
         ("2FA Helper", "python-package", {"python_package": "py_2fa_helper"}),
+        # Letters of other languages in those that a name in code may have; they were
+        # left out: bersetzer, m-ller-caf and MLlerCaf.
+        (
+            "\u00dcbersetzer",
+            "python-package",
+            {"project_slug": "uebersetzer", "python_package": "uebersetzer"},
+        ),
+        (
+            "M\u00fcller Caf\u00e9",
+            "nextcloud-app",
+            {
+                "project_slug": "mueller-cafe",
+                "nextcloud_app_id": "mueller_cafe",
+                "nextcloud_namespace": "MuellerCafe",
+            },
+        ),
+        # The same letter as a u with a mark after it, as macOS writes names.
+        ("Cafe\u0301 M\u0142yn", "generic", {"project_slug": "cafe-mlyn"}),
         # One character, which the App Store doesn't take as an id.
         ("X", "generic", {"project_slug": "x"}),
         ("X", "python-package", {"project_slug": "x", "python_package": "x"}),
@@ -18001,6 +18255,107 @@ def test_the_defaults_of_a_name_pass_their_own_questions(
 
     answers = worker.answers.combined
     assert {question: answers[question] for question in expected} == expected
+
+
+DOWN = "\x1b[B"
+
+
+def answered(folder: Path, typed: Mapping[str, str], **data: str) -> dict[str, Any]:
+    """The answers of a person at the console: Copier asks each question that data
+    doesn't answer and gets the keys typed for it and Enter, which alone takes the
+    default. It writes no file."""
+    ask = copier_main.unsafe_prompt  # type: ignore[attr-defined]
+
+    def prompt(questions: list[dict[str, Any]], answers: Mapping[str, Any]) -> Any:
+        with (
+            create_pipe_input() as keys,
+            create_app_session(input=keys, output=DummyOutput()),
+        ):
+            keys.send_text(typed.get(questions[0]["name"], "") + "\r")
+            return ask(questions, answers=answers)
+
+    with (
+        warnings.catch_warnings(),
+        mock.patch.object(copier_main, "unsafe_prompt", prompt),
+    ):
+        warnings.simplefilter("ignore")
+        worker = run_copy(
+            str(Template.folder),
+            folder,
+            data={"description": "A demo.", **data},
+            vcs_ref="HEAD",
+            pretend=True,
+            quiet=True,
+        )
+    return dict(worker.answers.combined)
+
+
+def test_a_new_owner_names_their_release_app_at_the_console(tmp_path: Path) -> None:
+    # Copier checks the default of a question before it asks it: the empty default of
+    # the Client ID, which its own validator refuses, ended the copy in the middle of
+    # the questions, with every answer lost.
+    typed = {
+        "release_app": "octo-release",
+        "release_app_client_id": "Iv23liOcto",
+        "release_app_id": "12345",
+    }
+
+    answers = answered(
+        tmp_path / "project",
+        typed,
+        project_name="Demo",
+        project_type="generic",
+        owner="octo-org",
+    )
+
+    assert {name: answers[name] for name in typed} == typed
+    # Every other question with its default, by Enter alone.
+    assert answers["renovate_runner"] == "self"
+    assert answers["sponsor"] == ""
+
+
+def test_a_name_without_a_latin_letter_asks_for_the_name_of_the_repository(
+    tmp_path: Path,
+) -> None:
+    answers = answered(
+        tmp_path / "project",
+        {"project_name": "\u66f8\u985e\u540c\u671f", "project_slug": "shorui-sync"},
+        project_type="nextcloud-app",
+        owner="octo-org",
+    )
+
+    assert answers["project_name"] == "\u66f8\u985e\u540c\u671f"
+    assert answers["project_slug"] == "shorui-sync"
+    # The names in code come from the repository then.
+    assert answers["nextcloud_app_id"] == "shorui_sync"
+    assert answers["nextcloud_namespace"] == "ShoruiSync"
+
+
+@pytest.mark.parametrize(
+    ("owner", "keys", "runner"),
+    [
+        ("octo-org", "", "self"),
+        ("octo-org", DOWN, "mend"),
+        # Past the workflow of the blueprint, which runs for its owner alone: Copier
+        # takes a selected choice without asking the validator of the question, so
+        # Renovate never ran in the repository of anyone else who selected it.
+        ("octo-org", DOWN * 2, "self"),
+        (OWNER, "", "hub"),
+        (OWNER, DOWN, "hub"),
+    ],
+)
+def test_nobody_selects_a_renovate_that_isnt_for_them(
+    tmp_path: Path, owner: str, keys: str, runner: str
+) -> None:
+    answers = answered(
+        tmp_path / "project",
+        {"renovate_runner": keys},
+        project_name="Demo",
+        project_type="generic",
+        owner=owner,
+    )
+
+    assert answers["renovate_runner"] == runner
 
 
 def test_a_namespace_may_hold_underscores_as_those_of_nextcloud_do(
@@ -18318,12 +18673,13 @@ def test_a_template_cuts_parts_of_a_file_and_stops_when_they_are_gone(
 
 
 def moved(cron: str, slot: int) -> str:
-    """A cron of the blueprint in a slot of schedules: a weekly one as many days later,
-    and every one 8 minutes later for each, within its hour and never on the full one."""
+    """A cron of the blueprint in a slot of schedules: one of days of the week as many
+    days later, and every one 8 minutes later for each, within its hour and never on the full one."""
     minute, hour, day, month, weekday = cron.split(" ")
     minute = str((int(minute) - 1 + 8 * slot) % 59 + 1)
     if weekday != "*":
-        weekday = str((int(weekday) + slot) % 7)
+        days = sorted((int(each) + slot) % 7 for each in weekday.split(","))
+        weekday = ",".join(map(str, days))
     return " ".join([minute, hour, day, month, weekday])
 
 
@@ -18384,6 +18740,10 @@ def test_a_template_moves_each_schedule_of_a_workflow_into_the_slot_of_the_proje
     assert rendered(daily, 5) == daily.replace('"25 5', '"6 5').replace(
         '"10 */6', '"50 */6'
     )
+    # A schedule of several days of the week moves each of them.
+    thrice = workflow.replace('"47 4 * * 3"', '"25 3 * * 2,4,6"')
+    assert rendered(thrice, 0) == thrice
+    assert rendered(thrice, 3) == workflow.replace('"47 4 * * 3"', '"49 3 * * 0,2,5"')
     # A cron that the template can't move stops the render, rather than leaving the
     # times of the blueprint in a repository.
     message = (
@@ -18870,19 +19230,14 @@ def test_a_check_that_failed_for_good_starts_the_branch_bot() -> None:
         "REVIEWS": "${{ vars.REVIEWS_OF_MAIN }}",
         "NUMBER": "${{ github.event.workflow_run.pull_requests[0].number }}",
         "SHA": "${{ github.event.workflow_run.head_sha }}",
-        "INSTEAD": (
-            "the branch bot didn't start; its next run, after a merge or on its "
-            "schedule, merges what Renovate merges itself"
-        ),
+        "INSTEAD": "the branch bot didn't start",
     }
-    # It asks GitHub as every bot in bash does, and sits out an outage.
-    assert 'eval "$OUTAGE"' in start["run"]
     assert '"$REVIEWS" != on' in start["run"]
     assert "${{" not in start["run"]
     # A check that failed names its run, so that the bot moves its line on past it; one
     # that passed names none, as the bot then merges what passed.
     assert 'fields=(--field after="$RUN" --field attempt="$ATTEMPT")' in start["run"]
-    assert 'gh workflow run update-branches.yml "${fields[@]}"' in start["run"]
+    assert 'tried gh workflow run update-branches.yml "${fields[@]}"' in start["run"]
     assert job["steps"][-1]["name"] == WAIT_FOR_DOCKER
 
 
@@ -19325,7 +19680,7 @@ PARTS = {
         "dco",
         "ownership",
     ],
-    "conventional title": ["conventional title", "changelog"],
+    "conventional title": ["conventional title", "labels of the title", "changelog"],
     "home-assistant": ["hacs", "hassfest", "oldest-home-assistant"],
     "dependency-review": [
         "dependency-review",
@@ -19618,6 +19973,8 @@ def job_expression(condition: str) -> Callable[[dict[str, Any]], bool]:
     )
     python = python.replace("github.event.repository.default_branch", "'main'")
     python = python.replace("github.repository", "'owner/repo'")
+    # The head of the default branch, on which the bots after the checks run.
+    python = python.replace("github.sha", "run['main']")
     python = re.sub(
         r"github\.event\.workflow_run\.([\w.]+)",
         lambda found: f"run[{found[1]!r}]",
@@ -19644,6 +20001,7 @@ def run_of_a_check(**fields: Any) -> dict[str, Any]:
         "head_branch": "feat/x",
         "head_repository.full_name": "owner/repo",
         "heads": ["new"],
+        "main": "merged",
     } | fields
 
 
@@ -19673,9 +20031,38 @@ def test_a_run_of_a_replaced_commit_starts_no_job_after_the_checks(
     assert runs(fork)
     if name == "coach":
         assert not runs(run_of_a_check(event="push", heads=[]))
-    else:
-        # A run of main names no pull request either, and it stays as it was.
-        assert runs(run_of_a_check(event="push", head_branch="main", heads=[]))
+        return
+    # A run of main names no pull request either: the event names the head of main, so
+    # that a run which the push after it cancelled starts no job.
+    main = {"event": "push", "head_branch": "main", "heads": []}
+    assert runs(run_of_a_check(**main, main="new"))
+    assert not runs(run_of_a_check(**main, main="newer"))
+
+
+@pytest.mark.parametrize("project", ["blueprint", *KINDS])
+@pytest.mark.parametrize(
+    ("name", "check"), [("rerun", "CI (python)"), ("stopped", "CodeQL")]
+)
+def test_the_first_try_of_a_run_of_a_fork_is_its_second_attempt(
+    projects: dict[str, Path], project: str, name: str, check: str
+) -> None:
+    # GitHub holds each run of a pull request from a fork, and an approval starts it as
+    # its second attempt (decision 0099): with the first alone, no run of a fork ever
+    # got its one more try.
+    root = ROOT if project == "blueprint" else projects[project]
+    runs = job_expression(
+        condition_of(workflow_steps.job("after-checks.yml", name, root))
+    )
+    fork = {"heads": [], "head_repository.full_name": "someone/repo"}
+    failed = {"name": check, "conclusion": "failure"}
+    assert runs(run_of_a_check(**failed))
+    assert not runs(run_of_a_check(**failed, run_attempt=2))
+    assert runs(run_of_a_check(**failed, **fork))
+    assert runs(run_of_a_check(**failed, **fork, run_attempt=2))
+    assert not runs(run_of_a_check(**failed, **fork, run_attempt=3))
+    # A run of a schedule or by hand has no head to compare.
+    weekly = {"event": "schedule", "head_branch": "main", "heads": []}
+    assert runs(run_of_a_check(**failed, **weekly, main="newer"))
 
 
 @pytest.mark.parametrize("project", ["blueprint", *KINDS])
@@ -20014,7 +20401,8 @@ def test_the_bot_for_cancelled_checks_only_starts_the_runs_of_the_head_again() -
     main = (
         "(github.event.workflow_run.event == 'push' &&"
         " github.event.workflow_run.head_branch == github.event.repository.default_branch &&"
-        " github.event.workflow_run.head_repository.full_name == github.repository)"
+        " github.event.workflow_run.head_repository.full_name == github.repository &&"
+        " github.event.workflow_run.head_sha == github.sha)"
     )
     # A run for the head of a pull request; a run for a commit that a newer one replaced
     # starts no job at all, and a run from a fork asks GitHub in the step.
@@ -20047,6 +20435,16 @@ def test_the_bot_for_cancelled_checks_only_starts_the_runs_of_the_head_again() -
 CANCELLED_STEP = "Run the checks of the head of a pull request or of main again"
 
 
+def pulls_of(head: str) -> str:
+    """The call that asks GitHub for the open pull request of a branch, by its owner and
+    name. By the commit, GitHub names none from a fork: commits/SHA/pulls answered []
+    for each open pull request from a fork of cli/cli and copier-org/copier."""
+    return (
+        rf"api --method GET repos/o/r/pulls -f state=open -f head={re.escape(head)}"
+        r" -f per_page=100 --jq .+"
+    )
+
+
 def run_the_bot_for_cancelled_checks(
     tmp_path: Path,
     pull: str,
@@ -20058,8 +20456,9 @@ def run_the_bot_for_cancelled_checks(
     tests: str = "false",
     state: str = "completed 1",
     rerun: Answer | None = None,
+    held: str = "",
 ) -> tuple[list[str], str]:
-    # gh answers as the API does, after the filters of jq. With the head of main, the
+    # A run from a fork has the conclusion held at its first attempt. gh answers as the API does, after the filters of jq. With the head of main, the
     # run is one of a push to main.
     done = workflow_steps.run_step(
         tmp_path,
@@ -20067,7 +20466,8 @@ def run_the_bot_for_cancelled_checks(
         "cancelled",
         CANCELLED_STEP,
         answers=[
-            Answer(r"api repos/o/r/commits/abc1234def/pulls --jq .+", f"{pull}\n"),
+            Answer(pulls_of("someone:feature" if held else "o:feature"), f"{pull}\n"),
+            exact("api repos/o/r/actions/runs/5/attempts/1 --jq .conclusion", held),
             Answer(r"api repos/o/r/git/ref/heads/main --jq \.object\.sha", f"{head}\n"),
             Answer(
                 r"api repos/o/r/actions/workflows/3/runs\?head_sha=abc1234def"
@@ -20096,6 +20496,7 @@ def run_the_bot_for_cancelled_checks(
             "SHA": "abc1234def",
             "EVENT": "pull_request" if head is None else "push",
             "BRANCH": "feature" if head is None else "main",
+            "HEAD_REPO": "someone/r" if held else "o/r",
         },
     )
     assert done.returncode == 0, done.stderr
@@ -20198,6 +20599,27 @@ def test_the_bot_for_cancelled_checks_leaves_other_jobs_that_ran_out_of_time(
 
 
 @pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+@pytest.mark.parametrize(
+    ("held", "again"),
+    [
+        # A person approved the run, so its second attempt is its first try.
+        ("action_required", True),
+        # GitHub held no run of this fork: the second attempt is its one more try.
+        ("cancelled", False),
+    ],
+)
+def test_the_bot_for_cancelled_checks_tries_a_run_of_a_fork_once_more(
+    tmp_path: Path, held: str, again: bool
+) -> None:
+    calls, written = run_the_bot_for_cancelled_checks(
+        tmp_path, "136", "", OUT_OF_TIME, attempt=2, state="completed 2", held=held
+    )
+
+    assert ("run rerun 5 --failed" in calls) == again
+    assert ("for the head of #136 ran out of time" in written) == again
+
+
+@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
 @pytest.mark.parametrize("state", ["in_progress 2", "completed 2"])
 def test_the_bot_for_cancelled_checks_leaves_a_run_that_ran_again_already(
     tmp_path: Path, state: str
@@ -20263,6 +20685,7 @@ def cancelled_on_main(tmp_path: Path, *answers: Answer) -> workflow_steps.StepRe
             "SHA": "abc1234def",
             "EVENT": "push",
             "BRANCH": "main",
+            "HEAD_REPO": "o/r",
         },
         stubs={"sleep": workflow_steps.recording("sleep")},
     )
@@ -20531,6 +20954,63 @@ def test_the_bot_health_bot_acts_on_runs_of_the_default_branch_only() -> None:
         assert job["permissions"]["issues"] == "write", name
     dangerous = accepted_dangerous_triggers()
     assert "bot-health.yml" in dangerous
+
+
+@pytest.mark.parametrize("project", ["blueprint", *KINDS])
+@pytest.mark.parametrize(
+    ("end", "looks"),
+    [
+        # Hundreds of runs a day, of which hardly one has an issue to close.
+        ({"event": "push", "conclusion": "success"}, False),
+        ({"event": "workflow_run", "conclusion": "success"}, False),
+        # Every failure, and a job that may have run out of its time.
+        ({"event": "push", "conclusion": "failure"}, True),
+        ({"event": "workflow_run", "conclusion": "timed_out"}, True),
+        ({"event": "workflow_run", "conclusion": "cancelled"}, True),
+        ({"event": "push", "conclusion": "startup_failure"}, True),
+        # A second attempt that healed the run, and what comes a few times a day.
+        ({"event": "push", "conclusion": "success", "run_attempt": 2}, True),
+        ({"event": "schedule", "conclusion": "success"}, True),
+        ({"event": "workflow_dispatch", "conclusion": "success"}, True),
+        (
+            {
+                "name": "Release verification",
+                "event": "release",
+                "conclusion": "success",
+                "head_branch": "v1.2.3",
+            },
+            True,
+        ),
+        # As before: neither a run that did nothing nor one of a pull request.
+        ({"event": "schedule", "conclusion": "skipped"}, False),
+        ({"event": "pull_request", "conclusion": "failure"}, False),
+    ],
+)
+def test_a_pass_after_a_push_or_another_workflow_takes_no_runner_of_bot_health(
+    projects: dict[str, Path], project: str, end: dict[str, Any], looks: bool
+) -> None:
+    root = ROOT if project == "blueprint" else projects[project]
+    condition = condition_of(workflow_steps.job("bot-health.yml", "run", root))
+    event = "github.event_name == 'workflow_run'"
+    assert condition.startswith(f"{event} && ")
+    runs = job_expression(condition.replace(event, "True"))
+
+    assert runs(run_of_a_check(name="Release", head_branch="main") | end) is looks
+
+
+def test_a_workflow_whose_passes_the_nightly_look_leaves_out_has_a_schedule(
+    projects: dict[str, Path],
+) -> None:
+    # The nightly look doesn't count the runs of such a workflow that another one
+    # started, and their passes start no job of the bot, so the run of its schedule
+    # alone closes its issue.
+    for root in (ROOT, *projects.values()):
+        named = names_of_workflows(root)
+        watched = parse(named["Bot health"])["on"]["workflow_run"]["workflows"]
+        found = after_pull_requests(named.items()) & set(watched)
+        assert "Findings" in found, root.name
+        for name in found:
+            assert "schedule" in triggers(named[name]), (root.name, name)
 
 
 LAST_JOB_ID = "bot-health"
@@ -20823,6 +21303,18 @@ EXTENSION_FILES = [
 ]
 
 
+@pytest.mark.parametrize("kind", NODE)
+def test_no_script_calls_what_it_looks_up_by_a_name_from_outside(
+    projects: dict[str, Path], kind: str
+) -> None:
+    # CodeQL raises a high alert for such a call without a check that the value is a
+    # function (js/unvalidated-dynamic-method-call), and the rules of main let no pull
+    # request with a high alert merge: the first one of every new Chrome extension.
+    for path in (projects[kind] / "scripts").glob("*.mjs"):
+        script = path.read_text(encoding="utf-8")
+        assert not re.search(r"\.get\([^()]*\)(\?\.)?\(", script), path.name
+
+
 @pytest.mark.parametrize("kind", KINDS)
 def test_only_a_chrome_extension_delivers_to_the_chrome_web_store(
     projects: dict[str, Path], kind: str
@@ -21007,6 +21499,61 @@ def test_chrome_for_testing_takes_only_a_version_and_an_address_of_its_list(
     assert len(downloads) == 1, calls
     assert not any(call.startswith("unzip ") for call in calls)
     assert not folder.exists()
+
+
+@WITH_NODE
+def test_chrome_for_testing_downloads_again_what_a_stopped_run_left_in_part(
+    projects: dict[str, Path], tmp_path: Path
+) -> None:
+    version = "150.0.7300.10"
+    url = f"{CHROME_STORAGE}/{version}/linux64/chrome-linux64.zip"
+    download = {"platform": "linux64", "url": url}
+    stable = {"version": version, "downloads": {"chrome": [download]}}
+    listing = tmp_path / "list.json"
+    listing.write_text(json.dumps({"channels": {"Stable": stable}}), encoding="utf-8")
+    chrome = tmp_path / f"cache/{version}/chrome-linux64/chrome"
+    # What a run that was stopped as it unpacked the zip left: the program, without
+    # the files that it starts with.
+    chrome.parent.mkdir(parents=True)
+    chrome.write_text("#!/bin/sh\n", encoding="utf-8")
+    chrome.chmod(0o755)
+    stubs = {
+        "curl": """\
+while (($# > 1)); do
+  if [[ "$1" == --output ]]; then output="$2"; fi
+  shift
+done
+case "$1" in
+*.json) cp "$LIST" "$output" ;;
+*) echo zip > "$output" ;;
+esac
+""",
+        "unzip": """\
+mkdir -p "$4/chrome-linux64"
+printf '#!/bin/sh\\n' > "$4/chrome-linux64/chrome"
+chmod +x "$4/chrome-linux64/chrome"
+echo data > "$4/chrome-linux64/icudtl.dat"
+""",
+        "uname": 'if [[ "$1" == -s ]]; then echo Linux; else echo x86_64; fi\n',
+    }
+
+    def downloads(folder: str) -> int:
+        (tmp_path / folder).mkdir()
+        result, calls = run_workflow_step(
+            tmp_path / folder,
+            f'bash scripts/chrome-for-testing.sh Stable "{chrome.parents[2].as_posix()}"\n',
+            projects["chrome-extension"],
+            stubs,
+            LIST=listing.as_posix(),
+        )
+        assert result.returncode == 0, result.stderr
+        assert result.stdout == f"{chrome.as_posix()}\n"
+        return sum(call.startswith("curl ") and call.endswith(url) for call in calls)
+
+    assert downloads("first") == 1
+    assert (chrome.parent / "icudtl.dat").is_file()
+    # A whole one is used again.
+    assert downloads("second") == 0
 
 
 @pytest.mark.parametrize("kind", ["node-package", "chrome-extension"])
@@ -21319,9 +21866,11 @@ def test_only_an_electron_app_builds_its_installers(
     # What electron-builder writes never reaches git.
     ignored = (project / ".gitignore").read_text(encoding="utf-8").split("\n")
     assert "/release/" in ignored
-    # The page of the installers, and its place in the menu of the website.
+    # The page of the installers, and its place in the menu of the website. Since macOS
+    # 15, only the settings of the system let an unsigned app through.
     releases = (project / "docs/releases.md").read_text(encoding="utf-8")
     assert "## Try the installers once" in releases
+    assert "*System Settings → Privacy & Security* with *Open Anyway*" in releases
     site = (project / "mkdocs.yml").read_text(encoding="utf-8")
     assert "Releases and installers: releases.md" in site
     security = (project / "SECURITY.md").read_text(encoding="utf-8")
@@ -21330,15 +21879,19 @@ def test_only_an_electron_app_builds_its_installers(
 
 # Playwright as far as scripts/e2e-app.mjs uses it: it makes playwright-artifacts-XXXXXX
 # in the temp folder for each app that it starts, and removes it only once the
-# processes of the app have ended, after close() has answered.
+# processes of the app have ended, after close() has answered. The app writes its
+# settings into the folder that it gets for its data, and keeps its arguments.
 FAKE_PLAYWRIGHT = """\
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
 export const _electron = {
-  async launch() {
+  async launch({ args }) {
     const artifacts = mkdtempSync(path.join(tmpdir(), "playwright-artifacts-"));
+    const [, data] = args.join("\\n").match(/^--user-data-dir=(.+)$/m);
+    writeFileSync(path.join(data, "settings.json"), "{}");
+    writeFileSync("arguments.json", JSON.stringify(args));
     const page = {
       async waitForLoadState() {},
       async evaluate() {
@@ -21400,6 +21953,11 @@ def test_the_end_to_end_test_of_an_electron_app_leaves_no_temp_folder(
     # its folder, as one that passes does.
     assert result.returncode == (1 if fails else 0), result.stderr
     assert ("The greeting is missing." in result.stderr) == fails
+    # The app keeps its data in a folder of the run, which goes with it, and never
+    # touches the settings of the app that its developer uses.
+    app, data = json.loads((tmp_path / "arguments.json").read_text("utf-8"))
+    assert app == "."
+    assert Path(data.removeprefix("--user-data-dir=")).parent == temp
     assert list(temp.iterdir()) == []
 
 
@@ -22386,6 +22944,73 @@ def test_the_state_of_the_store_decides_what_a_run_delivers(
     ) in summary or not fails
 
 
+LATEST_TAG = "release view --json tagName --jq .tagName"
+
+
+def find_the_latest_release(
+    tmp_path: Path, *answers: Answer, tag: str = ""
+) -> workflow_steps.StepResult:
+    return workflow_steps.run_step(
+        tmp_path,
+        "publish-store.yml",
+        "status",
+        "Find the latest release",
+        answers=[
+            *answers,
+            Answer(
+                r"release view v1\.2\.3 --json isDraft,isPrerelease .*", "release\n"
+            ),
+        ],
+        env={"INPUT_TAG": tag},
+        stubs={"sleep": workflow_steps.recording("sleep")},
+    )
+
+
+@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+def test_the_store_gets_the_latest_release_or_the_tag_of_a_person(
+    tmp_path: Path,
+) -> None:
+    down = Answer(re.escape(LATEST_TAG), err="HTTP 502\n", code=1, once=True)
+    latest = find_the_latest_release(
+        tmp_path / "latest", down, workflow_steps.exact(LATEST_TAG, "v1.2.3\n")
+    )
+    assert latest.returncode == 0, latest.stderr
+    assert latest.outputs == {"tag": "v1.2.3", "explicit": ""}
+    assert latest.stubbed == ["sleep 10"]
+
+    given = find_the_latest_release(tmp_path / "given", tag="v1.2.3")
+    assert given.returncode == 0, given.stderr
+    assert given.outputs == {"tag": "v1.2.3", "explicit": "true"}
+    assert LATEST_TAG not in given.commands
+
+
+@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+def test_the_store_tells_an_outage_from_a_repository_without_a_release(
+    tmp_path: Path,
+) -> None:
+    # An error of GitHub counted as no release: the run of a release ended green, and
+    # the store didn't get it.
+    none = find_the_latest_release(
+        tmp_path / "none",
+        Answer(re.escape(LATEST_TAG), err="release not found\n", code=1),
+    )
+    assert none.returncode == 0, none.stderr
+    assert none.outputs == {}
+    assert none.summary == "The repository has no release yet.\n"
+    assert none.stubbed == []
+
+    down = find_the_latest_release(
+        tmp_path / "down", Answer(re.escape(LATEST_TAG), err="HTTP 502\n", code=1)
+    )
+    assert down.returncode == 1
+    assert down.outputs == {}
+    assert (
+        "::error title=Chrome Web Store::GitHub didn't name the latest release"
+        in down.stdout
+    )
+    assert down.stubbed == ["sleep 10", "sleep 20"]
+
+
 def test_the_store_workflow_signs_in_alike_and_only_where_it_talks_to_the_store() -> (
     None
 ):
@@ -22781,16 +23406,24 @@ def test_the_check_of_a_release_finds_the_zip_of_the_extension(
     assert said in result.stdout
 
 
+# The open issues of the repository, which a bot looks through for its own.
+OPEN_ISSUES = "repos/o/r/issues?state=open&per_page=100"
+
+
 def gh_answers(answers: Mapping[str, object]) -> list[Answer]:
     """How the fake gh answers the steps of the bots, by the answers of a test: a call
     of the API by its path, such as repos/o/r/pulls/7/files or graphql, any other
-    command by its first two words, such as issue list, with JSON through the filter
+    command by its first two words, such as issue view, with JSON through the filter
     of --jq as gh prints it, or with a text as it is. An answer whose key ends in
-    .error is the error of gh, which fails. A call that starts the failed jobs again,
-    comments or opens an issue needs no answer."""
+    .error is the error of gh, which fails. OPEN_ISSUES answers the look of a bot for
+    its own issue, with issues that a bot opened unless they name another author. A
+    call that starts the failed jobs again, comments or opens an issue needs no
+    answer."""
     found = []
     for key, answer in answers.items():
         name = key.removesuffix(".error")
+        if name == OPEN_ISSUES and isinstance(answer, list):
+            answer = [{"user": {"type": "Bot"}, **issue} for issue in answer]
         pattern = (
             rf"{re.escape(name)}(?: .*)?"
             if " " in name
@@ -22917,6 +23550,8 @@ def run_after_the_checks(
         answers=gh_answers(answers),
         env={
             "RUN": "5",
+            # The report follows a run that passed when it ran again.
+            "ATTEMPT": "2" if job == "report" else "1",
             "NAME": "CI (python)",
             "WHEN": "2026-10-12T09:20:00Z",
             "BRANCH": "feature",
@@ -23000,12 +23635,10 @@ def runs_of_the_branch(*before: int, conclusion: str = "failure") -> dict[str, o
     }
 
 
-# The heads that GitHub names for the commit of the run, abc1234def: it is the head of
+# The heads that GitHub names for the branch of the run of abc1234def: it is the head of
 # pull request 7 and of main, so the bots run its failed jobs again.
 STILL_THE_HEAD: dict[str, object] = {
-    "repos/o/r/commits/abc1234def/pulls": [
-        {"number": 7, "state": "open", "head": {"sha": "abc1234def"}}
-    ],
+    "repos/o/r/pulls": [{"number": 7, "state": "open", "head": {"sha": "abc1234def"}}],
     "repos/o/r/git/ref/heads/main": {"object": {"sha": "abc1234def"}},
 }
 
@@ -23381,7 +24014,8 @@ def test_the_flaky_test_bot_runs_no_job_again_that_failed_in_a_step_that_cant_pa
             f"Each job of CI (php) that broke failed in a step of scripts/check.sh {SETTLED}"
             ", so they don't run again:\n"
             + "".join(
-                f"- check (php {leg}), in {where}\n" for leg, where in enumerate(failed)
+                f"- `check (php {leg})`, in {where}\n"
+                for leg, where in enumerate(failed)
             )
             + "CI (php) failed for good, so the branch bot moves its line on.\n"
         )
@@ -23538,7 +24172,7 @@ def test_the_branch_bot_that_doesnt_start_fails_the_flaky_test_bot(
     assert not done.called("run rerun")
 
 
-# The pull requests that GitHub names for the commit of the run, abc1234def, when a
+# The pull requests that GitHub names for the branch of the run of abc1234def, when a
 # newer push replaced it, as in paperless-sync#486, or when its pull request closed.
 NOT_THE_HEAD = {
     "replaced": [{"number": 7, "state": "open", "head": {"sha": "fedcba9"}}],
@@ -23553,10 +24187,10 @@ NOT_AGAIN = "is not the head of an open pull request any more"
     ("event", "head", "again"),
     [
         # The run of the head of a pull request, of a fork too, runs again.
-        ("pull_request", STILL_THE_HEAD["repos/o/r/commits/abc1234def/pulls"], True),
+        ("pull_request", STILL_THE_HEAD["repos/o/r/pulls"], True),
         (
             "pull_request_target",
-            STILL_THE_HEAD["repos/o/r/commits/abc1234def/pulls"],
+            STILL_THE_HEAD["repos/o/r/pulls"],
             True,
         ),
         # The run of a commit that a newer push replaced would cancel the run for the
@@ -23574,7 +24208,7 @@ def test_the_flaky_test_bot_runs_only_the_run_of_the_head_of_a_pull_request_agai
         "rerun",
         "Run the failed jobs once more",
         {
-            "repos/o/r/commits/abc1234def/pulls": head,
+            "repos/o/r/pulls": head,
             "repos/o/r/actions/runs/5/attempts/1/jobs": {
                 "jobs": [job_of_a_run(11, "test (3.12)", "failure")]
             },
@@ -23587,13 +24221,94 @@ def test_the_flaky_test_bot_runs_only_the_run_of_the_head_of_a_pull_request_agai
     )
 
     assert ("run rerun 5 --failed" in calls) == again
-    # It asks for the head last, just before the rerun.
-    assert "repos/o/r/commits/abc1234def/pulls" in calls[-1 - again]
+    # It asks for the head last, just before the rerun, by the branch of the fork, as
+    # GitHub names no pull request of a fork for its commit.
+    assert re.fullmatch(pulls_of("fork:feature"), calls[-1 - again])
     if not again:
         assert summary == (
             f"abc1234 {NOT_AGAIN}, so the failed jobs of its run of CI (python) don't "
             "run again.\n"
         )
+
+
+@WITH_JQ
+@pytest.mark.parametrize(
+    ("held", "again"),
+    [
+        # A person approved the run, so its second attempt is its first try.
+        ("action_required", True),
+        # GitHub held no run of this fork: the second attempt was its one more try.
+        ("failure", False),
+    ],
+)
+def test_the_flaky_test_bot_runs_the_failed_jobs_of_a_fork_once_more(
+    tmp_path: Path, held: str, again: bool
+) -> None:
+    calls, summary, _ = run_a_bot_after_the_checks(
+        tmp_path,
+        "rerun",
+        "Run the failed jobs once more",
+        {
+            **STILL_THE_HEAD,
+            "repos/o/r/actions/runs/5/attempts/1": {"conclusion": held},
+            "repos/o/r/actions/runs/5/attempts/2/jobs": {
+                "jobs": [job_of_a_run(11, "test (3.12)", "failure")]
+            },
+            "repos/o/r/actions/workflows/3/runs": runs_of_the_branch(),
+        },
+        CONCLUSION="failure",
+        ATTEMPT="2",
+        EVENT="pull_request",
+        HEAD_REPO="fork/r",
+    )
+
+    assert ("run rerun 5 --failed" in calls) == again
+    if not again:
+        assert summary == (
+            "CI (python) ran again already, and its failed jobs get one more try only.\n"
+        )
+        # It read nothing of the run after that.
+        assert len(calls) == 1
+
+
+@WITH_JQ
+@pytest.mark.parametrize(
+    ("name", "shown"),
+    [
+        ("test (3.12)", "- `test (3.12)`\n"),
+        # A pull request names its jobs as it likes, and a maintainer reads the summary.
+        (
+            "`</li>` ![](https://example.org/x.png)",
+            "- `</li> ![](https://example.org/x.png)`\n",
+        ),
+    ],
+)
+def test_the_flaky_test_bot_shows_the_names_of_the_jobs_as_code(
+    tmp_path: Path, name: str, shown: str
+) -> None:
+    _, summary, _ = run_a_bot_after_the_checks(
+        tmp_path,
+        "rerun",
+        "Run the failed jobs once more",
+        {
+            "repos/o/r/actions/runs/5/attempts/1/jobs": {
+                "jobs": [job_of_a_run(11, name, "failure")]
+            },
+            "repos/o/r/check-runs/11/annotations": annotations_of_a_job(EXITED),
+            "repos/o/r/actions/workflows/3/runs": runs_of_the_branch(2),
+            "repos/o/r/actions/runs/2/jobs": {
+                "jobs": [job_of_a_run(21, name, "failure")]
+            },
+            "workflow run": "",
+        },
+        CONCLUSION="failure",
+        EVENT="pull_request",
+    )
+
+    assert summary.startswith(
+        "The same jobs of CI (python) broke for the commit before, so they don't run "
+        f"again:\n{shown}"
+    )
 
 
 @WITH_JQ
@@ -23697,6 +24412,8 @@ def test_the_bot_for_stopped_checks_takes_the_other_checks_once() -> None:
 
 # The run of a pull request, for its commit abc1234def.
 OF_THE_PULL_REQUEST = {
+    "ATTEMPT": "1",
+    "HEAD_REPO": "o/r",
     "EVENT": "pull_request",
     "BRANCH": "feature",
     "SHA": "abc1234def",
@@ -23728,7 +24445,7 @@ def run_the_bot_for_stopped_checks(
                 f"{message}\n{EXITED}\n",
             ),
             Answer(r"api repos/o/r/actions/runs/5 --jq .+", f"{state}\n"),
-            Answer(r"api repos/o/r/commits/abc1234def/pulls --jq .+", "7\n"),
+            Answer(pulls_of("o:feature"), "7\n"),
             exact("run rerun 5 --failed"),
         ],
         env={"RUN": "5", "NAME": "Pull request title", **OF_THE_PULL_REQUEST},
@@ -23759,6 +24476,41 @@ def test_the_bot_for_stopped_checks_runs_only_a_job_again_that_harden_runner_sto
 
 
 @pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+@pytest.mark.parametrize(
+    ("held", "again"), [("action_required", True), ("failure", False)]
+)
+def test_the_bot_for_stopped_checks_runs_a_job_of_a_fork_again(
+    tmp_path: Path, held: str, again: bool
+) -> None:
+    # The second attempt is the first try of a run that a person approved.
+    done = workflow_steps.run_step(
+        tmp_path,
+        "after-checks.yml",
+        "stopped",
+        "Run the jobs again that failed outside the code",
+        answers=[
+            exact("api repos/o/r/actions/runs/5/attempts/1 --jq .conclusion", held),
+            Answer(r"api repos/o/r/actions/runs/5/attempts/2/jobs .+", "11\n"),
+            Answer(r"api repos/o/r/check-runs/11/annotations .+", STOPPED_BY_THE_CHECK),
+            Answer(r"api repos/o/r/actions/runs/5 --jq .+", "completed 2\n"),
+            Answer(pulls_of("fork:feature"), "7\n"),
+            exact("run rerun 5 --failed"),
+        ],
+        env={
+            "RUN": "5",
+            "NAME": "CodeQL",
+            **OF_THE_PULL_REQUEST,
+            "ATTEMPT": "2",
+            "HEAD_REPO": "fork/r",
+        },
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert bool(done.called("run rerun")) == again
+    assert ("ran again already" in done.summary) != again
+
+
+@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
 def test_the_bot_for_stopped_checks_tolerates_a_run_that_started_again(
     tmp_path: Path,
 ) -> None:
@@ -23771,7 +24523,7 @@ def test_the_bot_for_stopped_checks_tolerates_a_run_that_started_again(
             Answer(r"api repos/o/r/actions/runs/5/attempts/1/jobs .+", "11\n"),
             Answer(r"api repos/o/r/check-runs/11/annotations .+", STOPPED_BY_THE_CHECK),
             Answer(r"api repos/o/r/actions/runs/5 --jq .+", "completed 1\n"),
-            Answer(r"api repos/o/r/commits/abc1234def/pulls --jq .+", "7\n"),
+            Answer(pulls_of("o:feature"), "7\n"),
             Answer(
                 r"run rerun 5 --failed",
                 err="run 5 is already running",
@@ -23798,7 +24550,7 @@ def test_the_bot_for_stopped_checks_fails_when_github_refuses_the_rerun(
             Answer(r"api repos/o/r/actions/runs/5/attempts/1/jobs .+", "11\n"),
             Answer(r"api repos/o/r/check-runs/11/annotations .+", STOPPED_BY_THE_CHECK),
             Answer(r"api repos/o/r/actions/runs/5 --jq .+", "completed 1\n"),
-            Answer(r"api repos/o/r/commits/abc1234def/pulls --jq .+", "7\n"),
+            Answer(pulls_of("o:feature"), "7\n"),
             Answer(r"run rerun 5 --failed", err="HTTP 403: forbidden", code=1),
         ],
         env={"RUN": "5", "NAME": "CodeQL", **OF_THE_PULL_REQUEST},
@@ -23815,7 +24567,7 @@ def test_the_bot_for_stopped_checks_fails_when_github_refuses_the_rerun(
         # A newer push to the pull request replaced the commit, or it closed.
         (
             "pull_request",
-            r"commits/abc1234def/pulls",
+            pulls_of("o:main"),
             (
                 "",
                 f"{NOT_AGAIN}, so the failed jobs of its run of CodeQL don't run again.",
@@ -23824,7 +24576,7 @@ def test_the_bot_for_stopped_checks_fails_when_github_refuses_the_rerun(
         # A newer push to main replaced the commit.
         (
             "push",
-            r"git/ref/heads/main",
+            r"api repos/o/r/git/ref/heads/main --jq .+",
             (
                 "fedcba9\n",
                 "is no longer the head of main, so the failed jobs of its run of "
@@ -23849,7 +24601,7 @@ def test_the_bot_for_stopped_checks_leaves_the_run_of_a_replaced_commit_alone(
             Answer(r"api repos/o/r/actions/runs/5/attempts/1/jobs .+", "11\n"),
             Answer(r"api repos/o/r/check-runs/11/annotations .+", STOPPED_BY_THE_CHECK),
             Answer(r"api repos/o/r/actions/runs/5 --jq .+", "completed 1\n"),
-            Answer(rf"api repos/o/r/{head} --jq .+", answer),
+            Answer(head, answer),
         ],
         env={
             "RUN": "5",
@@ -23895,14 +24647,16 @@ def run_the_bot_for_stopped_checks_on_docs(
             Answer(r"api repos/o/r/check-runs/11/annotations .+", f"{EXITED}\n"),
             Answer(r"api repos/o/r/actions/runs/5 --jq .+", "completed 1\n"),
             Answer(r"api repos/o/r/git/ref/heads/main --jq .+", f"{tip}\n"),
-            Answer(r"api repos/o/r/commits/abc1234def/pulls --jq .+", "7\n"),
+            Answer(pulls_of("o:feature"), "7\n"),
             exact("run rerun 5 --failed"),
         ],
         env={
             "RUN": "5",
+            "ATTEMPT": "1",
             "NAME": "Docs",
             "EVENT": "push",
             "BRANCH": "main",
+            "HEAD_REPO": "o/r",
             "SHA": "abc1234def",
             "DEFAULT_BRANCH": "main",
             **env,
@@ -24281,7 +25035,7 @@ def test_the_report_of_flaky_tests_comments_only_once_when_github_fails(
         FLAKY_REPORT_STEP,
         {
             **FIRST_ATTEMPT,
-            "issue list": [{"number": 7, "title": "Flaky tests"}],
+            OPEN_ISSUES: [{"number": 7, "title": "Flaky tests"}],
             "issue comment.error": "HTTP 502: Bad Gateway\n",
         },
         {"sleep": workflow_steps.recording("sleep")},
@@ -24308,7 +25062,7 @@ def test_the_report_of_flaky_tests_waits_when_github_keeps_failing_the_annotatio
         {
             "repos/o/r/check-runs/11/annotations.error": GATEWAY_TIMEOUT,
             **FIRST_ATTEMPT,
-            "issue list": [],
+            OPEN_ISSUES: [],
             "issue create": "https://github.com/o/r/issues/9\n",
         },
         {"sleep": workflow_steps.recording("sleep")},
@@ -24625,7 +25379,7 @@ def test_the_flaky_test_bot_names_the_step_the_test_and_the_error(
         "Add the jobs that failed at first to the issue of flaky tests",
         {
             **FIRST_ATTEMPT,
-            "issue list": [],
+            OPEN_ISSUES: [],
             "issue create": "https://github.com/o/r/issues/9\n",
         },
         URL="https://github.com/o/r/actions/runs/5",
@@ -24679,7 +25433,7 @@ def test_the_flaky_test_bot_names_the_jobs_own_error_before_the_coachs(
                 EXITED, "Error: the image   could not\nbe pulled"
             ),
             "repos/o/r/check-runs/16/annotations": coached_first(EXITED),
-            "issue list": [],
+            OPEN_ISSUES: [],
             "issue create": "https://github.com/o/r/issues/9\n",
         },
         URL="https://github.com/o/r/actions/runs/5",
@@ -24713,7 +25467,7 @@ def test_the_flaky_test_bot_reads_a_log_with_colors_with_every_gh(
         "Add the jobs that failed at first to the issue of flaky tests",
         {
             **FIRST_ATTEMPT,
-            "issue list": [],
+            OPEN_ISSUES: [],
             "issue create": "https://github.com/o/r/issues/9\n",
         },
         URL="https://github.com/o/r/actions/runs/5",
@@ -24753,7 +25507,7 @@ def test_the_flaky_test_bot_warns_of_a_log_that_it_cannot_read(
             },
             "repos/o/r/check-runs/11/annotations": annotations_of_a_job(EXITED),
             "repos/o/r/actions/jobs/11/logs.error": "gh: Not Found (HTTP 404)\n",
-            "issue list": [],
+            OPEN_ISSUES: [],
             "issue create": "https://github.com/o/r/issues/9\n",
         },
         URL="https://github.com/o/r/actions/runs/5",
@@ -24793,7 +25547,7 @@ def test_the_flaky_test_bot_waits_for_one_log_that_github_keeps_failing(
             "repos/o/r/check-runs/12/annotations": annotations_of_a_job(EXITED),
             "repos/o/r/actions/jobs/11/logs.error": "HTTP 502: Bad Gateway\n",
             "repos/o/r/actions/jobs/12/logs.error": "HTTP 502: Bad Gateway\n",
-            "issue list": [],
+            OPEN_ISSUES: [],
             "issue create": "https://github.com/o/r/issues/9\n",
         },
         stubs={"sleep": workflow_steps.recording("sleep")},
@@ -24821,7 +25575,7 @@ def test_the_flaky_test_bot_of_a_project_reads_a_log_with_colors(
         "Add the jobs that failed at first to the issue of flaky tests",
         {
             **FIRST_ATTEMPT,
-            "issue list": [],
+            OPEN_ISSUES: [],
             "issue create": "https://github.com/o/r/issues/9\n",
         },
         root=projects[kind],
@@ -24854,7 +25608,7 @@ def test_the_flaky_test_bot_keeps_one_issue(tmp_path: Path) -> None:
         "Add the jobs that failed at first to the issue of flaky tests",
         {
             **FIRST_ATTEMPT,
-            "issue list": [
+            OPEN_ISSUES: [
                 {"number": 8, "title": "Flaky tests of the website"},
                 {"number": 7, "title": "Flaky tests"},
             ],
@@ -24891,12 +25645,7 @@ def test_the_flaky_test_bot_keeps_one_issue(tmp_path: Path) -> None:
     )
     # The comment comes first: a body that GitHub refused would lose no run.
     edits = [index for index, call in enumerate(calls) if call.startswith("issue ")]
-    assert [calls[index].split()[1] for index in edits] == [
-        "list",
-        "comment",
-        "view",
-        "edit",
-    ]
+    assert [calls[index].split()[1] for index in edits] == ["comment", "view", "edit"]
 
 
 @WITH_JQ
@@ -24916,7 +25665,7 @@ def test_the_flaky_test_bot_adds_the_counts_to_an_issue_that_has_none(
         "Add the jobs that failed at first to the issue of flaky tests",
         {
             **FIRST_ATTEMPT,
-            "issue list": [{"number": 7, "title": "Flaky tests"}],
+            OPEN_ISSUES: [{"number": 7, "title": "Flaky tests"}],
             "issue view 7": {"body": before},
             "issue edit 7": "",
         },
@@ -24946,7 +25695,7 @@ def test_the_flaky_test_bot_keeps_the_text_of_a_body_without_the_end_of_the_coun
         "Add the jobs that failed at first to the issue of flaky tests",
         {
             **FIRST_ATTEMPT,
-            "issue list": [{"number": 7, "title": "Flaky tests"}],
+            OPEN_ISSUES: [{"number": 7, "title": "Flaky tests"}],
             "issue view 7": {"body": "\n".join(before)},
             "issue edit 7": "",
         },
@@ -24976,7 +25725,7 @@ def test_the_flaky_test_bot_keeps_the_hundred_latest_counts(tmp_path: Path) -> N
         "Add the jobs that failed at first to the issue of flaky tests",
         {
             **FIRST_ATTEMPT,
-            "issue list": [{"number": 7, "title": "Flaky tests"}],
+            OPEN_ISSUES: [{"number": 7, "title": "Flaky tests"}],
             "issue view 7": {
                 "body": "\n".join(
                     [FLAKY_INTRO, "", FLAKY_MARK, "", *flaky_counts(*older)]
@@ -25003,9 +25752,48 @@ def only_looked_for_the_issue(calls: list[str]) -> bool:
     """Whether gh did nothing with an issue but look for that of flaky tests, which a
     run without a row of its own does, in case an issue holds only failures outside
     the code."""
-    return [call.split(" --")[0] for call in calls if call.startswith("issue ")] == [
-        "issue list"
-    ]
+    return any(f" {OPEN_ISSUES} " in call for call in calls) and not any(
+        call.startswith("issue ") for call in calls
+    )
+
+
+@WITH_JQ
+@pytest.mark.parametrize("attempt", [2, 3])
+def test_the_flaky_test_bot_counts_the_first_try_of_a_run_of_a_fork(
+    tmp_path: Path, attempt: int
+) -> None:
+    # GitHub held the run at its first attempt, and a person approved it: the second is
+    # its first try, which failed only when it needed a third.
+    done = run_after_the_checks(
+        tmp_path,
+        "report",
+        "Add the jobs that failed at first to the issue of flaky tests",
+        {
+            "repos/o/r/actions/runs/5/attempts/1": {"conclusion": "action_required"},
+            "repos/o/r/actions/runs/5/attempts/2": {"conclusion": "failure"},
+            "repos/o/r/actions/runs/5/attempts/2/jobs": {
+                "jobs": [
+                    job_of_a_run(11, "test (3.12)", "failure", ("Test", "failure"))
+                ]
+            },
+            "repos/o/r/check-runs/11/annotations": annotations_of_a_job(EXITED),
+            "repos/o/r/actions/jobs/11/logs": "",
+            OPEN_ISSUES: [],
+            "issue create": "https://github.com/o/r/issues/9\n",
+        },
+        URL="https://github.com/o/r/actions/runs/5",
+        ATTEMPT=str(attempt),
+        HEAD_REPO="fork/r",
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert bool(done.called("issue create")) == (attempt == 3)
+    if attempt == 2:
+        assert done.summary == (
+            "CI (python) passed at its first try, which a person approved; nothing to "
+            "report.\n"
+        )
+        assert len(done.commands) == 1
 
 
 @WITH_JQ
@@ -25031,7 +25819,7 @@ def test_the_flaky_test_bot_reports_no_run_that_a_newer_one_cancelled(
             "repos/o/r/actions/runs/5/attempts/1": {"conclusion": "cancelled"},
             "repos/o/r/check-runs/11/annotations": annotations_of_a_job(RACED),
             "repos/o/r/check-runs/12/annotations": annotations_of_a_job(RACED),
-            "issue list": [],
+            OPEN_ISSUES: [],
         },
         URL="https://github.com/o/r/actions/runs/5",
     )
@@ -25060,7 +25848,7 @@ def test_the_flaky_test_bot_reports_no_job_that_failed_because_others_were_cance
             **variants_of_a_run(
                 "repos/o/r/actions/runs/5/attempts/1/jobs", leg, messages, 11
             ),
-            "issue list": [],
+            OPEN_ISSUES: [],
         },
         NAME="Variants",
         URL="https://github.com/o/r/actions/runs/5",
@@ -25088,7 +25876,7 @@ def test_the_flaky_test_bot_reports_the_job_of_a_cancelled_run_that_ran_out_of_t
                 (TIMED_OUT, CANCELLED),
                 11,
             ),
-            "issue list": [],
+            OPEN_ISSUES: [],
         },
         NAME="Variants",
         URL="https://github.com/o/r/actions/runs/5",
@@ -25275,7 +26063,7 @@ def report_of_jobs(
             "repos/o/r/check-runs/11/annotations": annotations,
             **logs,
             "repos/o/r/actions/workflows/3/runs": {"workflow_runs": []},
-            "issue list": [],
+            OPEN_ISSUES: [],
             "issue create": "https://github.com/o/r/issues/9\n",
             **answers,
         },
@@ -26325,7 +27113,7 @@ def older_issue(*comments: dict[str, object], body: str = "") -> dict[str, objec
     """The open issue 7 of flaky tests, which a bot before #1095 opened, with these
     comments."""
     return {
-        "issue list": [{"number": 7, "title": "Flaky tests"}],
+        OPEN_ISSUES: [{"number": 7, "title": "Flaky tests"}],
         "issue view 7": {
             "body": body
             or "\n".join(
@@ -26472,10 +27260,7 @@ def test_the_flaky_test_bot_judges_an_issue_once(tmp_path: Path) -> None:
 
     assert [
         call.split(" --")[0] for call in done.commands if call.startswith("issue ")
-    ] == [
-        "issue list",
-        "issue view 7",
-    ]
+    ] == ["issue view 7"]
     assert not any("/actions/jobs/21" in call for call in done.commands)
     assert not written_by(done)
 
@@ -26517,7 +27302,7 @@ def test_the_flaky_test_bot_reports_no_job_that_ran_out_of_time_after_its_steps(
                 ]
             },
             "repos/o/r/check-runs/11/annotations": annotations_of_a_job(OUT_OF_TIME),
-            "issue list": [],
+            OPEN_ISSUES: [],
         },
         NAME="Action test",
         URL="https://github.com/o/r/actions/runs/5",
@@ -26579,7 +27364,7 @@ def test_the_flaky_test_bot_reports_a_job_that_ran_out_of_time_in_a_step(
             "repos/o/r/check-runs/11/annotations": annotations_of_a_job(OUT_OF_TIME),
             "repos/o/r/check-runs/12/annotations": annotations_of_a_job(OUT_OF_TIME),
             **logs,
-            "issue list": [],
+            OPEN_ISSUES: [],
             "issue create": "https://github.com/o/r/issues/9\n",
         },
         URL="https://github.com/o/r/actions/runs/5",
@@ -26623,7 +27408,7 @@ def test_the_flaky_test_bot_reports_no_job_that_harden_runner_stopped(
             "repos/o/r/check-runs/11/annotations": annotations_of_a_job(
                 STOPPED_BY_THE_CHECK, EXITED
             ),
-            "issue list": [],
+            OPEN_ISSUES: [],
         },
         URL="https://github.com/o/r/actions/runs/5",
     )
@@ -26720,7 +27505,7 @@ def test_the_flaky_test_bot_reports_no_check_that_github_kept_failing(
             "repos/o/r/actions/jobs/13/logs": (
                 "FAILED tests/test_a.py::test_one - AssertionError: no\n"
             ),
-            "issue list": [],
+            OPEN_ISSUES: [],
             "issue create": "https://github.com/o/r/issues/9\n",
         },
         URL="https://github.com/o/r/actions/runs/5",
@@ -26777,7 +27562,7 @@ def test_the_flaky_test_bot_reports_a_job_that_failed_besides_github(
                 unavailable, EXITED, *others
             ),
             "repos/o/r/actions/jobs/14/logs": "",
-            "issue list": [],
+            OPEN_ISSUES: [],
             "issue create": "https://github.com/o/r/issues/9\n",
         },
         URL="https://github.com/o/r/actions/runs/5",
@@ -26815,7 +27600,7 @@ def test_the_flaky_test_bot_writes_names_and_logs_as_plain_code(
             ),
             "repos/o/r/check-runs/12/annotations": annotations_of_a_job("é" * 200),
             "repos/o/r/actions/jobs/11/logs": "FAILED tests/x.py::`@team` - z\n",
-            "issue list": [],
+            OPEN_ISSUES: [],
         },
         URL="https://github.com/o/r/actions/runs/5",
         BRANCH="`@team`\n# x",
@@ -26851,7 +27636,7 @@ def test_the_flaky_test_bot_names_no_branch_of_a_fork(tmp_path: Path) -> None:
         tmp_path,
         "report",
         "Add the jobs that failed at first to the issue of flaky tests",
-        {**FIRST_ATTEMPT, "issue list": []},
+        {**FIRST_ATTEMPT, OPEN_ISSUES: []},
         URL="https://github.com/o/r/actions/runs/5",
         BRANCH="`@team` [a](https://e.vil)",
         HEAD_REPO="fork/r",
@@ -26953,7 +27738,7 @@ def test_the_flaky_test_bot_names_the_step_that_other_tests_name_last(
                 "Browser step: Open the board\n"
                 "FAILED tests/test_a.py::test_b - AssertionError: no\n"
             ),
-            "issue list": [],
+            OPEN_ISSUES: [],
         },
         NAME="Docker E2E",
         URL="https://github.com/o/r/actions/runs/5",
@@ -27077,7 +27862,7 @@ def test_the_flaky_test_bot_names_the_step_of_the_worker_that_failed(
             "repos/o/r/actions/jobs/31/logs": workers,
             "repos/o/r/actions/jobs/32/logs": later,
             "repos/o/r/actions/jobs/33/logs": after,
-            "issue list": [],
+            OPEN_ISSUES: [],
         },
         NAME="Docker E2E",
         URL="https://github.com/o/r/actions/runs/5",
@@ -27234,13 +28019,11 @@ ON_PUSH_TO_MAIN = {
     # The bots whose newest run does all the work of an older one, in one group.
     "replaces": {
         "dashboard.yml",
-        "newest-node.yml",
-        "newest-php.yml",
-        "newest-python.yml",
         "settings.yml",
     },
     # They publish, commit or change GitHub, the website and the release among them:
-    # a run that started ends, and only the newest of those that wait for it runs.
+    # a run that started ends, and only the newest of those that wait for it runs, but
+    # for the release, where each run has its turn.
     "waits": {"diagrams.yml", "docs.yml", "labels.yml", "release.yml"},
     # A push of a few files starts them, or their jobs wait for each other on their
     # own; OpenSSF Scorecard publishes its results, in one short job. Downstream runs
@@ -27633,14 +28416,16 @@ def test_a_merge_runs_only_what_keeps_a_baseline_of_main() -> None:
         assert "schedule" in triggers(flows[name]), name
     # Every release carries an SBOM of its own; the weekly one is the repository's.
     assert set(triggers(flows["sbom.yml"])) == {"schedule", "workflow_dispatch"}
-    # After every merge: the coverage of main, the newest Python, Node and PHP, the
-    # analyses that code scanning compares pull requests with, the website, the release
-    # and the branch bot.
+    # The newest Python, Node and PHP three times a week, not after every merge, which took a
+    # runner for a quarter of an hour after each of them in an Electron app.
+    for name in ("newest-python.yml", "newest-node.yml", "newest-php.yml"):
+        assert set(triggers(flows[name])) == {"schedule", "workflow_dispatch"}, name
+        [line] = [line for line in triggers(flows[name])["schedule"] if "cron:" in line]
+        assert re.fullmatch(r'    - cron: "\d+ 3 \* \* 2,4,6"', line), name
+    # After every merge: the coverage of main, the analyses that code scanning compares
+    # pull requests with, the website, the release and the branch bot.
     for name in (
         "ci-python.yml",
-        "newest-python.yml",
-        "newest-node.yml",
-        "newest-php.yml",
         "codeql.yml",
         "zizmor.yml",
         "osv-scanner.yml",
@@ -28022,7 +28807,7 @@ def test_a_required_check_never_waits_for_a_path_filter(
 
 
 @pytest.mark.parametrize("project", ["blueprint", *KINDS])
-def test_the_newest_python_checks_main_and_every_week(
+def test_the_newest_python_checks_main_three_times_a_week(
     projects: dict[str, Path], project: str
 ) -> None:
     root = ROOT if project == "blueprint" else projects[project]
@@ -28036,7 +28821,7 @@ def test_the_newest_python_checks_main_and_every_week(
         newest = flows["newest-python.yml"]
         # Not in pull requests: a new Python breaks them all alike, and none waits for
         # this check. A workflow of its own, so that it leaves the CI of main green.
-        assert set(triggers(newest)) == {"push", "schedule", "workflow_dispatch"}
+        assert set(triggers(newest)) == {"schedule", "workflow_dispatch"}
         assert "\n    name: check (newest Python)\n" in newest
         # The newest release, not the older Python in the cache of the runner, which
         # setup-python takes without check-latest.
@@ -28052,7 +28837,7 @@ def test_the_newest_python_checks_main_and_every_week(
 
 
 @pytest.mark.parametrize("project", ["blueprint", *KINDS])
-def test_the_newest_node_checks_main_and_every_week(
+def test_the_newest_node_checks_main_three_times_a_week(
     projects: dict[str, Path], project: str
 ) -> None:
     root = ROOT if project == "blueprint" else projects[project]
@@ -28069,7 +28854,7 @@ def test_the_newest_node_checks_main_and_every_week(
     newest = flows["newest-node.yml"]
     # Not in pull requests, as the newest Python: a new Node breaks them all alike. The
     # blueprint starts it only by hand (decision 0179).
-    events = {"workflow_dispatch"} if project == "blueprint" else {"push", "schedule"}
+    events = {"workflow_dispatch"} if project == "blueprint" else {"schedule"}
     assert set(triggers(newest)) == {"workflow_dispatch", *events}
     assert "\n    name: check (newest Node)\n" in newest
     # The newest release of Node, where the CI takes the Node of .nvmrc.
@@ -28206,7 +28991,13 @@ def test_the_installed_app_gets_a_file_of_its_own_for_the_key_of_its_screen() ->
         # A failure opens the issue, or brings the open one up to date.
         ("failure", "", "issue create --title The checks fail with the newest Python"),
         ("failure", "7", "issue edit 7 --body"),
-        # The weekly run closes it once the checks pass again.
+        # So does a check that its time limit ended, such as one whose tests hang.
+        (
+            "cancelled",
+            "",
+            "issue create --title The checks fail with the newest Python",
+        ),
+        # The next run closes it once the checks pass again.
         ("success", "7", "issue close 7"),
         ("success", "", ""),
     ],
@@ -28218,7 +29009,7 @@ def test_a_failure_with_the_newest_python_keeps_an_issue_open(
     report = workflow_steps.job("newest-python.yml", "report")
     assert report["if"] == (
         "!cancelled() && github.ref == 'refs/heads/main' && "
-        "(needs.newest-python.result == 'failure' || github.event_name == 'schedule')"
+        "needs.newest-python.result != 'skipped'"
     )
     # Only the job without the code of the project may write issues.
     only_the_report_writes_issues("newest-python.yml")
@@ -28235,11 +29026,12 @@ def test_a_failure_with_the_newest_python_keeps_an_issue_open(
         assert calls == ""
         return
     assert calls.startswith(call), calls
-    assert (f"The latest failure: {RUN_URL}" in calls) == (result == "failure")
-    # The issue names the Python that failed.
-    assert ("fail with Python 3.15.1, the newest release," in calls) == (
-        result == "failure"
-    )
+    assert (f"The latest failure: {RUN_URL}" in calls) == (result != "success")
+    # The issue names the Python that failed, and how.
+    ends = {"failure": "fail", "cancelled": "run out of time"}
+    if result in ends:
+        named = f"check.sh {ends[result]} with Python 3.15.1, the newest release,"
+        assert named in calls
 
 
 @pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
@@ -28269,7 +29061,9 @@ def test_the_issue_of_the_newest_python_without_a_version(tmp_path: Path) -> Non
             "issue create --title The checks fail with the newest Node",
         ),
         ("failure", "", "7", "issue edit 7 --body"),
-        # The weekly run closes it once the checks pass again.
+        # So does a check that its time limit ended, such as one whose tests hang.
+        ("cancelled", "v26.1.0", "7", "issue edit 7 --body"),
+        # The next run closes it once the checks pass again.
         ("success", "v26.1.0", "7", "issue close 7"),
         ("success", "v26.1.0", "", ""),
     ],
@@ -28278,12 +29072,11 @@ def test_a_failure_with_the_newest_node_keeps_an_issue_open(
     tmp_path: Path, result: str, version: str, open_issue: str, call: str
 ) -> None:
     # Only a check that ran changes the issue: a run of the blueprint, which skips the
-    # check, or one that was cancelled, neither opens nor closes it.
+    # check, or one that a newer run cancelled, neither opens nor closes it.
     report = workflow_steps.job("newest-node.yml", "report")
     assert report["if"] == (
         "!cancelled() && github.ref == 'refs/heads/main' && "
-        "(needs.newest-node.result == 'failure' || "
-        "(needs.newest-node.result == 'success' && github.event_name == 'schedule'))"
+        "needs.newest-node.result != 'skipped'"
     )
     # Only the job without the code of the project may write issues.
     only_the_report_writes_issues("newest-node.yml")
@@ -28305,12 +29098,13 @@ def test_a_failure_with_the_newest_node_keeps_an_issue_open(
         return
     assert f"The latest failure: {RUN_URL}" in calls
     node = f"Node {version}, the newest release" if version else "the newest Node"
-    assert f"fail with {node}, which the users" in calls, calls
+    ends = "run out of time" if result == "cancelled" else "fail"
+    assert f"check.sh {ends} with {node}, which the users" in calls, calls
     assert "engines.node in package.json" in calls
 
 
 @pytest.mark.parametrize("project", ["blueprint", *KINDS])
-def test_the_newest_and_the_oldest_php_test_main_and_every_week(
+def test_the_newest_and_the_oldest_php_test_main_three_times_a_week(
     projects: dict[str, Path], project: str
 ) -> None:
     root = ROOT if project == "blueprint" else projects[project]
@@ -28328,7 +29122,7 @@ def test_the_newest_and_the_oldest_php_test_main_and_every_week(
     newest = flows["newest-php.yml"]
     # Not in pull requests, as the newest Python and Node: a new PHP breaks them all
     # alike. The blueprint starts it only by hand (decision 0179).
-    events = {"workflow_dispatch"} if project == "blueprint" else {"push", "schedule"}
+    events = {"workflow_dispatch"} if project == "blueprint" else {"schedule"}
     assert set(triggers(newest)) == {"workflow_dispatch", *events}
     names = [job["name"] for job in parse(newest)["jobs"].values()]
     assert names == [
@@ -28714,7 +29508,7 @@ NEWEST_PHP_ISSUE = (
             NEWEST_PHP_ISSUE,
             ["PHP 8.6.0, the newest", "no release of a package of require-dev"],
         ),
-        # The weekly run closes it once both pass, or the oldest has nothing to do.
+        # The next run closes it once both pass, or the oldest has nothing to do.
         ("success", "success", "7", "issue close 7", []),
         ("success", "same", "7", "issue close 7", []),
         ("success", "same", "", "", []),
@@ -28736,8 +29530,7 @@ def test_a_failure_with_the_newest_or_the_oldest_php_keeps_an_issue_open(
         "!cancelled() && github.ref == 'refs/heads/main' && "
         "(needs.newest.outputs.tests == 'failure' || "
         'contains(fromJSON(\'["failure", "nothing"]\'), needs.oldest.outputs.tests)'
-        " || (github.event_name == 'schedule' && needs.newest.outputs.tests =="
-        " 'success' && "
+        " || (needs.newest.outputs.tests == 'success' && "
         'contains(fromJSON(\'["success", "same"]\'), needs.oldest.outputs.tests)))'
     )
     only_the_report_writes_issues("newest-php.yml")
@@ -30002,9 +30795,11 @@ def test_every_website_is_checked_for_its_accessibility(
         "A page that leads to another address, by its refresh or its script, such as a "
         "page of an old address, is checked as it shows before it leaves,"
     ) in contributing
-    # The check docs runs it after the build and fails on what it finds: a pull
-    # request on the pages that differ from the digest of main, main and the weekly
-    # run on every page, which keep that digest for the pull requests.
+    # The check docs runs it after the build and fails on what it finds: a pull request
+    # on the pages that differ from the digest of main; a push to main on those that
+    # differ from the digest of the commit before, as its pull request opened them
+    # already, and on those that failed there; the weekly run and one by hand on every
+    # page. Each run on main keeps a digest for the next ones.
     docs = (root / ".github/workflows/docs.yml").read_text(encoding="utf-8")
     step = step_named(docs, "Check the accessibility of the website")
     assert "continue-on-error" not in step
@@ -30016,11 +30811,13 @@ def test_every_website_is_checked_for_its_accessibility(
     assert job_with(docs, step["name"])["timeout-minutes"] == 35
     assert step["if"] == "${{ !cancelled() && steps.build.outcome == 'success' }}"
     assert step["run"] == (
-        'if [[ "$EVENT" == pull_request ]]; then\n'
-        "  node .github/a11y/check.mjs site --changed-since site-digest.json\n"
-        "else\n"
-        "  node .github/a11y/check.mjs site --write-digest site-digest.json\n"
-        "fi\n"
+        'case "$EVENT" in\n'
+        "  pull_request) node .github/a11y/check.mjs site"
+        " --changed-since site-digest.json ;;\n"
+        "  push) node .github/a11y/check.mjs site --changed-since site-digest.json"
+        " --write-digest site-digest.json ;;\n"
+        "  *) node .github/a11y/check.mjs site --write-digest site-digest.json ;;\n"
+        "esac\n"
     )
     steps = job_with(docs, "Check the accessibility of the website")["steps"]
     runs = [each.get("run") for each in steps]
@@ -30030,20 +30827,27 @@ def test_every_website_is_checked_for_its_accessibility(
     tools = steps.index(install)
     digest = step_named(docs, "Restore the digest of the website of main")
     assert built < tools < steps.index(digest) < steps.index(step)
-    assert "github.event_name == 'pull_request'" in digest["if"]
+    assert (
+        """contains(fromJSON('["pull_request", "push"]'), github.event_name)"""
+        in digest["if"]
+    )
     assert digest["with"]["path"] == "site-digest.json"
     assert digest["with"]["key"] == (
-        "website-digest-${{ github.event.pull_request.base.sha }}-"
+        "website-digest-${{ github.event.pull_request.base.sha || github.event.before"
+        " }}-"
     )
     assert digest["with"]["restore-keys"] == "website-digest-"
-    keep = step_named(docs, "Keep the digest of the website for the pull requests")
+    keep = step_named(docs, "Keep the digest of the website for the next runs")
     assert steps.index(step) < steps.index(keep)
     assert keep["uses"].startswith("actions/cache/save@")
     assert "github.event_name != 'pull_request'" in keep["if"]
+    # Not the digest that the run restored, when the check never ran.
+    assert "steps.a11y.outcome != 'skipped'" in keep["if"]
     assert "github.ref == 'refs/heads/main'" in keep["if"]
     assert keep["with"]["path"] == "site-digest.json"
     assert (
-        keep["with"]["key"] == "website-digest-${{ github.sha }}-${{ github.run_id }}"
+        keep["with"]["key"]
+        == "website-digest-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}"
     )
     assert "/site-digest.json" in ignored
     # Every page each week, which publishes nothing.
@@ -30142,6 +30946,7 @@ def test_every_project_draws_its_diagrams_as_pictures(
     )
     assert "diagrams" in settings["branch"]["required_checks"]
     job = job_in(workflows(project)["lint.yml"], "diagrams")
+    assert job["needs"] == "lint"
     scripts = "\n".join(step.get("run", "") for step in job["steps"])
     assert "\n  bash scripts/diagrams.sh --extract\n" in scripts
     assert "\n  git checkout --quiet --detach HEAD^2\n" in scripts
@@ -30157,6 +30962,9 @@ def test_every_project_draws_its_diagrams_as_pictures(
         "github.event.workflow_run.event == 'pull_request'",
         "github.event.workflow_run.conclusion == 'failure'",
         "github.event.workflow_run.head_repository.full_name == github.repository",
+        # A commit that a newer push replaced starts no job.
+        "contains(github.event.workflow_run.pull_requests.*.head.sha,"
+        " github.event.workflow_run.head_sha)",
     ):
         assert part in condition, part
     assert bot["environment"]["name"] == "release"
@@ -32603,7 +33411,14 @@ SETUP = re.compile(
 
 @pytest.mark.parametrize(
     "name",
-    [*UV_WORKFLOWS, "ci-container.yml", "screenshot-bot.yml", "docs-pictures.yml"],
+    [
+        *UV_WORKFLOWS,
+        "ci-container.yml",
+        "ci-node.yml",
+        "ci-php.yml",
+        "screenshot-bot.yml",
+        "docs-pictures.yml",
+    ],
 )
 def test_every_step_that_installs_builds_or_downloads_has_a_time_limit(
     name: str,
@@ -32991,7 +33806,12 @@ def test_the_downstream_workflow_updates_each_repository_read_only() -> None:
     gate = job_in(parsed, "gate")
     assert gate["name"] == "downstream gate"
     assert gate["needs"] == ["downstream", "checks"]
-    assert gate["if"] == "always()"
+    # A run that found nothing to check skips the gate, which GitHub counts as passed;
+    # a job that failed, was cancelled or found repositories to check runs it.
+    assert gate["if"] == (
+        "${{ always() && (needs.downstream.result != 'success' ||"
+        " needs.downstream.outputs.run == 'true') }}"
+    )
     assert "permissions" not in gate
     summed = script_of(gate, "Require the update of every repository to pass")
     assert step_in(gate, "Require the update of every repository to pass")["env"] == {
@@ -34021,6 +34841,17 @@ PARTS_IN_THEIR_SECTIONS = {
         "Within a few minutes, the issue assistant labels a new issue",
         "- **Questions** mark the issue as waiting for you.",
     ),
+    ownership.SECURITY_START: (
+        "Reporting a vulnerability",
+        "Include the affected release, the set-up, reproduction steps",
+        "## What happens next",
+    ),
+    ownership.DECISIONS_START: (
+        "Decisions",
+        "Decisions are discussed in public issues and pull requests",
+        "## Reviews",
+    ),
+    ownership.IGNORED_START: ("", "/.cache/", "# The bytecode of Python"),
 }
 
 
@@ -34039,7 +34870,7 @@ def test_each_part_of_the_project_is_empty_in_its_section_between_blank_lines(
         section, before, after = PARTS_IN_THEIR_SECTIONS[start]
         if section:
             assert f"\n{start}\n" in section_of(text, f"## {section}"), start
-        else:
+        elif name != ownership.IGNORED:
             assert text.index(start) < text.index("\n## ")
         place = lines.index(start)
         assert lines[place - 2].startswith(before), start
@@ -34059,7 +34890,8 @@ def test_every_part_of_the_template_has_its_notice() -> None:
         lines = path.read_text(encoding="utf-8", errors="replace").split("\n")
         starts = [line for line in lines if "and every update of the blueprint" in line]
         for start in starts:
-            end = start.split(" starts below ")[0] + " ends above this line. -->"
+            closes = " -->" if start.startswith("<!-- ") else ""
+            end = f"{start.split(' starts below ')[0]} ends above this line.{closes}"
             assert end in lines, start
             name = path.relative_to(ROOT / "template").as_posix().removesuffix(".jinja")
             found.setdefault(name, []).append((start, end))
@@ -34296,7 +35128,9 @@ def test_the_rules_for_agents_name_the_part_of_the_guide(
         " website and its releases goes between the two marked lines of its part in"
         " `CONTRIBUTING.md`" in agents
     )
-    assert "These six parts are the only lines of the two files that belong" in agents
+    assert "These nine parts are the only lines of the five files that belong" in agents
+    for name in ownership.PARTS:
+        assert f"`{name}`" in agents, name
     assert "`# zizmor: ignore[<audit>]` and the reason" in agents
     assert "the only lines of that file that belong to the project" not in agents
 
@@ -34661,24 +35495,84 @@ def test_a_release_left_as_a_draft_is_finished_by_hand_or_by_a_second_try() -> N
         assert "steps.resume.outputs." in job["outputs"][output], output
 
 
-@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
-def test_a_second_try_of_a_release_takes_up_its_draft(tmp_path: Path) -> None:
-    done = workflow_steps.run_step(
+def test_no_merge_takes_the_place_of_a_waiting_release() -> None:
+    # GitHub keeps one waiting run for each group without a queue: a merge during the
+    # release of homedarts-for-autodarts on 2026-12-21 cancelled its daily run, and it
+    # would cancel one that a person started to release at once.
+    for name, group in (
+        ("release.yml", "release"),
+        ("publish-store.yml", "chrome-web-store"),
+    ):
+        assert workflow_steps.workflow(name)["concurrency"] == {
+            "group": group,
+            "cancel-in-progress": False,
+            "queue": "max",
+        }, name
+
+
+TAKE_UP_THE_DRAFT = "Take up a release that an earlier run left as a draft"
+IS_DRAFT = r"release view v1\.2\.3 --repo o/r --json isDraft --jq \.isDraft"
+
+
+def take_up_the_draft(tmp_path: Path, *answers: Answer) -> workflow_steps.StepResult:
+    return workflow_steps.run_step(
         tmp_path,
         "release.yml",
         "release-please",
-        "Take up a release that an earlier run left as a draft",
+        TAKE_UP_THE_DRAFT,
         answers=[
-            Answer(
-                r"release view v1\.2\.3 --repo o/r --json isDraft --jq \.isDraft",
-                "true\n",
-            ),
+            *answers,
             Answer(r"api repos/o/r/commits\?path=.+ --jq .+", "abc1234def\n"),
         ],
         env={"GITHUB_SHA": "fed4321cba"},
         # The version in the manifest, as jq reads it, also on a machine without jq.
-        stubs={"jq": "echo 1.2.3"},
+        stubs={"jq": "echo 1.2.3", "sleep": workflow_steps.recording("sleep")},
     )
+
+
+@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+@pytest.mark.parametrize(
+    "answer",
+    [
+        Answer(IS_DRAFT, "false\n"),
+        Answer(IS_DRAFT, err="release not found\n", code=1),
+    ],
+)
+def test_a_run_without_a_draft_has_none_to_finish(
+    tmp_path: Path, answer: Answer
+) -> None:
+    done = take_up_the_draft(tmp_path, answer)
+
+    assert done.returncode == 0, done.stderr
+    assert done.stdout == "No draft of v1.2.3 to finish.\n"
+    assert done.outputs == {}
+    assert len(done.calls) == 1
+
+
+@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+def test_an_outage_leaves_no_draft_behind_a_green_run(tmp_path: Path) -> None:
+    # A second try runs when GitHub failed the first, often in the same outage: it took
+    # an error of GitHub for no draft and ended green, and the release stayed a draft.
+    down = "gh: Bad Gateway (HTTP 502)\n"
+    again = take_up_the_draft(
+        tmp_path / "again",
+        Answer(IS_DRAFT, err=down, code=1, once=True),
+        Answer(IS_DRAFT, "true\n"),
+    )
+    assert again.returncode == 0, again.stderr
+    assert again.outputs["tag"] == "v1.2.3"
+    assert again.stubbed == ["sleep 10"]
+
+    gone = take_up_the_draft(tmp_path / "gone", Answer(IS_DRAFT, err=down, code=1))
+    assert gone.returncode == 1
+    assert gone.outputs == {}
+    assert "::error::GitHub didn't say whether v1.2.3 is still a draft" in gone.stdout
+    assert gone.stubbed == ["sleep 10", "sleep 20"]
+
+
+@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+def test_a_second_try_of_a_release_takes_up_its_draft(tmp_path: Path) -> None:
+    done = take_up_the_draft(tmp_path, Answer(IS_DRAFT, "true\n"))
 
     assert done.returncode == 0, done.stderr
     assert done.outputs["tag"] == "v1.2.3"
@@ -35597,6 +36491,183 @@ def test_a_zip_for_hacs_of_another_domain_fails_before_the_release(
     )
 
 
+# The python of the step that builds a package: its pip installs nothing, its build
+# makes the wheel of the version in pyproject.toml, as a build backend writes it, and
+# everything else is the Python of the tests.
+BUILDS_A_WHEEL = f"""case "$*" in
+  "-m pip "*) exit 0 ;;
+  "-m build "*) set -- -c '
+import sys, tomllib, zipfile
+from packaging.version import Version
+with open("pyproject.toml", "rb") as file:
+    version = tomllib.load(file)["project"].get("version", "1.3.0b2")
+name = "demo-" + str(Version(version))
+with zipfile.ZipFile(sys.argv[1] + "/" + name + "-py3-none-any.whl", "w") as wheel:
+    wheel.writestr(name + ".dist-info/METADATA", "Metadata-Version: 2.4\\nVersion: " + str(Version(version)) + "\\n")
+' "${{!#}}" ;;
+esac
+exec "{Path(sys.executable).as_posix()}" "$@"
+"""
+PYPROJECT = """[build-system]
+requires = ["hatchling"]
+
+[tool.demo]
+version = "9.9.9"
+
+[project]
+name = "demo"
+classifiers = [
+    "Typing :: Typed",
+]
+version = "1.2.3" # x-release-please-version
+
+[tool.other]
+version = "8.8.8"
+"""
+
+
+def build_a_package(
+    tmp_path: Path, step_name: str, version: str, **files: str
+) -> workflow_steps.StepResult:
+    """Runs the step of build-release.yml that builds a package of Python or npm for
+    the version, in a checkout with the files; the assets are in tmp_path/assets."""
+    (tmp_path / "assets").mkdir()
+    return workflow_steps.run_step(
+        tmp_path,
+        "build-release.yml",
+        "assets",
+        step_name,
+        env={"VERSION": version, "ASSETS": (tmp_path / "assets").as_posix()},
+        # The packages of the lock file, which this one doesn't have.
+        stubs={"python": BUILDS_A_WHEEL, "timeout": "exit 0"},
+        files={name.replace("_", "."): text for name, text in files.items()},
+    )
+
+
+@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+@pytest.mark.parametrize("version", ["1.2.3", "1.3.0-beta.2"])
+def test_a_python_package_has_the_version_of_its_release(
+    tmp_path: Path, version: str
+) -> None:
+    # A beta comes from main, whose pyproject.toml has the version of the last release,
+    # which PyPI has already.
+    done = build_a_package(
+        tmp_path, "Build the Python package", version, pyproject_toml=PYPROJECT
+    )
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    [wheel] = (tmp_path / "assets").iterdir()
+    assert wheel.name.startswith(
+        "demo-1.3.0b2-" if version == "1.3.0-beta.2" else "demo-1.2.3-"
+    )
+    text = (done.workspace / "pyproject.toml").read_text(encoding="utf-8")
+    if version == "1.2.3":
+        assert text == PYPROJECT
+    else:
+        # The version of the project alone, not that of a tool before or after it.
+        assert text == PYPROJECT.replace(
+            'version = "1.2.3" # x-release-please-version', f'version = "{version}"'
+        )
+
+
+@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+@pytest.mark.parametrize(
+    ("version", "error"),
+    [
+        ("1.3.0-beta.2", ""),
+        (
+            "1.3.0",
+            "::error::The package that the build made has the version 1.3.0b2, not "
+            "1.3.0, so PyPI would take it for another release.\n",
+        ),
+    ],
+)
+def test_a_python_package_that_takes_its_version_from_elsewhere_keeps_it(
+    tmp_path: Path, version: str, error: str
+) -> None:
+    # Such as from the tag; the build checks what came of it.
+    dynamic = '[project]\nname = "demo"\ndynamic = ["version"]\n'
+
+    done = build_a_package(
+        tmp_path, "Build the Python package", version, pyproject_toml=dynamic
+    )
+
+    assert done.returncode == bool(error), done.stdout + done.stderr
+    assert error in done.stderr
+    assert (done.workspace / "pyproject.toml").read_text(encoding="utf-8") == dynamic
+
+
+@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+def test_a_version_that_the_build_cannot_set_stops_the_release(tmp_path: Path) -> None:
+    inline = 'project = { name = "demo", version = "1.2.3" }\n# [project]\n'
+
+    done = build_a_package(
+        tmp_path, "Build the Python package", "1.3.0-beta.2", pyproject_toml=inline
+    )
+
+    assert done.returncode == 1
+    assert (
+        "::error::The build can't set the version of [project] in pyproject.toml to "
+        "1.3.0-beta.2.\n"
+    ) in done.stderr
+    assert list((tmp_path / "assets").iterdir()) == []
+
+
+@WITH_JQ
+@pytest.mark.skipif(NPM is None, reason="needs npm")
+@pytest.mark.parametrize("version", ["1.2.3", "1.3.0-beta.2"])
+def test_an_npm_package_has_the_version_of_its_release(
+    tmp_path: Path, version: str
+) -> None:
+    package = '{\n  "name": "demo",\n  "version": "1.2.3"\n}\n'
+
+    done = build_a_package(
+        tmp_path, "Pack the npm package", version, package_json=package
+    )
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    [packed] = (tmp_path / "assets").iterdir()
+    assert packed.name == f"demo-{version}.tgz"
+    text = (done.workspace / "package.json").read_text(encoding="utf-8")
+    assert text == package.replace("1.2.3", version)
+
+
+@WITH_JQ
+def test_an_npm_package_of_another_version_stops_the_release(tmp_path: Path) -> None:
+    # A script of the project may write its package.json as it packs.
+    npm = (
+        'if [[ "$1" == pack ]]; then\n'
+        "  mkdir -p package\n"
+        '  echo \'{"version": "1.2.3"}\' > package/package.json\n'
+        '  tar --create --gzip --file - package > "$3/demo-1.2.3.tgz"\n'
+        "fi\n"
+    )
+    (tmp_path / "assets").mkdir()
+    done = workflow_steps.run_step(
+        tmp_path,
+        "build-release.yml",
+        "assets",
+        "Pack the npm package",
+        env={"VERSION": "1.3.0", "ASSETS": (tmp_path / "assets").as_posix()},
+        stubs={"npm": npm, "timeout": "exit 0"},
+        files={"package.json": '{"version": "1.2.3"}'},
+    )
+
+    assert done.returncode == 1
+    assert (
+        "::error::The package that the build made has the version 1.2.3, not 1.3.0, "
+        "so npm would take it for another release.\n"
+    ) in done.stdout
+
+
+def test_no_job_that_builds_a_release_takes_a_cache_of_npm() -> None:
+    # A poisoned cache could change what the release attests, and setup-node restores
+    # one on its own where package.json names npm as its package manager.
+    for name, job in workflow_steps.workflow("build-release.yml")["jobs"].items():
+        [node] = steps_using(job, "actions/setup-node")
+        assert node["with"]["package-manager-cache"] is False, name
+
+
 # Fragments of the changelog: the check of a pull request and the release bot.
 FEATURE_FRAGMENT = "### Features\n\n- **Dark mode:** the settings follow the system.\n"
 FIX_FRAGMENT = "### Bug fixes\n\n- **Token:** stays secret.\n"
@@ -36044,7 +37115,7 @@ def release_please_answers(branch: str, listed: list[str] | None) -> dict[str, o
     """What GitHub answers the release bot: the release pull request of 1.3.0, the
     changelog that release-please wrote on its branch, and the fragments there."""
     answers: dict[str, object] = {
-        "pr list": [{"headRefName": RELEASE_BRANCH}],
+        "pr list": [{"headRefName": RELEASE_BRANCH, "isCrossRepository": False}],
         f"repos/o/r/git/ref/heads/{RELEASE_BRANCH}": {"object": {"sha": "abc123"}},
         "repos/o/r/contents/.release-please-manifest.json?ref=abc123": {".": "1.3.0"},
         "repos/o/r/contents/CHANGELOG.md?ref=abc123": branch,
@@ -36759,7 +37830,10 @@ def named_steps(job: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
 def test_the_stats_of_mutmut_run_once_for_every_part() -> None:
     stats, part, report = (mutation_job(i) for i in ("stats", "mutation", "report"))
     assert stats["needs"] == "plan"
-    assert condition_of(stats) == "needs.plan.outputs.kind == 'python'"
+    # Also behind the check of the mutants when it failed.
+    assert condition_of(stats) == (
+        "${{ !cancelled() && needs.plan.outputs.kind == 'python' }}"
+    )
     # A part waits for the stats; Infection, which has none, doesn't.
     assert part["needs"] == ["plan", "stats"]
     assert "(needs.stats.result == 'success' || needs.stats.result == 'skipped')" in (
@@ -37154,7 +38228,8 @@ def test_the_parts_and_the_report_hand_on_their_results() -> None:
     assert issue["name"] == "mutation issue"
     assert issue["needs"] == "report"
     assert condition_of(issue) == (
-        "${{ needs.report.result == 'success' && (github.event_name == "
+        # Behind the stats, which a Nextcloud app skips, it never ran without this.
+        "${{ !cancelled() && needs.report.result == 'success' && (github.event_name == "
         "'schedule' || (github.event_name == 'workflow_dispatch' && github.ref_name "
         "== github.event.repository.default_branch)) }}"
     )
@@ -37531,7 +38606,17 @@ def test_a_pull_request_that_changes_how_the_mutants_run_tries_them() -> None:
     assert triggers(workflow)["pull_request"] == []
     parsed = workflow_steps.workflow("mutation.yml")
     plan_job = job_in(parsed, "plan")
-    look = step_in(plan_job, LOOK_FOR_HOW_THE_MUTANTS_RUN)
+    # The job of the mutants, which looks at every pull request anyway, looks for the
+    # plan as well: any other pull request takes one runner, not two.
+    mutants = job_in(parsed, "mutants")
+    assert mutants["outputs"] == {"how": "${{ steps.how.outputs.plan }}"}
+    assert plan_job["needs"] == "mutants"
+    assert plan_job["if"] == (
+        "${{ !cancelled() && !github.event.repository.fork &&"
+        " (github.event_name != 'pull_request' || needs.mutants.outputs.how == 'true') }}"
+    )
+    look = step_in(mutants, LOOK_FOR_HOW_THE_MUTANTS_RUN)
+    assert look["id"] == "how"
     reads = re.search(r"reads=\(([^)]*)\)", look["run"])
     assert reads
     assert reads[1].split() == [
@@ -37539,11 +38624,7 @@ def test_a_pull_request_that_changes_how_the_mutants_run_tries_them() -> None:
         ".github/mutation-requirements.txt",
         "stacks/mutation/requirements.txt",
     ]
-    [checkout] = steps_using(plan_job, "actions/checkout")
-    assert checkout["with"] == {"persist-credentials": False, "fetch-depth": 2}
-    assert condition_of(step_in(plan_job, SPLIT_THE_CODE)) == (
-        "steps.changes.outputs.plan == 'true'"
-    )
+    assert "if" not in step_in(plan_job, SPLIT_THE_CODE)
     # The stats of a pull request take up to 25 minutes, its sample 12 more; every
     # week each takes hours. mutmut keeps the mutants it reached; Infection reports at
     # its end only, within the time of the job.
@@ -37589,7 +38670,9 @@ def test_the_check_of_the_mutants_reports_on_its_own(
     look = step_in(job, LOOK_FOR_MUTATED_CHANGES)
     assert look["id"] == "changes"
     assert look["env"] == {"EVENT": "${{ github.event_name }}"}
-    assert steps.index(look) == steps.index(checkout) + 1
+    # After the look for the plan, which fails nothing.
+    how = step_in(job, LOOK_FOR_HOW_THE_MUTANTS_RUN)
+    assert steps.index(checkout) + 2 == steps.index(how) + 1 == steps.index(look)
     # Each step after it sets up or checks only on a change, and the PR coach still
     # explains a failure.
     after = steps[steps.index(look) + 1 :]
@@ -37817,7 +38900,7 @@ def test_the_plan_runs_the_stats_for_a_change_of_how_the_mutants_run(
     done = workflow_steps.run_step(
         tmp_path,
         "mutation.yml",
-        "plan",
+        "mutants",
         LOOK_FOR_HOW_THE_MUTANTS_RUN,
         env={"EVENT": event},
         workspace=a_change(tmp_path, before, after),
@@ -37841,7 +38924,7 @@ def test_the_plan_runs_the_stats_without_the_commit_below_the_merge(
     done = workflow_steps.run_step(
         tmp_path,
         "mutation.yml",
-        "plan",
+        "mutants",
         LOOK_FOR_HOW_THE_MUTANTS_RUN,
         env={"EVENT": "pull_request"},
         workspace=shallow(a_change(tmp_path, CODE, [*CODE, "README.md"])),

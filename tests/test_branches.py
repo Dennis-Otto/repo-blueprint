@@ -1674,6 +1674,8 @@ def test_fixes_that_a_run_of_its_head_kept_hold_its_merge(
         # that someone else changed.
         "a person's commit",
         "an unsigned commit",
+        # GitHub lists only 250 commits, and those after them may be of anyone.
+        "more commits than GitHub lists",
         "a person's pull request",
     ],
 )
@@ -1689,6 +1691,8 @@ def test_any_doubt_leaves_what_renovate_merges_itself_unmerged(change: str) -> N
         github.commits[1][0] = a_commit(OWN, MAIN)
     elif change == "an unsigned commit":
         github.commits[1][0] = a_commit(OWN, MAIN, author=ACCOUNT, signed=False)
+    elif change == "more commits than GitHub lists":
+        github.total[1] = len(github.commits[1]) + 1
     else:
         github.pulls[0]["author"] = {"login": CONTRIBUTOR}
 
@@ -3002,6 +3006,13 @@ def test_a_next_run_that_github_doesnt_start_is_a_warning() -> None:
         ("uv.lock", True),
         ("mkdocs.yml", True),
         ("compose.yaml", True),
+        # What a package manager reads before anything else, and the commands of the
+        # build of a Nextcloud app, of an Electron app and of a Worker.
+        (".npmrc", True),
+        ("yarn.lock", True),
+        ("krankerl.toml", True),
+        ("electron-builder.yml", True),
+        ("wrangler.jsonc", True),
         ("src/app.py", False),
         ("tests/test_app.py", False),
         ("docs/github.md", False),

@@ -32,7 +32,7 @@ import pins
 import reference
 from blueprint import cli
 from blueprint.changelog import Fragment, fragment_problems
-from blueprint.coach import BOT, DRAFT_HEADLINE, FIX_HEADLINE, Catalog
+from blueprint.coach import BOT, DRAFT_HEADLINE, FIX_HEADLINE, NAME_LENGTH, Catalog
 from blueprint.fixes import (
     BRANCH,
     HEADLINE,
@@ -88,6 +88,7 @@ from blueprint.fixes import (
     suggest,
     suggestions_of,
     text_fixed,
+    waits_for,
     watched,
     why_unread,
     writes_in,
@@ -380,6 +381,20 @@ def test_the_commands_run_again_until_they_change_nothing_more(tmp_path: Path) -
 
 
 @needs_bash
+def test_the_commands_fix_a_file_in_another_encoding(tmp_path: Path) -> None:
+    # Git shows the lines of a text file as they are, also those of one in Latin-1,
+    # and nothing may stop the bot before it keeps what the commands changed.
+    root = repository(tmp_path / "repo", {"latin.txt": b"caf\xe9 \n", "a.txt": "a \n"})
+
+    run_until_done(
+        [("Text files", "sed -i 's/ $//' latin.txt a.txt")], root, shell=BASH
+    )
+
+    assert b"-caf\xe9 \n+caf\xe9\n" in blueprint.fixes.difference(root)
+    assert keep(root, tmp_path / "fixes") == ["a.txt", "latin.txt"]
+
+
+@needs_bash
 def test_commands_that_never_end_their_work_run_only_so_often(tmp_path: Path) -> None:
     root = repository(tmp_path / "repo", {"f.txt": ""})
 
@@ -450,6 +465,16 @@ def test_the_text_fix_is_done_at_once(data: bytes) -> None:
     assert text_fixed(fixed) == fixed
     assert fixed.endswith(b"\n")
     assert not re.search(rb"[ \t\r]\n", fixed)
+    # Only the blanks at the ends of the lines go, and only a line break comes.
+    without = re.sub(rb"[ \t\r]+(?=\n|\Z)", b"", data)
+    assert fixed in (without, without + b"\n")
+
+
+def test_a_long_run_of_blanks_takes_no_longer_than_other_text() -> None:
+    # A line padded to a megabyte: a search that starts at each blank anew takes hours.
+    padded = b"a" + b" " * 1_000_000 + b"b"
+
+    assert text_fixed(padded + b" \t\r\n") == padded + b"\n"
 
 
 def test_text_is_what_grep_takes_for_text() -> None:
@@ -790,6 +815,22 @@ def test_the_listing_names_what_the_bot_left() -> None:
         "",
         "- `b c.md`: why",
     ]
+
+
+def test_the_listing_of_what_the_bot_left_fits_the_text_of_a_pull_request() -> None:
+    # A new version of a formatter changes more files than one commit takes, and
+    # GitHub refuses a text of more than 65,536 characters.
+    reason = blueprint.fixes.UNREAD["main"]
+    folder = "a" * (NAME_LENGTH - len("/0000.py"))
+    left = {f"{folder}/{number:04}.py": reason for number in range(1500)}
+
+    lines = listing(Fixes({"a.py": b""}, left))
+
+    assert lines[-2:] == [
+        f"- `{list(left)[blueprint.fixes.MOST_LEFT - 1]}`: {reason}",
+        f"- and {1500 - blueprint.fixes.MOST_LEFT} more files",
+    ]
+    assert len("\n".join(lines)) < 40_000
 
 
 # ---------------------------------------------------------------- a simulated GitHub
@@ -1207,9 +1248,17 @@ def test_the_fixes_that_a_run_kept() -> None:
         {"name": "fixes-markdown", "expired": True},
         {"name": "coverage"},
         {"name": None},
+        # A name that is no plain name for a folder belongs to no check.
+        {"name": "fixes-a/b"},
+        {"name": "fixes-a\\b"},
+        {"name": "fixes-a\nb"},
+        {"name": "fixes-e2e-1 (node)"},
     ]
 
-    assert artifacts_of(api_of(github), REPO, 1) == ["fixes-check"]
+    assert artifacts_of(api_of(github), REPO, 1) == [
+        "fixes-check",
+        "fixes-e2e-1 (node)",
+    ]
     assert artifacts_of(api_of(github), REPO, 2) == []
 
 
@@ -1409,6 +1458,53 @@ def test_the_bot_waits_for_the_other_checks_that_fix_and_takes_all_their_fixes(
         "README.md": b"# Fixed\n",
         "app.py": b"x = 2\n",
     }
+
+
+@pytest.mark.parametrize(
+    ("event", "number", "looks"),
+    [
+        # On a branch of the repository, the end of each run starts a job of its own, so
+        # the job gives its runner back after one more look, which a list of GitHub that
+        # is some seconds behind needs.
+        ("pull_request", 42, 1),
+        # A run of a fork that passes starts no job, nor does one of the week of main; a
+        # run of main can name a pull request, one from main into another branch.
+        ("pull_request", None, 28),
+        ("push", None, 28),
+        ("schedule", 42, 28),
+    ],
+)
+def test_the_bot_waits_only_where_no_job_follows_the_last_run(
+    tmp_path: Path, event: str, number: int | None, looks: int
+) -> None:
+    github = FakeGitHub()
+    github.runs = [
+        run_of(1, "Lint"),
+        run_of(2, "CI (python)", status="in_progress", conclusion=""),
+    ]
+    for each in github.runs:
+        each["event"] = event
+    github.artifacts = {1: [{"name": "fixes-markdown"}]}
+    github.downloads = {(1, "fixes-markdown"): {"README.md": b"# Fixed\n"}}
+    waited: list[float] = []
+    api = api_of(github)
+
+    found = collect(
+        api,
+        REPO,
+        1,
+        SHA,
+        event,
+        "main",
+        tmp_path,
+        downloader(api, REPO),
+        WATCHED,
+        waited.append,
+        waits_for(event, number),
+    )
+
+    assert waited == [30] * looks
+    assert found.late == ("CI (python)",)
 
 
 def test_the_bot_waits_only_a_while(tmp_path: Path) -> None:
@@ -1935,9 +2031,24 @@ def test_the_bot_knows_whether_anyone_reads_its_commit_before_the_merge(
         (".github/repository.toml", True),
         (".github/workflows/ci.yml", True),
         ("requirements-dev.txt", True),
-        # The template reaches every repository made from the blueprint.
+        # The template and what it takes in reach every repository made from the
+        # blueprint, such as the text that it puts into workflows.
         ("template/README.md.jinja", True),
+        ("includes/replace.jinja", True),
+        ("stacks/docs/osv-scanner.toml", True),
+        # What the container for the development runs, on the machine of a person.
+        (".devcontainer/devcontainer.json", True),
+        # The code of a project in a folder of that name.
+        ("includes/header.php", False),
+        # What an editor runs when a person opens the folder, and what a coding agent on
+        # the machine of a person follows.
+        (".vscode/tasks.json", True),
+        (".claude/settings.json", True),
+        ("AGENTS.md", True),
+        ("docs/CLAUDE.md", True),
+        (".mcp.json", True),
         # What runs only in a check, or nowhere.
+        ("docs/agents.md.txt", False),
         ("tests/conftest.py", False),
         ("app.py", False),
         ("src/blueprint.py", False),
@@ -1949,6 +2060,27 @@ def test_what_decides_what_a_workflow_runs_or_runs_with_its_rights(
     path: str, with_rights: bool
 ) -> None:
     assert runs_with_rights(path) is with_rights
+
+
+def test_what_the_template_takes_in_reaches_every_repository_only_by_a_person() -> None:
+    taken = {
+        found
+        for folder in ("template", "includes")
+        for path in (ROOT / folder).rglob("*.jinja")
+        for found in re.findall(
+            r'\[%-?\s*(?:include|import|from)\s+"([^"]+)"',
+            path.read_text(encoding="utf-8"),
+        )
+    }
+    assert {"includes/replace.jinja", "blueprint/cli.py"} <= taken
+
+    # A picture and the rules of the prose decide nothing that a workflow runs.
+    assert {
+        path
+        for path in taken
+        if not runs_with_rights(path)
+        and not path.startswith(("docs/images/", "LICENSES/"))
+    } == {".vale.ini"}
 
 
 def test_the_scripts_with_rights_are_those_that_the_workflows_run() -> None:
@@ -2519,12 +2651,14 @@ def test_a_suggestion_of_one_line_and_of_several() -> None:
         # Line endings, and a file of no lines.
         ("a\r\nb\r\n", "a\nb\n", [], True),
         ("", "\n", [], True),
+        # A file of the head that is no UTF-8, whose lines nothing can show.
+        (None, "caf\u00e9\n", [], True),
         # GitHub counts lines by newlines only: a form feed is no line of its own.
         ("a\fb\nc  \n", "a\fb\nc\n", [(2, 2, ("c",))], False),
     ],
 )
 def test_the_suggestions_of_a_fix(
-    before: str,
+    before: str | None,
     after: str,
     expected: list[tuple[int, int, tuple[str, ...]]],
     rest: bool,
@@ -2604,6 +2738,25 @@ def test_a_pull_request_from_a_fork_gets_its_fixes_as_suggestions() -> None:
     assert review["body"].startswith("### The fix bot\n\n")
     assert review["body"].endswith("on your machine:\n\n- `crlf.md`\n- `far.md`")
     assert "more follow" not in review["body"]
+
+
+def test_a_file_in_another_encoding_keeps_no_suggestion_of_the_others_back() -> None:
+    github = FakeGitHub()
+    github.pull(fork=True)
+    github.files = {"app.py": b"x  =  1\n", "latin.txt": b"caf\xe9 \n"}
+    github.patches = {
+        "app.py": "@@ -0,0 +1 @@\n+x  =  1\n",
+        "latin.txt": "@@ -0,0 +1 @@\n+caf\n",
+    }
+    fixes = Fixes({"app.py": b"x = 1\n", "latin.txt": "caf\u00e9\n".encode()})
+
+    assert suggest(api_of(github), REPO, 42, SHA, fixes) == (
+        "Suggested 1 fix(es) on #42.\n"
+    )
+
+    (review,) = github.reviews
+    assert [item["path"] for item in review["comments"]] == ["app.py"]
+    assert review["body"].endswith("on your machine:\n\n- `latin.txt`")
 
 
 def test_the_bot_suggests_a_fix_once_and_only_so_many(
@@ -3398,15 +3551,17 @@ def test_the_job_after_the_run_that_ends_last_commits_every_fix_once(
     conclusion: str,
     paths: set[str],
 ) -> None:
-    monkeypatch.setattr(blueprint.fixes, "WAITS", 0)
+    monkeypatch.setattr(blueprint.fixes, "WAIT", 0)
     github = a_commit_with_a_late_run()
     root = homedarts(tmp_path)
     output = tmp_path / "output"
 
-    # The job after Lint has waited as long as it may, and commits nothing.
+    # The job after Lint looks once more, gives its runner back and commits nothing.
     assert one_job(root, github, output, "1") == ""
     said = capsys.readouterr().out
-    assert said.startswith(f"Still running after the wait for {SHA[:7]}: `Docker E2E`.")
+    assert said.startswith(f"Still running for {SHA[:7]}: `Docker E2E`.")
+    looks = [call for call in github.calls if "/actions/runs?head_sha=" in call]
+    assert len(looks) == 2
     assert github.writes() == [
         call for call in github.writes() if call.startswith("gh run download")
     ]
@@ -3483,7 +3638,7 @@ def test_a_commit_of_the_bot_counts_only_once_its_run_has_ended(
     # The commit before was the bot's as well, so this is its last one in a row: it goes
     # to all the fixes of the commit, not to a part that leaves none for what ends later,
     # and a stop waits as well until it is certain that there is something to stop for.
-    monkeypatch.setattr(blueprint.fixes, "WAITS", 0)
+    monkeypatch.setattr(blueprint.fixes, "WAITS_ON_A_BRANCH", 0)
     github = a_commit_with_a_late_run()
     github.commits[SHA] = bot_commit("b" * 40)
     github.commits["b" * 40] = bot_commit("c" * 40)
@@ -3571,9 +3726,7 @@ def test_a_late_run_on_main_leaves_the_pull_request_of_its_fixes_open(
         fix_collect_of_main(root, github, folder, output, "push") == "action=\npull=\n"
     )
     said = capsys.readouterr().out
-    assert said.startswith(
-        f"Still running after the wait for {SHA[:7]}: `CI (home-assistant)`."
-    )
+    assert said.startswith(f"Still running for {SHA[:7]}: `CI (home-assistant)`.")
     assert "#7 stays open" in said
 
     # They pass as well: main needs the fixes no more.
@@ -4424,10 +4577,20 @@ def test_lint_runs_on_main_every_week_without_the_image_of_its_diagrams() -> Non
     # The Diagrams workflow looks after the pictures of main: a weekly run, by its
     # schedule or as bot health starts it by hand, pulls no large image for them. The
     # job of a pull request, and of a run by hand on another branch, stays.
-    assert condition_of(workflow_steps.job("lint.yml", "diagrams")) == (
-        "github.event_name != 'schedule' &&"
+    # For a pull request, the job lint finds whether it changes a diagram: the job runs
+    # also when lint failed, or ended before it could tell.
+    diagrams = workflow_steps.job("lint.yml", "diagrams")
+    assert condition_of(diagrams) == (
+        "!cancelled() && github.event_name != 'schedule' &&"
         " github.ref_name != github.event.repository.default_branch"
+        " && needs.lint.outputs.diagrams != 'false'"
     )
+    assert diagrams["needs"] == "lint"
+    lint = workflow_steps.job("lint.yml", "lint")
+    assert lint["outputs"] == {"diagrams": "${{ steps.diagrams.outputs.changed }}"}
+    names = [step.get("name") for step in lint["steps"]]
+    # Before the linters, so that none of them can keep the answer.
+    assert names[2] == "Find whether the pull request changes a diagram"
 
 
 def test_a_weekly_run_starts_the_fix_bot_only_when_it_fails() -> None:
@@ -4494,6 +4657,8 @@ def permissions_of(step: dict[str, Any]) -> dict[str, str]:
 # gh answers the calls of the steps of the fix bot that write, and python3 runs no
 # tool: each call of it is written down.
 WRITES = Answer(r"(?:pr comment|issue (?:create|edit|close)) .*")
+# The look of a bot for its open issue, whose number the filter prints.
+OPEN_ISSUES = r"api --paginate repos/o/r/issues\?state=open&per_page=100 --jq .*"
 PR_COMMENTS = Answer(r"pr view \d+ --json comments --jq \.comments\[\]\.body")
 PYTHON3 = {"python3": workflow_steps.recording("python3")}
 
@@ -4822,40 +4987,61 @@ def test_a_failed_job_after_a_run_that_did_not_fail_says_nothing_without_a_findi
 
 @needs_bash
 @pytest.mark.parametrize(
-    ("failed", "issue", "last"),
+    ("status", "issue", "last"),
     [
         (
-            "true",
+            "failure",
             "",
             "issue create --title The fix bot fails on main --label maintenance --body ",
         ),
-        ("true", "7", "issue edit 7 --body "),
+        ("failure", "7", "issue edit 7 --body "),
         (
-            "false",
+            "success",
             "7",
             "issue close 7 --comment The fix bot passes again: https://run/9",
         ),
-        ("false", "", ""),
+        ("success", "", ""),
     ],
 )
 def test_the_fix_bot_of_main_keeps_one_issue_of_its_failures(
-    tmp_path: Path, failed: str, issue: str, last: str
+    tmp_path: Path, status: str, issue: str, last: str
 ) -> None:
     done = run_fix_bot_step(
         tmp_path,
         "Keep the issue of the fix bot of main current",
-        (Answer(r"issue list --state open .*", f"{issue}\n" if issue else ""), WRITES),
-        FAILED=failed,
+        (Answer(OPEN_ISSUES, f"{issue}\n" if issue else ""), WRITES),
+        STATUS=status,
         URL="https://run/9",
     )
 
     assert done.returncode == 0, done.stderr
     made = done.commands
-    assert made[0].startswith("issue list --state open --search")
+    assert re.fullmatch(OPEN_ISSUES, made[0], re.DOTALL)
     if last:
         assert made[-1].startswith(last)
     else:
         assert made == made[:1]
+
+
+@needs_bash
+def test_a_fix_bot_of_main_that_was_cancelled_leaves_its_issue_as_it_is(
+    tmp_path: Path,
+) -> None:
+    # A job at its time limit ends as cancelled, and its last steps still run: it closed
+    # the issue with the words that the bot passes again.
+    step = step_in(workflow_steps.job("after-checks.yml", "fixes"), KEEPS)
+    assert step["env"]["STATUS"] == "${{ job.status }}"
+
+    done = run_fix_bot_step(
+        tmp_path,
+        KEEPS,
+        (Answer(r"issue list --state open .*", "7\n"), WRITES),
+        STATUS="cancelled",
+        URL="https://run/9",
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert done.commands == []
 
 
 # The steps of the fix bot in bash in an outage of GitHub, as on 9 November 2026:
@@ -4873,8 +5059,8 @@ KEEPS = "Keep the issue of the fix bot of main current"
     ("step", "failing", "variables"),
     [
         (SAYS, r"pr view 42 .*", {"PULL": "42", "SHA": SHA, "URL": "https://run/9"}),
-        (KEEPS, r"issue list .*", {"FAILED": "true", "URL": "https://run/9"}),
-        (KEEPS, r"issue list .*", {"FAILED": "false", "URL": "https://run/9"}),
+        (KEEPS, OPEN_ISSUES, {"STATUS": "failure", "URL": "https://run/9"}),
+        (KEEPS, OPEN_ISSUES, {"STATUS": "success", "URL": "https://run/9"}),
     ],
 )
 def test_a_step_of_the_fix_bot_ends_with_a_notice_when_github_keeps_failing(
@@ -4911,8 +5097,8 @@ def test_the_issue_of_the_fix_bot_of_main_stays_open_after_an_outage(
         "after-checks.yml",
         "fixes",
         KEEPS,
-        answers=(Answer(r"issue list --state open .*", "7\n"), WRITES),
-        env={"FAILED": "false", "URL": "https://run/9"},
+        answers=(Answer(OPEN_ISSUES, "7\n"), WRITES),
+        env={"STATUS": "success", "URL": "https://run/9"},
         files={"$RUNNER_TEMP/github-sat-out": ""},
     )
 
@@ -4934,16 +5120,16 @@ def test_the_issue_of_the_fix_bot_of_main_stays_open_after_an_outage(
         (
             "fixes",
             KEEPS,
-            (Answer(r"issue list --state open .*", "7\n"),),
+            (Answer(OPEN_ISSUES, "7\n"),),
             r"issue close 7 .*",
-            {"FAILED": "false", "URL": "https://run/9"},
+            {"STATUS": "success", "URL": "https://run/9"},
         ),
         (
             "fixes",
             KEEPS,
-            (Answer(r"issue list --state open .*", ""),),
+            (Answer(OPEN_ISSUES, ""),),
             r"issue create .*",
-            {"FAILED": "true", "URL": "https://run/9"},
+            {"STATUS": "failure", "URL": "https://run/9"},
         ),
         (
             "own-branch",
@@ -4990,11 +5176,11 @@ def test_an_issue_of_the_fix_bot_that_github_fails_to_edit_is_edited_again(
         "fixes",
         KEEPS,
         answers=(
-            Answer(r"issue list --state open .*", "7\n"),
+            Answer(OPEN_ISSUES, "7\n"),
             Answer(edit, err="HTTP 502: Bad Gateway\n", code=1, once=True),
             WRITES,
         ),
-        env={"FAILED": "true", "URL": "https://run/9"},
+        env={"STATUS": "failure", "URL": "https://run/9"},
         stubs=SLEEP,
     )
 
@@ -5099,6 +5285,21 @@ def test_a_fork_that_allows_edits_gets_the_commit_at_the_command(
     )
 
 
+def test_a_fork_that_merges_by_itself_gets_the_suggestions_at_the_command(
+    tmp_path: Path,
+) -> None:
+    # A commit of the bot leaves auto-merge on, and what a check of the fork kept would
+    # merge before anyone has read it.
+    github = with_a_fix(FakeGitHub(), fork=True, editable=True)
+    github.pulls[0]["auto_merge"] = {"merge_method": "squash"}
+
+    found = decided(github, tmp_path)
+
+    assert (found.action, found.repository) == ("suggest", FORK)
+    assert found.text.startswith("#42 comes from a fork, and its auto-merge is on")
+    assert "Turn auto-merge off and say `/fix` again" in found.text
+
+
 def test_a_fork_that_allows_no_edits_gets_the_suggestions_at_the_command(
     tmp_path: Path,
 ) -> None:
@@ -5181,7 +5382,7 @@ def test_a_check_that_outlasts_the_wait_holds_the_command_back(
     assert len(waits) == 28
     assert found == Command(
         "",
-        "Still running after the wait for aaaaaaa: `CI (python)`. The bot commits "
+        "Still running for aaaaaaa: `CI (python)`. The bot commits "
         "nothing yet, so that one commit holds every fix: say `/fix` again once they "
         "have ended.\n",
     )
@@ -5656,9 +5857,9 @@ ANSWER = "$RUNNER_TEMP/answer.md"
         (
             {"ACTION": "", "READY": "", "FAILED": "true"},
             {},
-            "### The fix bot at `/fix`\n\n\nThe fix bot failed (https://run/9); its "
-            "summary says why. The PR coach names the command of each check that "
-            "failed, which makes the fixes on your machine.\n",
+            "### The fix bot at `/fix`\n\n\nThe fix bot failed or ran out of its time "
+            "(https://run/9); its summary says why. The PR coach names the command of "
+            "each check that failed, which makes the fixes on your machine.\n",
         ),
     ],
 )
@@ -5677,6 +5878,16 @@ def test_the_bot_answers_each_command(
 
     assert done.returncode == 0, done.stderr
     assert done.read_by("pr comment 42", "--body-file") == [body]
+
+
+def test_a_bot_that_ran_out_of_its_time_answers_that_it_failed() -> None:
+    # It may wait a quarter of an hour for the checks; a job that GitHub ends at its
+    # limit is cancelled, not failed, and its answer would have the heading alone.
+    answer = workflow_steps.step(
+        "commands.yml", "fix", "Answer the command on the pull request"
+    )
+    assert condition_of(answer).startswith("always() && ")
+    assert answer["env"]["FAILED"] == "${{ job.status != 'success' }}"
 
 
 @needs_bash

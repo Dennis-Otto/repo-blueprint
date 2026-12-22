@@ -474,8 +474,14 @@ def test_the_page_shows_each_state(tmp_path: Path) -> None:
     assert 'title="Release: running"' in page
     assert 'title="Links: no run"' in page
     assert 'title="Settings: not set up"' in page
-    assert 'title="Verification: passed"><a href="https://verify">✔</a>' in page
-    assert 'title="Website: passed"><a href="https://docs">✔</a>' in page
+    assert (
+        'title="Verification: passed">'
+        '<a href="https://verify" aria-label="Verification: passed">✔</a>'
+    ) in page
+    assert (
+        'title="Website: passed">'
+        '<a href="https://docs" aria-label="Website: passed">✔</a>'
+    ) in page
     assert "<th>Verification</th><th>Website</th>" in page
     # A feed reader and a script find the data of the page from its head.
     assert (
@@ -618,59 +624,51 @@ HEALTH: dict[str, tuple[int, Any]] = {
             {"published_at": "2026-01-01T00:00:00Z"},
         ],
     ),
-    "repos/Dennis-Otto/demo/issues?state=all&since=2026-07-10T06:05:00Z&per_page=100": (
-        200,
-        [
-            {"number": 9, "pull_request": {}},
-            {
-                "number": 8,
-                "created_at": "2026-10-01T00:00:00Z",
-                "user": {"login": "reporter", "type": "User"},
-            },
-            {
-                "number": 7,
-                "created_at": "2026-10-02T00:00:00Z",
-                "user": {"login": "reporter", "type": "User"},
-            },
-            {
-                "number": 6,
-                "created_at": "2026-05-01T00:00:00Z",
-                "user": {"login": "reporter", "type": "User"},
-            },
-            # An issue that a bot opened, such as a report of a failed bot, waits for
-            # no person.
-            {
-                "number": 5,
-                "created_at": "2026-10-03T00:00:00Z",
-                "user": {"login": "release-app[bot]", "type": "Bot"},
-            },
-        ],
-    ),
-    # The issue assistant answers within minutes; the first answer of a person counts.
-    "repos/Dennis-Otto/demo/issues/8/comments?per_page=30": (
-        200,
-        [
-            {"user": {"login": "reporter"}, "created_at": "2026-10-01T01:00:00Z"},
-            {
-                "user": {"login": "issue-assistant", "type": "Bot"},
-                "created_at": "2026-10-01T01:05:00Z",
-            },
-            {
-                "user": {"login": "github-actions[bot]"},
-                "created_at": "2026-10-01T01:06:00Z",
-            },
-            {
-                "user": {"login": "maintainer", "type": "User"},
-                "created_at": "2026-10-01T04:00:00Z",
-            },
-        ],
-    ),
-    "repos/Dennis-Otto/demo/issues/7/comments?per_page=30": (200, []),
-    "repos/Dennis-Otto/demo/issues/5/comments?per_page=30": (
-        200,
-        [{"user": {"login": "maintainer"}, "created_at": "2026-10-03T00:30:00Z"}],
-    ),
 }
+
+
+def issues(repo: str) -> str:
+    """The query for the issues that others opened in repo in the 90 days before NOW."""
+    since = datetime(2026, 7, 10, 6, 5, tzinfo=UTC)
+    return dashboard.issues_query(f"Dennis-Otto/{repo}", since)
+
+
+def said(created: str, login: str | None, kind: str = "User") -> dict[str, Any]:
+    """An issue or a comment as GraphQL answers it, without an author once the account
+    is deleted."""
+    author = None if login is None else {"__typename": kind, "login": login}
+    return {"createdAt": created, "author": author}
+
+
+def asked(issue: dict[str, Any], *comments: dict[str, Any]) -> dict[str, Any]:
+    return {**issue, "comments": {"nodes": list(comments)}}
+
+
+HEALTH[issues("demo")] = (
+    200,
+    {
+        "search": {
+            "nodes": [
+                # An issue that a bot opened, such as a report of a failed bot, waits
+                # for no person.
+                asked(
+                    said("2026-10-03T00:00:00Z", "release-app", "Bot"),
+                    said("2026-10-03T00:30:00Z", "maintainer"),
+                ),
+                asked(said("2026-10-02T00:00:00Z", "reporter")),
+                # The issue assistant answers within minutes; the first answer of a
+                # person counts.
+                asked(
+                    said("2026-10-01T00:00:00Z", "reporter"),
+                    said("2026-10-01T01:00:00Z", "reporter"),
+                    said("2026-10-01T01:05:00Z", "issue-assistant", "Bot"),
+                    said("2026-10-01T04:00:00Z", "maintainer"),
+                    said("2026-10-01T09:00:00Z", "maintainer"),
+                ),
+            ]
+        }
+    },
+)
 
 
 def scheduled(repo: str) -> str:
@@ -1260,6 +1258,101 @@ RELEASES: dict[str, tuple[int, Any]] = {
         [{"tag_name": "v0.3.0", "published_at": "2026-10-05T10:00:00Z", "body": "N"}],
     ),
 }
+
+
+def test_the_issues_of_others_are_asked_for_and_nothing_else() -> None:
+    # The list of the issues of the REST API holds the pull requests too, and a page
+    # of it covers a few days of a busy repository, so the first answer of a person
+    # over 90 days came from those days alone, or from none.
+    query = issues("demo")
+
+    assert (
+        'query: "repo:Dennis-Otto/demo is:issue created:>=2026-07-10T06:05:00Z'
+        ' -author:Dennis-Otto sort:created-desc"'
+    ) in query
+    assert query.count("{") == query.count("}")
+
+
+def test_an_answer_of_or_to_a_deleted_account_counts() -> None:
+    routes = {
+        issues("demo"): (
+            200,
+            {
+                "search": {
+                    "nodes": [
+                        asked(
+                            said("2026-10-01T00:00:00Z", None),
+                            said("2026-10-01T02:00:00Z", "maintainer"),
+                        ),
+                        asked(
+                            said("2026-10-02T00:00:00Z", "reporter"),
+                            said("2026-10-02T06:00:00Z", None),
+                        ),
+                        # What the search finds beside the issues has no fields.
+                        {},
+                    ]
+                }
+            },
+        )
+    }
+    since = NOW - dashboard.WINDOW
+
+    hours = dashboard.answer_hours(simulated(routes), "Dennis-Otto/demo", since)
+
+    assert hours == 4.0
+
+
+@pytest.mark.parametrize("answer", [None, {}, {"search": None}])
+def test_issues_that_github_doesnt_tell_leave_out_their_value(
+    answer: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    since = NOW - dashboard.WINDOW
+    routes = {issues("demo"): (200, answer)}
+
+    api = simulated(routes)
+    assert dashboard.answer_hours(api, "Dennis-Otto/demo", since) is None
+    assert capsys.readouterr().err == ""
+
+    # A refused query leaves out this one value, not the page.
+    assert dashboard.answer_hours(simulated({}), "Dennis-Otto/demo", since) is None
+    assert capsys.readouterr().err.startswith(
+        "dashboard.py: the issues of Dennis-Otto/demo are unreadable: "
+    )
+
+
+def test_every_page_of_the_releases_counts() -> None:
+    # The blueprint made 125 releases in 90 days, and the page said 100.
+    asked_for: list[str] = []
+
+    def runner(
+        arguments: Sequence[str], body: str | None
+    ) -> subprocess.CompletedProcess[str]:
+        asked_for.append(arguments[-1])
+        assert "--paginate" in arguments
+        pages = [
+            [{"tag_name": f"v1.{n}", "published_at": "2026-10-01T00:00:00Z"}] * size
+            for n, size in enumerate((100, 25))
+        ]
+        return subprocess.CompletedProcess(arguments, 0, json.dumps(pages), "")
+
+    found = dashboard.stable_releases(Api(runner), "Dennis-Otto/demo")
+
+    assert len(found) == 125
+    assert asked_for == ["repos/Dennis-Otto/demo/releases?per_page=100"]
+
+
+def test_a_screen_reader_says_the_state_of_a_workflow() -> None:
+    # The title of a cell is a hint of the mouse; the symbol alone says "check mark".
+    row = dashboard.Row(
+        "Dennis-Otto/demo", runs={"CI": dashboard.Run("success", "https://ci")}
+    )
+
+    page = dashboard.render([row], "Dennis-Otto", "v0.6.0", NOW)
+
+    assert '<a href="https://ci" aria-label="CI: passed">✔</a></td>' in page
+    assert (
+        f'<span role="img" aria-label="CodeQL: no run">{dashboard.DASH}</span></td>'
+    ) in page
 
 
 def test_the_stable_releases_of_a_repository() -> None:

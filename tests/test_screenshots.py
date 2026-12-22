@@ -8,6 +8,7 @@ import base64
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -324,6 +325,21 @@ def test_the_reason_names_five_files_at_most(tmp_path: Path) -> None:
     assert ready
     assert reason.endswith("and 2 more, so the bot renders the pictures.")
     assert reason.count("`") == 10
+
+
+def test_the_reason_names_a_file_with_spaces_and_letters_of_its_own(
+    tmp_path: Path,
+) -> None:
+    root = repository(
+        tmp_path,
+        {"scripts/screenshots.sh": b"", ".github/screenshots-paths.txt": b"src/\n"},
+    )
+    first = git_in(root, "rev-parse", "HEAD")
+    commit(root, {"src/\u00fcber uns.ts": b"x\n"})
+    assert due(root, first) == (
+        True,
+        "The change touches `src/\u00fcber uns.ts`, so the bot renders the pictures.",
+    )
 
 
 def test_another_script_and_list_decide_for_themselves(tmp_path: Path) -> None:
@@ -1166,6 +1182,8 @@ def test_the_sentence_of_what_nobody_sees_names_ten() -> None:
         "`docs/9.png` (3 pixels) and 2 more.\n"
     )
     assert below_sight(Kept(())) == ""
+    one = Picture("docs/a.png", "changed", 0.1, pixels=1, seen=False)
+    assert "`docs/a.png` (1 pixel).\n" in below_sight(Kept((), unseen=(one,)))
 
 
 @pytest.mark.parametrize(
@@ -1427,6 +1445,90 @@ def test_keep_names_a_picture_it_cant_read(tmp_path: Path) -> None:
     )
 
 
+def test_keep_takes_a_new_picture_that_is_staged_already(tmp_path: Path) -> None:
+    # As on the machine of a person who added the new files before restore.
+    timeline = "docs/demo/timeline.json"
+    root = repository(
+        tmp_path / "repository", {"README.md": b"# Demo\n", "docs/images/a.png": png()}
+    )
+    write(
+        root,
+        {
+            "docs/images/new.png": png(),
+            "docs/images/gone.png": png(),
+            "docs/images/a.png": png(changed=1),
+            timeline: b"{}\n",
+        },
+    )
+    git_in(root, "add", "--all")
+    write(root, {"docs/images/named.png": png()})
+    git_in(root, "add", "--intent-to-add", "docs/images/named.png")
+    # Rendered once more after that: the new one differs from the index, one is gone
+    # again, which the commit never had, and one looks as in the commit.
+    write(root, {"docs/images/new.png": png(changed=2), "docs/images/a.png": png()})
+    (root / "docs/images/gone.png").unlink()
+    assert keep(root, tmp_path / "kept", (timeline,)).pictures == (
+        Picture(timeline, "new", kind="file"),
+        Picture("docs/images/named.png", "new"),
+        Picture("docs/images/new.png", "new"),
+    )
+    assert (root / "docs/images/new.png").read_bytes() == png(changed=2)
+
+
+@pytest.mark.parametrize(
+    ("path", "whole"),
+    [
+        ("docs/images/a.png", png(size=(200, 100), level=0)),
+        ("docs/images/a.gif", gif([(1, 2, 3), (200, 100, 0)], [100, 100])),
+    ],
+)
+@pytest.mark.parametrize("committed_before", [True, False])
+def test_keep_refuses_a_picture_whose_writing_broke_off(
+    tmp_path: Path, path: str, whole: bytes, committed_before: bool
+) -> None:
+    # It starts as its kind does, and the pull request with it would merge by itself.
+    kind = Path(path).suffix[1:].upper()
+    root = repository(
+        tmp_path / "repository",
+        {"README.md": b"# Demo\n", **({path: whole} if committed_before else {})},
+    )
+    write(root, {path: whole[:72]})
+    with pytest.raises(
+        ValueError,
+        match=rf"wrote {re.escape(path)}, which is a broken {kind} picture: ",
+    ):
+        keep(root, tmp_path / "kept")
+
+
+def test_keep_replaces_a_broken_picture_of_the_commit(tmp_path: Path) -> None:
+    # A GIF that ends in its second frame, for which Pillow raises an IndexError.
+    whole = gif([(1, 2, 3), (200, 100, 0)], [100, 100])
+    root = repository(tmp_path / "repository", {"docs/images/a.gif": whole[:72]})
+    write(root, {"docs/images/a.gif": whole})
+    assert keep(root, tmp_path / "kept").pictures == (
+        Picture("docs/images/a.gif", "changed", None),
+    )
+    assert not same_pixels(whole[:72], whole)
+
+
+def test_keep_takes_a_picture_with_more_pixels_than_pillow_reads(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = repository(tmp_path / "repository", {"docs/images/a.png": png()})
+    write(
+        root,
+        {
+            "docs/images/a.png": png(size=(80, 80)),
+            "docs/images/b.png": png(size=(80, 80)),
+        },
+    )
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 1000)
+    assert keep(root).pictures == (
+        Picture("docs/images/a.png", "changed", None, (4, 1)),
+        Picture("docs/images/b.png", "new"),
+    )
+
+
 def test_keep_takes_a_video_whose_bytes_changed(tmp_path: Path) -> None:
     # Pillow reads no video, so a video counts as changed by its bytes alone.
     video = b"\0\0\0\x20ftypisom\0\0\x02\0"
@@ -1625,6 +1727,21 @@ def test_the_bot_needs_a_readable_report(
     else:
         (folder / REPORT).write_text(report_text, encoding="utf-8")
     with pytest.raises(ValueError, match=r"no readable report\.json"):
+        kept(folder)
+
+
+@pytest.mark.parametrize("status", ["renamed", "new |\n\nFixes #1", None, 1])
+def test_the_bot_takes_only_the_words_of_keep_for_what_happened(
+    tmp_path: Path, status: object
+) -> None:
+    # The word stands in the pull request, which merges by itself.
+    folder = folder_with(
+        tmp_path, {"docs/a.png": png()}, [Picture("docs/a.png", "new")]
+    )
+    data = json.loads((folder / REPORT).read_text(encoding="utf-8"))
+    data["pictures"][0]["status"] = status
+    (folder / REPORT).write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(ValueError, match=r"is none of new, changed, deleted"):
         kept(folder)
 
 
@@ -2676,6 +2793,29 @@ def test_the_summary_says_what_keep_found() -> None:
         "\nThe script changed other files too, which the bot leaves out, because it "
         "takes only pictures from the script, and the files that "
         "`.github/screenshots.toml` names: `README.md`.\n"
+    )
+
+
+def test_a_name_that_the_script_gave_a_file_stays_a_name() -> None:
+    text = summary(Kept((), ("a`\n\nFixes #1.md", "notes.txt")))
+    assert text.endswith("names: `a'`, `notes.txt`.\n")
+    assert "Fixes" not in text
+
+
+def test_a_picture_left_out_for_its_name_says_so() -> None:
+    pictures = ("docs/icon@2x.png", "docs/two words.WEBP")
+    alone = summary(Kept((), pictures))
+    assert alone == (
+        "Every picture looks as committed, so no file changes.\n\n"
+        "The bot leaves out these pictures of the script for their names: it takes "
+        "only a path of letters, digits, dots, underscores and hyphens, so rename "
+        "them in the script: `docs/icon@2x.png`, `docs/two words.WEBP`.\n"
+    )
+    both = summary(Kept((), (*pictures, "docs/a.svg", ".github/workflows/x.png")))
+    assert both == alone + (
+        "\nThe script changed other files too, which the bot leaves out, because it "
+        "takes only pictures from the script, and the files that "
+        "`.github/screenshots.toml` names: `docs/a.svg`, `.github/workflows/x.png`.\n"
     )
 
 

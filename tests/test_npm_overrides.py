@@ -687,6 +687,24 @@ def test_the_command_says_what_it_cant_write_back(
     assert (root / "b/package.json").read_text(encoding="utf-8") == WITHOUT_THE_OVERRIDE
 
 
+@needs_git
+def test_a_package_json_that_isnt_utf_8_is_left_alone_and_named(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = project(tmp_path, {"package-lock.json": dumped(lock(minimatch="11.0.8"))})
+    text = '{"author": "Müller", "overrides": {"minimatch": "11.0.8"}}'.encode("cp1252")
+    (root / "package.json").write_bytes(text)
+    assert GIT
+    subprocess.run([GIT, "-C", str(root), "add", "--all"], check=True)
+    npm = with_npm(monkeypatch, FakeNpm())
+
+    assert main(["npm-overrides", "--fix"], root=root) == 0
+
+    assert capsys.readouterr().err.startswith("package.json: left alone: 'utf-8' codec")
+    assert npm.folders == []
+    assert contents(root, "package.json") == [text]
+
+
 def test_npm_writes_only_the_lock_file_and_runs_no_script(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1307,6 +1325,9 @@ def test_a_lock_file_without_a_root_and_files_that_arent_json_are_left_out(
         ("1.2.3 - 2.0.0", None),
         ("^2 || <1", None),
         (">=1.2.3", (1, 2, 3, 1, ())),
+        (">= 1.2.3", (1, 2, 3, 1, ())),
+        ("^ 1.2 || >= 1.1", (1, 1, 0, 1, ())),
+        ("< 2", None),
         ("^2.1 || ^1", (1, 0, 0, 1, ())),
         ("v3.0.0-rc.1", (3, 0, 0, 0, ((1, "rc"), (0, 1)))),
         ("latest", None),
@@ -1327,6 +1348,9 @@ def test_the_floor_of_an_override_is_the_lowest_version_it_allows(
         ("<2", True),
         ("<=1.4.0", True),
         (">=1.2.3 <2", True),
+        ("< 2", True),
+        (">= 1.2.3 < 2", True),
+        (">= 1.2.3", False),
         ("1.2.3 - 1.4.0", True),
         ("^11.0.3 || <1", True),
         ("^11.0.3", False),

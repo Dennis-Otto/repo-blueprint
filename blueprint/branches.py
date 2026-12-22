@@ -184,7 +184,9 @@ RAN_CONCLUSIONS = frozenset({"success", "failure", "neutral", "timed_out"})
 WORKFLOW_FOLDERS = frozenset({".github", ".githooks", "scripts"})
 WORKFLOW_FILES = frozenset(
     {
+        ".npmrc",
         ".pre-commit-config.yaml",
+        ".yarnrc.yml",
         "action.yaml",
         "action.yml",
         "compose.yaml",
@@ -194,16 +196,28 @@ WORKFLOW_FILES = frozenset(
         "copier.yml",
         "docker-compose.yaml",
         "docker-compose.yml",
+        # The commands of the build of an Electron app, of the package of a Nextcloud
+        # app and of the deployment of a Worker, which run in a release.
+        "electron-builder.json",
+        "electron-builder.yaml",
+        "electron-builder.yml",
         "justfile",
+        "krankerl.toml",
         "makefile",
         "mkdocs.yml",
         "noxfile.py",
         "package-lock.json",
         "package.json",
+        "pnpm-lock.yaml",
+        "poetry.lock",
         "pyproject.toml",
         "setup.py",
         "tox.ini",
         "uv.lock",
+        "wrangler.json",
+        "wrangler.jsonc",
+        "wrangler.toml",
+        "yarn.lock",
     }
 )
 WORKFLOW_FILE_PREFIXES = ("dockerfile", "requirements")
@@ -610,12 +624,19 @@ class Line:
         bots = {login, *OTHER_BOTS}
         if pull.author not in bots:
             return False
-        commits = self.comparison(pull).get("commits") or []
-        return bool(commits) and all(
-            account(commit, "author") in bots
-            and account(commit, "committer") in {*bots, GITHUB_COMMITTER}
-            and verified(commit)
-            for commit in commits
+        compared = self.comparison(pull)
+        commits = compared.get("commits") or []
+        # GitHub lists 250 commits at most: with more, the newest are missing.
+        listed = compared.get("total_commits", len(commits)) == len(commits)
+        return (
+            listed
+            and bool(commits)
+            and all(
+                account(commit, "author") in bots
+                and account(commit, "committer") in {*bots, GITHUB_COMMITTER}
+                and verified(commit)
+                for commit in commits
+            )
         )
 
     def mergeable_past_the_review(self, pull: Pull) -> bool:

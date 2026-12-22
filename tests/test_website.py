@@ -4,6 +4,7 @@ of blueprint.py website, which takes them for a build with another generator."""
 from __future__ import annotations
 
 import gzip
+import html
 import importlib.util
 import json
 import shutil
@@ -12,6 +13,7 @@ from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import Any
 
+import markdown
 import pytest
 
 from blueprint import website
@@ -33,6 +35,9 @@ jobs:
       - run: echo
 """
 NOINDEX = '<meta name="robots" content="noindex, follow">'
+# The extensions of .github/mkdocs-blueprint.yml that the page of the automation needs,
+# and the one that strikes ~~text~~ through.
+EXTENSIONS = ["attr_list", "md_in_html", "tables", "pymdownx.tilde"]
 
 
 def hooks(at: Path | None = None) -> ModuleType:
@@ -588,6 +593,64 @@ def test_the_page_of_the_automation_shows_every_kind_of_workflow(
     assert "<p>Only a comment.</p>" in page
 
 
+def shown(page: str) -> str:
+    """The HTML of a page of Markdown, with the extensions that the page of the
+    automation counts on."""
+    return markdown.markdown(page.split("---\n", 2)[2], extensions=EXTENSIONS)
+
+
+def test_no_mark_of_markdown_in_a_name_changes_the_page_of_the_automation() -> None:
+    # Two patterns with ** made everything between them bold, with the tags of their
+    # code in the wrong order, and a | in a name cut the row of the table.
+    flow = website.Workflow(
+        file="build.yml",
+        name="Build | test",
+        about=(),
+        events={
+            "push": {"branches": ["release/**", "v**"]},
+            "schedule": [{"cron": "*/15 3,4 * * *"}],
+        },
+        jobs=("a [b](c) | d",),
+        environments=("~~old~~",),
+        secrets=("A_B_C",),
+    )
+    page = website.automation_page(
+        [flow], ["a [b](c) | d"], ["repository.toml"], "Demo", "", "en", ["", ""]
+    )
+
+    text = shown(page)
+
+    when = "every push to <code>release/**</code> or <code>v**</code>"
+    cron = "on the schedule <code>*/15 3,4 * * *</code>"
+    assert html.unescape(text).count(f"{when}, {cron}") == 2
+    assert '<td><a href="#build">Build &#124; test</a></td>\n<td>every push' in text
+    assert text.count("<td>") == 2
+    assert "<li><strong>Required checks:</strong> <code>a [b](c) | d</code></li>" in (
+        html.unescape(text)
+    )
+    assert "<strong>Environments:</strong> <code>~~old~~</code>" in html.unescape(text)
+    assert "<strong>Secrets:</strong> <code>A_B_C</code>" in text
+
+
+@pytest.mark.parametrize(
+    ("cron", "language", "words"),
+    [
+        ("40 4 * * 2", "en", "every Tuesday at 04:40 America/New\\_York"),
+        ("40 4 * * *", "de", "jeden Tag um 04:40 America/New\\_York"),
+        ("0 6 * * MON", "en", "</code> (America/New\\_York)"),
+    ],
+)
+def test_a_schedule_names_its_time_zone(cron: str, language: str, words: str) -> None:
+    # on.schedule takes a timezone; without one, GitHub reads the cron in UTC.
+    schedule = [{"cron": cron, "timezone": "America/New_York"}]
+    flow = website.Workflow("a.yml", "A", (), {"schedule": schedule}, (), (), ())
+
+    [zoned] = flow.when(language, {})
+
+    assert zoned.endswith(words)
+    assert "UTC" not in zoned
+
+
 def test_the_map_of_the_website_lists_the_pages_of_every_section() -> None:
     page = website.Entry("Deep", "a/b/deep.html", f"{ADDRESS}a/b/deep.html")
     menus = {
@@ -1045,3 +1108,24 @@ def test_the_page_of_the_automation_joins_a_menu_after_the_security_design() -> 
     website.add_to_menu(other, "automation.md")
     assert other == ["index.md", {"More": ["b.md"]}, "automation.md"]
     assert not website.listed_in({"More": ["b.md"]}, "automation.md")
+
+
+@pytest.mark.parametrize(
+    ("condition", "here"),
+    [
+        ("github.repository != 'owner/demo'", False),
+        ("${{ github.repository != 'Owner/Demo' }}", False),
+        # One condition of several that all have to hold, as for a job that doesn't run
+        # after a merge either.
+        ("github.event_name != 'push' && github.repository != 'owner/demo'", False),
+        # Any of them is enough here, and the repository is another one there.
+        ("github.event_name != 'push' || github.repository != 'owner/demo'", True),
+        ("github.event_name != 'push' && github.repository != 'owner/other'", True),
+        ("github.event_name != 'push'", True),
+        (None, True),
+    ],
+)
+def test_a_job_that_asks_for_another_repository_beside_more_runs_not_here(
+    condition: str | None, here: bool
+) -> None:
+    assert website.idle({"job": {"if": condition}}, "owner/demo") is not here

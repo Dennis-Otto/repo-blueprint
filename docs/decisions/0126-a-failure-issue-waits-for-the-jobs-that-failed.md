@@ -1,6 +1,6 @@
 # A failure issue waits for the jobs that failed
 
-- Status: accepted
+- Status: accepted, amended by [1456](1456-a-pass-after-a-push-waits-for-the-nightly-look.md), with which the daily look reads every earlier run of its page rather than five
 - Date: 2026-11-08
 
 ## Context

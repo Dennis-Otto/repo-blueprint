@@ -43,12 +43,16 @@ from workflow_steps import (
     workflow,
 )
 
+from blueprint.github import NO_ANSWER
+
 pytestmark = pytest.mark.skipif(
     BASH is None, reason="the steps run in bash, Git Bash on Windows"
 )
 # gh filters the answers of the API with its own jq, which the fake gh and some steps
 # take from the machine; the runners of GitHub have it, Git for Windows doesn't.
 WITH_JQ = pytest.mark.skipif(shutil.which("jq") is None, reason="needs jq")
+# The look of a bot for its open issue, whose number the filter of --jq prints.
+OPEN_ISSUES = r"api --paginate repos/o/r/issues\?state=open&per_page=100 --jq .*"
 
 
 # The harness itself.
@@ -593,7 +597,7 @@ TESTED = {
     (
         "pull-request-title.yml",
         "title",
-        "Check the title and set the label",
+        "Set the labels of the title",
     ): "test_workflow_steps.py",
     (
         "release.yml",
@@ -852,7 +856,9 @@ def run_the_branch_clean_up(
         answers=[
             *more,
             Answer(
-                r"pr list --state open --limit 500 --json headRefName --jq .*", used
+                r"pr list --state open --limit 500 --json headRefName,baseRefName"
+                r" --jq .*",
+                used,
             ),
             Answer(r"api repos/o/r/branches --paginate --jq .*", listed),
             Answer(r"api --method DELETE repos/o/r/git/refs/heads/\S+ --silent"),
@@ -957,11 +963,86 @@ def test_the_clean_up_bot_says_when_there_is_nothing_to_clean_up(
     done = run_the_branch_clean_up(tmp_path, listing("main", "renovate/x"), "")
 
     assert done.commands == [
-        "pr list --state open --limit 500 --json headRefName --jq .[].headRefName",
+        "pr list --state open --limit 500 --json headRefName,baseRefName"
+        " --jq .[] | .headRefName, .baseRefName",
         "api repos/o/r/branches --paginate --jq .[] | select(.protected | not)"
         ' | [.name, (.name | @uri | gsub("%2F"; "/"))] | @tsv',
     ]
     assert done.summary == "### Branches\nNothing to clean up.\n"
+
+
+@WITH_JQ
+def test_the_clean_up_bot_keeps_the_branch_that_a_pull_request_merges_into(
+    tmp_path: Path,
+) -> None:
+    # A branch of an older version, or the base of a stack, has no commit of its own at
+    # first; GitHub closes the pull requests whose base is gone.
+    done = run_the_branch_clean_up(
+        tmp_path,
+        listing("1.x", "fix/a-backport"),
+        "",
+        Answer(
+            r"pr list --state open --limit 500 .*",
+            json=[{"headRefName": "fix/a-backport", "baseRefName": "1.x"}],
+        ),
+    )
+
+    assert done.called("api --method DELETE|api repos/o/r/compare/") == []
+    assert done.summary == "### Branches\nNothing to clean up.\n"
+
+
+@pytest.mark.parametrize(
+    ("step_name", "listed", "refused"),
+    [
+        (
+            "Delete the branches that main holds",
+            r"pr list .*",
+            r"api repos/o/r/branches .*",
+        ),
+        ("Delete the caches of closed pull requests", r"pr list .*", r"cache list .*"),
+    ],
+    ids=["branches", "caches"],
+)
+def test_the_clean_up_bot_fails_when_github_refuses_its_list(
+    tmp_path: Path, step_name: str, listed: str, refused: str
+) -> None:
+    # It would otherwise say every week that there is nothing to clean up.
+    done = run_step(
+        tmp_path,
+        "cleanup.yml",
+        "cleanup",
+        step_name,
+        answers=[
+            Answer(listed),
+            Answer(refused, err="gh: Bad Gateway (HTTP 502)", code=1),
+        ],
+        env={"DEFAULT": "main"},
+    )
+
+    assert done.returncode == 1
+    assert done.summary == ""
+
+
+def test_a_cache_that_is_gone_already_keeps_no_other_one(tmp_path: Path) -> None:
+    done = run_step(
+        tmp_path,
+        "cleanup.yml",
+        "cleanup",
+        "Delete the caches of closed pull requests",
+        answers=[
+            Answer(r"pr list .*", "7\n"),
+            Answer(r"cache list .*", "1 refs/pull/5/merge\n2 refs/pull/6/merge\n"),
+            Answer(r"cache delete 1", err="HTTP 404: Not Found", code=1),
+            Answer(r"cache delete 2"),
+        ],
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert done.stdout == (
+        "::warning::GitHub didn't delete the cache 1 of #5, which may be gone already;"
+        " the clean-up looks again next week.\n"
+    )
+    assert done.summary == "### Caches\nDeleted 1 cache(s) of closed pull requests.\n"
 
 
 def test_a_branch_that_github_refuses_is_a_warning_and_the_bot_goes_on(
@@ -1152,18 +1233,39 @@ def test_a_check_that_passed_starts_the_branch_bot_where_main_wants_reviews(
     )
 
 
-def test_a_branch_bot_that_never_starts_after_a_check_that_passed_says_so(
+def test_a_branch_bot_that_github_refuses_to_start_after_a_check_that_passed_says_so(
     tmp_path: Path,
 ) -> None:
     done = start_the_branch_bot(
         tmp_path,
-        Answer(re.escape("workflow run update-branches.yml"), err="HTTP 502", code=1),
+        Answer(re.escape("workflow run update-branches.yml"), err="HTTP 403", code=1),
         conclusion="success",
         reviews="on",
     )
 
     assert done.returncode == 1
     assert "branches after CI (python) passed; its next run" in done.stdout
+
+
+@pytest.mark.parametrize("conclusion", ["success", "failure"])
+def test_the_start_of_the_branch_bot_sits_out_an_outage(
+    tmp_path: Path, conclusion: str
+) -> None:
+    # The next run of the branch bot catches up, so nothing is left for a person, and
+    # the run mails no one (decision 0136).
+    done = start_the_branch_bot(
+        tmp_path,
+        Answer(r"workflow run update-branches\.yml.*", err="HTTP 502", code=1),
+        conclusion=conclusion,
+        reviews="on",
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert done.stubbed == ["sleep 10", "sleep 20", "sleep 40"]
+    assert done.stdout.startswith("::notice title=GitHub is unavailable::")
+    assert "so the branch bot didn't start; its next run catches up." in done.stdout
+    assert "::error" not in done.stdout
+    assert done.summary == ""
 
 
 def test_a_check_that_passed_for_what_renovate_merges_itself_starts_the_branch_bot(
@@ -1212,7 +1314,7 @@ def test_a_check_that_passed_sits_out_an_outage_of_github(tmp_path: Path) -> Non
     assert done.returncode == 0, done.stderr
     assert done.called("workflow run") == []
     assert "::notice title=GitHub is unavailable::" in done.stdout
-    assert "merges what Renovate merges itself" in done.stdout
+    assert "so the branch bot didn't start; its next run catches up." in done.stdout
 
 
 # The end of the description of a pull request of Renovate, about its configuration.
@@ -1299,16 +1401,16 @@ def test_the_start_of_the_branch_bot_tries_again_when_github_fails(
     assert done.stubbed == ["sleep 10"]
 
 
-def test_a_branch_bot_that_github_never_starts_fails_with_what_follows(
+def test_a_branch_bot_that_github_refuses_to_start_fails_with_what_follows(
     tmp_path: Path,
 ) -> None:
     done = start_the_branch_bot(
-        tmp_path, Answer(re.escape(START_THE_BRANCH_BOT), err="HTTP 502", code=1)
+        tmp_path, Answer(re.escape(START_THE_BRANCH_BOT), err="HTTP 403", code=1)
     )
 
     assert done.returncode == 1
-    assert done.commands == [START_THE_BRANCH_BOT] * 3
-    assert done.stubbed == ["sleep 10", "sleep 20"]
+    assert done.commands == [START_THE_BRANCH_BOT]
+    assert done.stubbed == []
     assert (
         "::error title=The branch bot didn't start::GitHub didn't start Update "
         "branches after CI (python) failed; its next run, after a merge or on its "
@@ -1680,6 +1782,11 @@ def test_the_comment_of_the_daily_release_starts_no_workflow() -> None:
     assert 'GH_TOKEN="$COMMENT_TOKEN" gh pr comment' in merge["run"]
 
 
+def pulls_entry(number: int, branch: str, fork: bool = False) -> dict[str, Any]:
+    """An open pull request with the label of the release, as gh pr list has it."""
+    return {"number": number, "headRefName": branch, "isCrossRepository": fork}
+
+
 @WITH_JQ
 def test_the_daily_run_finds_the_release_pull_request_that_stayed_the_same(
     tmp_path: Path,
@@ -1688,8 +1795,14 @@ def test_the_daily_run_finds_the_release_pull_request_that_stayed_the_same(
         tmp_path,
         Answer(
             r"pr list --repo o/r --state open --label autorelease: pending "
-            r"--json number --jq .*",
-            json=[{"number": 21}],
+            r"--json number,headRefName,isCrossRepository --jq .*",
+            json=[
+                # The label is on others as well: a branch of another kind, and the
+                # branch of a fork, which may have any name.
+                pulls_entry(23, "feat/dark-mode"),
+                pulls_entry(22, "release-please--branches--main", fork=True),
+                pulls_entry(21, "release-please--x"),
+            ],
         ),
         pr="",
     )
@@ -1876,6 +1989,39 @@ def test_release_please_reads_the_overrides_that_the_step_before_writes(
     assert done.summary == "- #383: the title\n"
 
 
+VERSION = "Check the version of the release pull request"
+
+
+@pytest.mark.parametrize("status", [0, 1])
+def test_the_version_is_checked_before_a_beta_or_a_release_takes_it(
+    tmp_path: Path, status: int
+) -> None:
+    names = [each.get("name") for each in job("release.yml", "release-please")["steps"]]
+    place = names.index(VERSION)
+    assert names.index("Update the release pull request, or create the release") < place
+    for later in (
+        "Write the text of Unreleased and of the fragments into the release pull request",
+        "Merge a release of dependency updates once its checks pass",
+        "Publish a beta of the next release",
+    ):
+        assert place < names.index(later)
+    # The token of the release app turns the auto-merge off.
+    checked = step("release.yml", "release-please", VERSION)
+    assert checked["env"] == {"GH_TOKEN": "${{ steps.app.outputs.token }}"}
+    done = run_step(
+        tmp_path,
+        "release.yml",
+        "release-please",
+        VERSION,
+        stubs={"python3": recording("python3", f'echo "said"; exit {status}')},
+        files={"blueprint.py": ""},
+    )
+
+    assert (done.returncode == 0) is (status == 0)
+    assert done.stubbed == ["python3 blueprint.py --repo o/r release version"]
+    assert done.summary == "said\n"
+
+
 BETA = "Publish a beta of the next release"
 SIGN_TAG = 'printf "%s\\n" "sign-tag $*" >> "$STUB_CALLS"\n'
 
@@ -1917,6 +2063,92 @@ MANIFEST = (
     r"api -H Accept: application/vnd\.github\.raw\+json "
     r"repos/o/r/contents/\.release-please-manifest\.json\?ref=release-please--x"
 )
+
+
+def test_every_look_for_the_release_pull_request_takes_only_its_branch() -> None:
+    text = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+    looks = re.findall(
+        r"gh pr list .*autorelease: pending(?:.*\\\n)*.*--jq (\S+)", text
+    )
+
+    assert len(looks) == 4
+    assert all(look.startswith('"$RELEASE_PULLS') for look in looks)
+
+
+@WITH_JQ
+def test_no_beta_of_another_pull_request_with_the_label(tmp_path: Path) -> None:
+    created, stubbed, summary = run_the_beta(
+        tmp_path,
+        Answer(
+            RELEASE_PULL_REQUEST,
+            json=[
+                pulls_entry(23, "feat/dark-mode"),
+                pulls_entry(22, "release-please--branches--main", fork=True),
+            ],
+        ),
+    )
+
+    assert (created, stubbed) == (0, [])
+    assert summary == "No release pull request, so no beta.\n"
+
+
+PROVENANCE = "Check the provenance of every asset before it is public"
+VERIFY = (
+    r"attestation verify \S*/{} --repo o/r"
+    r" --signer-workflow o/r/\.github/workflows/build-release\.yml"
+    r" --source-ref refs/heads/main --deny-self-hosted-runners"
+)
+
+
+@pytest.mark.parametrize(
+    ("assets", "bad", "download", "passes"),
+    [
+        (("app.spdx.json", "app.zip"), "", 0, True),
+        # An asset that the build didn't make, a draft that GitHub doesn't give, and one
+        # without an asset.
+        (("app.spdx.json", "app.zip"), "app.zip", 0, False),
+        (("app.spdx.json", "app.zip"), "", 1, False),
+        ((), "", 0, False),
+    ],
+)
+def test_a_release_goes_public_only_with_the_provenance_of_every_asset(
+    tmp_path: Path, assets: Sequence[str], bad: str, download: int, passes: bool
+) -> None:
+    names = [each.get("name") for each in job("release.yml", "publish")["steps"]]
+    assert (
+        names.index(PROVENANCE) == names.index("Make the complete release public") - 1
+    )
+    statement = ("provenance.sigstore.json", "provenance.intoto.jsonl")
+    done = run_step(
+        tmp_path,
+        "release.yml",
+        "publish",
+        PROVENANCE,
+        answers=[
+            Answer(
+                r"release download v1\.2\.3 --repo o/r --dir \S*/draft --clobber",
+                code=download,
+            ),
+            *(
+                Answer(VERIFY.format(re.escape(name)), code=1 if name == bad else 0)
+                for name in assets
+            ),
+        ],
+        env={"TAG": "v1.2.3"},
+        stubs={"sleep": ":"},
+        # What the download of the draft leaves in its folder.
+        files={f"$RUNNER_TEMP/draft/{name}": "" for name in (*assets, *statement)},
+    )
+
+    assert (done.returncode == 0) is passes, done.stdout + done.stderr
+    verified = done.called("attestation verify")
+    if passes:
+        # Not the statement itself, which carries none.
+        assert len(verified) == len(assets)
+        assert done.summary.startswith("Each of the 2 assets of v1.2.3")
+    else:
+        assert "stays a draft" in done.stdout
+        assert done.summary == ""
 
 
 def test_no_beta_without_a_release_pull_request(tmp_path: Path) -> None:
@@ -2533,6 +2765,8 @@ def test_the_bot_for_failed_releases_fails_when_github_refuses_otherwise(
 
 # The assets of a release.
 
+HAS_THE_DRAFT = "release view v1.2.0 --repo o/r --json assets --jq .assets[].name"
+
 
 @WITH_JQ
 def test_the_assets_go_to_the_draft_with_their_provenance(tmp_path: Path) -> None:
@@ -2543,7 +2777,10 @@ def test_the_assets_go_to_the_draft_with_their_provenance(tmp_path: Path) -> Non
         "build-release.yml",
         "assets",
         "Attach the assets and their signed provenance to the draft",
-        answers=[Answer(r"release upload v1\.2\.0 .* --clobber --repo o/r")],
+        answers=[
+            exact(HAS_THE_DRAFT),
+            Answer(r"release upload v1\.2\.0 .* --clobber --repo o/r"),
+        ],
         env={
             "TAG": "v1.2.0",
             "BUNDLE_PATH": f"{runner}/bundle.json",
@@ -2558,12 +2795,68 @@ def test_the_assets_go_to_the_draft_with_their_provenance(tmp_path: Path) -> Non
     assert done.returncode == 0, done.stderr
     assets = f"{runner}/assets"
     assert done.commands == [
+        HAS_THE_DRAFT,
         f"release upload v1.2.0 {assets}/app-1.2.0.tar.gz"
         f" {assets}/provenance.intoto.jsonl {assets}/provenance.sigstore.json"
-        " --clobber --repo o/r"
+        " --clobber --repo o/r",
     ]
     statement = (tmp_path / "runner/assets/provenance.intoto.jsonl").read_text()
     assert json.loads(statement) == envelope
+
+
+@WITH_JQ
+def test_the_draft_loses_the_assets_of_an_earlier_build_that_this_one_didnt_make(
+    tmp_path: Path,
+) -> None:
+    # The first build had the installer of macOS and an OpenVEX document, whose
+    # acceptance has ended since; the new provenance names neither, and the check of the
+    # public release would fail for each.
+    runner = (tmp_path / "runner").as_posix()
+    done = run_step(
+        tmp_path,
+        "build-release.yml",
+        "assets",
+        "Attach the assets and their signed provenance to the draft",
+        answers=[
+            Answer(
+                re.escape("release view v1.2.0 --repo o/r --json assets --jq ") + ".*",
+                json={
+                    "assets": [
+                        {"name": name}
+                        for name in (
+                            "app-1.2.0.AppImage",
+                            "app-mac-1.2.0.dmg",
+                            "app.openvex.json",
+                            "provenance.sigstore.json",
+                        )
+                    ]
+                },
+            ),
+            Answer(r"release delete-asset v1\.2\.0 \S+ --yes --repo o/r"),
+            Answer(r"release upload v1\.2\.0 .* --clobber --repo o/r"),
+        ],
+        env={
+            "TAG": "v1.2.0",
+            "BUNDLE_PATH": f"{runner}/bundle.json",
+            "ASSETS": f"{runner}/assets",
+        },
+        files={
+            "$RUNNER_TEMP/bundle.json": json.dumps({"dsseEnvelope": {}}),
+            "$RUNNER_TEMP/assets/app-1.2.0.AppImage": "the package",
+        },
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert done.called("release delete-asset") == [
+        "release delete-asset v1.2.0 app-mac-1.2.0.dmg --yes --repo o/r",
+        "release delete-asset v1.2.0 app.openvex.json --yes --repo o/r",
+    ]
+    assert done.commands[-1].startswith("release upload v1.2.0 ")
+    assert done.summary.splitlines() == [
+        f"- removed `{name}` of an earlier build from the draft, which this build "
+        "didn't make"
+        for name in ("app-mac-1.2.0.dmg", "app.openvex.json")
+    ]
 
 
 # The key and the token of a Nextcloud app, each in an environment of its own (#530).
@@ -2641,15 +2934,23 @@ def app_keys(tmp_path_factory: pytest.TempPathFactory) -> dict[str, str]:
 
 
 def sign_the_app_id(
-    tmp_path: Path, certificate: str, *, key: str, confirmation: str = APP_ID
+    tmp_path: Path,
+    certificate: str,
+    *,
+    key: str,
+    confirmation: str = APP_ID,
+    status: str = "200",
+    openssl: str = "",
 ) -> StepResult:
     """Runs the step of the job sign of register-app.yml, whose curl downloads the
-    certificate."""
+    certificate and prints the status of the answer, or fails without one, and whose
+    openssl is that of the machine or the text of a stub."""
     issued = tmp_path / "issued.crt"
     issued.write_text(certificate, encoding="utf-8", newline="\n")
     download = (
         'while (($#)); do [[ "$1" == --output ]] && out="$2"; shift; done\n'
-        f'cp "{issued.as_posix()}" "$out"'
+        f'cp "{issued.as_posix()}" "$out"\n'
+        + (f"printf {status}" if status else "printf 000; exit 7")
     )
     return run_step(
         tmp_path,
@@ -2657,7 +2958,11 @@ def sign_the_app_id(
         "sign",
         SIGN_THE_APP_ID,
         env={"APP_PRIVATE_KEY": key, "CONFIRMATION": confirmation},
-        stubs={**PYTHON3, "curl": recording("curl", download)},
+        stubs={
+            **PYTHON3,
+            "curl": recording("curl", download),
+            **({"openssl": openssl} if openssl else {}),
+        },
         files={"appinfo/info.xml": f"<info>\n  <id>{APP_ID}</id>\n</info>\n"},
     )
 
@@ -2750,8 +3055,49 @@ def test_a_certificate_of_another_app_signs_nothing(
     done = sign_the_app_id(tmp_path, app_keys["other.crt"], key=app_keys["other.key"])
 
     assert done.returncode == 1
+    assert "is not one of demoapp: subject=" in done.stdout
     assert done.outputs == {}
     assert list(done.runner_temp.iterdir()) == []
+
+
+@WITH_OPENSSL
+@pytest.mark.parametrize(
+    ("status", "error"),
+    [
+        ("404", f"::error::Nextcloud has issued no certificate for {APP_ID} yet: "),
+        ("503", f"::error::GitHub didn't give the certificate of {APP_ID} from "),
+        ("", f"::error::GitHub didn't give the certificate of {APP_ID} from "),
+    ],
+)
+def test_a_certificate_that_isnt_there_is_named(
+    tmp_path: Path, app_keys: dict[str, str], status: str, error: str
+) -> None:
+    done = sign_the_app_id(
+        tmp_path, "404: Not Found", key=app_keys["app.key"], status=status
+    )
+
+    assert done.returncode == 1
+    assert error in done.stdout
+    assert ("(no answer)" in done.stdout) == (status == "")
+    assert done.outputs == {}
+    assert list(done.runner_temp.iterdir()) == []
+
+
+@WITH_OPENSSL
+def test_an_expired_certificate_signs_nothing(
+    tmp_path: Path, app_keys: dict[str, str]
+) -> None:
+    openssl = (
+        'if [[ "$*" == *-checkend* ]]; then echo "Certificate will expire"; exit 1; fi\n'
+        f'exec "{Path(str(OPENSSL)).as_posix()}" "$@"'
+    )
+    done = sign_the_app_id(
+        tmp_path, app_keys["app.crt"], key=app_keys["app.key"], openssl=openssl
+    )
+
+    assert done.returncode == 1
+    assert f"::error::The certificate of {APP_ID} in " in done.stdout
+    assert done.outputs == {}
 
 
 @pytest.mark.parametrize(
@@ -2776,13 +3122,15 @@ def test_no_app_id_is_signed_without_the_key_or_the_confirmation(
     assert done.outputs == {}
 
 
-def register_the_app_id(tmp_path: Path, **env: str) -> tuple[StepResult, Path]:
+def register_the_app_id(
+    tmp_path: Path, answer: str = "", **env: str
+) -> tuple[StepResult, Path]:
     """Runs the step of the job register of register-app.yml, whose curl keeps the
-    request that it posts."""
+    request that it posts, and then does what answer says."""
     request = tmp_path / "request.json"
     post = (
         'while (($#)); do [[ "$1" == --data-binary ]] && body="${2#@}"; shift; done\n'
-        f'cp "$body" "{request.as_posix()}"'
+        f'cp "$body" "{request.as_posix()}"\n{answer}'
     )
     done = run_step(
         tmp_path,
@@ -2822,6 +3170,28 @@ def test_the_app_store_gets_the_certificate_with_the_signed_app_id(
         "signature": "c2lnbmVk",
     }
     assert f"Registered {APP_ID} in the Nextcloud App Store." in done.summary
+    assert list(done.runner_temp.iterdir()) == []
+
+
+@WITH_JQ
+@WITH_OPENSSL
+def test_a_registration_that_the_app_store_refuses_says_what_to_do(
+    tmp_path: Path,
+) -> None:
+    done, _ = register_the_app_id(
+        tmp_path,
+        'echo \'{"detail":"Invalid token."}\'\n'
+        'echo "curl: (22) The requested URL returned error: 401" >&2\nexit 22',
+        APPSTORE_TOKEN="the token",
+        APP_ID=APP_ID,
+        CERTIFICATE="Y2VydGlmaWNhdGU=",
+        SIGNATURE="c2lnbmVk",
+    )
+
+    assert done.returncode == 1
+    assert '{"detail":"Invalid token."}' in done.stdout
+    assert f"::error::The App Store didn't register {APP_ID}" in done.stdout
+    assert done.summary == ""
     assert list(done.runner_temp.iterdir()) == []
 
 
@@ -3361,11 +3731,35 @@ def test_a_picture_bot_fails_when_its_tool_cant_tell_whether_main_moved(
     assert len(done.calls) == 2
 
 
+# The bots that keep one pull request, each with its workflow, its step and its branch.
+OWN_PULL_REQUEST = {
+    "bot/pictures": (
+        "docs-pictures.yml",
+        "Open, update or close the pull request of the pictures",
+    ),
+    "bot/screenshots": (
+        "screenshot-bot.yml",
+        "Open, update or close the pull request of the screenshots",
+    ),
+    "bot/diagrams": (
+        "diagrams.yml",
+        "Open, update or close the pull request of the diagrams",
+    ),
+    "bot/issue-assistant": (
+        "sync-issue-assistant.yml",
+        "Open, update or close the pull request of the release",
+    ),
+}
+
+
 @WITH_JQ
-@pytest.mark.parametrize(("name", "title", "branch", "headline"), PICTURE_BOTS)
-def test_a_picture_bot_takes_only_its_own_pull_request(
-    tmp_path: Path, name: str, title: str, branch: str, headline: str
+@pytest.mark.parametrize("branch", OWN_PULL_REQUEST)
+@pytest.mark.parametrize("own", [True, False])
+def test_a_bot_takes_only_its_own_pull_request(
+    tmp_path: Path, branch: str, own: bool
 ) -> None:
+    name, title = OWN_PULL_REQUEST[branch]
+    about = {"title": "The same title", "mergeable": "MERGEABLE"}
     done = run_step(
         tmp_path,
         name,
@@ -3380,17 +3774,26 @@ def test_a_picture_bot_takes_only_its_own_pull_request(
                         "number": 3,
                         "isCrossRepository": True,
                         "author": {"login": "app/the-app"},
+                        **about,
                     },
                     {
                         "number": 4,
                         "isCrossRepository": False,
                         "author": {"login": "someone"},
+                        **about,
                     },
-                    {
-                        "number": 5,
-                        "isCrossRepository": False,
-                        "author": {"login": "app/the-app"},
-                    },
+                    *(
+                        [
+                            {
+                                "number": 5,
+                                "isCrossRepository": False,
+                                "author": {"login": "app/the-app"},
+                                **about,
+                            }
+                        ]
+                        if own
+                        else []
+                    ),
                 ],
             ),
             Answer(r"pr close 5 .*"),
@@ -3398,13 +3801,19 @@ def test_a_picture_bot_takes_only_its_own_pull_request(
         env={
             "GH_TOKEN": "app-token",
             "APP_SLUG": "the-app",
+            # Nothing changed, so each closes its own pull request.
             "STALE": "false",
+            "CHANGED": "false",
+            "TAG": "v1.3.1",
+            "URL": RUN_URL,
             "SHA": SHA,
         },
     )
 
     assert done.returncode == 0, done.stderr
-    assert [call.split(" --")[0] for call in done.called("pr close")] == ["pr close 5"]
+    assert [call.split(" --")[0] for call in done.called("pr ")[1:]] == (
+        ["pr close 5"] if own else []
+    )
 
 
 # The bots that open, keep and close an issue or comment.
@@ -3419,11 +3828,11 @@ def test_a_picture_bot_takes_only_its_own_pull_request(
             "9",
             "issue close 9 --comment The weekly check finds no broken link any more.",
         ),
-        ("2", "9", "issue edit 9 --body "),
+        ("2", "9", "issue edit 9 --body-file "),
         (
             "2",
             "",
-            "issue create --title Broken links in the documentation --label documentation --body ",
+            "issue create --title Broken links in the documentation --label documentation --body-file ",
         ),
     ],
 )
@@ -3462,10 +3871,10 @@ def test_the_link_check_keeps_one_issue_of_broken_links(
         "issue",
         "Keep the issue of broken links current",
         answers=[
-            Answer(r"issue list --state open --search .*", f"{open_number}\n"),
+            Answer(OPEN_ISSUES, f"{open_number}\n"),
             Answer(r"issue (close|edit|create) .*"),
         ],
-        env={"EXIT_CODE": exit_code},
+        env={"EXIT_CODE": exit_code, "URL": RUN_URL},
         files={"$RUNNER_TEMP/links.md": "- [404] https://example.com/gone\n"},
     )
 
@@ -3475,10 +3884,212 @@ def test_the_link_check_keeps_one_issue_of_broken_links(
     if call:
         assert changed[0].startswith(call)
     if exit_code != "0":
-        assert changed[0].endswith(
-            "list them in .lycheeignore with the reason.\n\n"
-            "- [404] https://example.com/gone"
-        )
+        assert done.read_by("issue", "--body-file") == [
+            "The weekly link check found broken links. Fix them, or list them in"
+            " .lycheeignore with the reason.\n\n- [404] https://example.com/gone\n"
+        ]
+
+
+def test_a_long_report_of_broken_links_fits_into_its_issue(tmp_path: Path) -> None:
+    # GitHub refuses a text of more than 65,536 characters, as of a site that is down
+    # with hundreds of links to it, and the run failed without any issue.
+    line = f"- [ERROR] https://example.com/{'ü' * 40} | Failed: the site is down\n"
+    done = run_step(
+        tmp_path,
+        "links.yml",
+        "issue",
+        "Keep the issue of broken links current",
+        answers=[Answer(OPEN_ISSUES, "\n"), Answer(r"issue create .*")],
+        env={"EXIT_CODE": "2", "URL": RUN_URL},
+        files={"$RUNNER_TEMP/links.md": line * 1000},
+    )
+
+    assert done.returncode == 0, done.stderr
+    [body] = done.read_by("issue create", "--body-file")
+    assert len(body) < 65_536
+    end = (
+        "\nThe report is longer than an issue may be: the summary of"
+        f" [the run]({RUN_URL}) has the rest.\n"
+    )
+    assert body.endswith(line + end)
+    assert body.count(line) > 400
+
+
+# The bots that keep one open issue and find it by its title, each with its step and the
+# variables with which it closes that issue.
+KEEPS_AN_ISSUE = {
+    "diagrams.yml": (
+        "report",
+        "Keep the issue of the diagram bot current",
+        {"FAILED": "false"},
+    ),
+    "links.yml": (
+        "issue",
+        "Keep the issue of broken links current",
+        {"EXIT_CODE": "0"},
+    ),
+    "newest-node.yml": (
+        "report",
+        "Keep the issue of the newest Node current",
+        {"RESULT": "success", "VERSION": "v26.1.0"},
+    ),
+    "newest-php.yml": (
+        "report",
+        "Keep the issue of the newest and the oldest PHP current",
+        {
+            "NEWEST": "success",
+            "NEWEST_PHP": "8.6.0",
+            "OLDEST": "success",
+            "OLDEST_PHP": "8.2",
+            "PHPUNIT": "11.5.58",
+        },
+    ),
+    "newest-python.yml": (
+        "report",
+        "Keep the issue of the newest Python current",
+        {"RESULT": "success", "VERSION": "3.15.1"},
+    ),
+    "next-runner.yml": (
+        "report",
+        "Keep the issue of the next runner current",
+        {"RESULT": "success", "RUNNER": "ubuntu-26.04"},
+    ),
+    "after-checks.yml": (
+        "fixes",
+        "Keep the issue of the fix bot of main current",
+        {"STATUS": "success"},
+    ),
+}
+ISSUE_FILTER = re.compile(r"gh issue list\b|/issues\?")
+
+
+@WITH_JQ
+@pytest.mark.parametrize("name", KEEPS_AN_ISSUE)
+@pytest.mark.parametrize(
+    ("opener", "own"),
+    [
+        # A bot, whichever it was, and a person who belongs to the repository.
+        ({"user": {"type": "Bot"}, "author_association": "NONE"}, True),
+        ({"user": {"type": "User"}, "author_association": "OWNER"}, True),
+        ({"user": {"type": "User"}, "author_association": "MEMBER"}, True),
+        ({"user": {"type": "User"}, "author_association": "COLLABORATOR"}, True),
+        # Anybody else, whose issue stays as it is.
+        ({"user": {"type": "User"}, "author_association": "NONE"}, False),
+        ({"user": {"type": "User"}, "author_association": "CONTRIBUTOR"}, False),
+    ],
+)
+def test_a_bot_takes_only_an_issue_of_its_own(
+    tmp_path: Path, name: str, opener: dict[str, Any], own: bool
+) -> None:
+    job_id, title, passes = KEEPS_AN_ISSUE[name]
+    named = step(name, job_id, title)["env"]["TITLE"]
+    done = run_step(
+        tmp_path,
+        name,
+        job_id,
+        title,
+        answers=[
+            Answer(
+                OPEN_ISSUES,
+                json=[
+                    {"number": 9, "title": f"{named}?", "user": {"type": "Bot"}},
+                    {
+                        "number": 8,
+                        "title": named,
+                        "user": {"type": "Bot"},
+                        "pull_request": {},
+                    },
+                    {"number": 7, "title": named, **opener},
+                ],
+            ),
+            Answer(r"issue close 7 .*"),
+        ],
+        env={**passes, "URL": RUN_URL},
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert len(done.called("issue close 7")) == own
+    assert len(done.calls) == 1 + own
+
+
+def test_every_bot_finds_its_issue_by_the_same_filter() -> None:
+    # By the list of the open issues, which has an issue as soon as it is open, where the
+    # search of GitHub finds it later, and by its author as well as its title.
+    filters = set()
+    found: dict[str, list[str]] = {}
+    for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
+        parsed = parse(path.read_text(encoding="utf-8"))
+        for settings in parsed["jobs"].values():
+            for each in settings.get("steps", []):
+                script = str(each.get("run", ""))
+                if not ISSUE_FILTER.search(script):
+                    continue
+                assert "gh issue list" not in script, (path.name, each["name"])
+                assert script.count("/issues?") == script.count('--jq "$OWN_ISSUE"')
+                assert each["env"]["TITLE"]
+                assert '--title "$TITLE"' in script, (path.name, each["name"])
+                filters.add(parsed["env"]["OWN_ISSUE"])
+                found.setdefault(path.name, []).append(each["name"])
+    assert len(filters) == 1
+    assert {name: steps[-1] for name, steps in found.items()} == {
+        name: title for name, (_, title, _) in KEEPS_AN_ISSUE.items()
+    }
+
+
+# A job without a status function in its condition, such as !cancelled(), which GitHub
+# then skips behind any job that was skipped or failed, however far above it, also when
+# the job between them ran all the same.
+STATUS_FUNCTION = re.compile(r"\b(?:always|cancelled|failure|success)\(\)")
+# The jobs that need no function of their own, with the reason.
+SKIPPED_WITH_THE_JOBS_ABOVE = {
+    # The job publish takes no release without the job assets.
+    "release.yml": {"pypi", "npm", "ghcr", "nextcloud-appstore", "github-action"},
+}
+
+
+def silenced_jobs(parsed: Mapping[str, Any]) -> set[str]:
+    """The jobs of a workflow that a job which may be skipped keeps from running, though
+    the job between them runs all the same."""
+    jobs = parsed["jobs"]
+
+    def needs(name: str) -> list[str]:
+        found = jobs[name].get("needs", [])
+        return [found] if isinstance(found, str) else found
+
+    def above(name: str) -> set[str]:
+        return {far for near in needs(name) for far in {near, *above(near)}}
+
+    return {
+        name
+        for name in jobs
+        if needs(name) and not STATUS_FUNCTION.search(str(jobs[name].get("if", "")))
+        for between in above(name)
+        if STATUS_FUNCTION.search(str(jobs[between].get("if", "")))
+        and any("if" in jobs[far] for far in above(between))
+    }
+
+
+def test_no_job_is_skipped_for_one_far_above_it() -> None:
+    # The job of the issue of the mutation score never ran in a Nextcloud app: its report
+    # ran without the stats, which an app doesn't have, but GitHub skipped the issue
+    # behind them, in each weekly run, whatever the score did.
+    for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
+        parsed = parse(path.read_text(encoding="utf-8"))
+        assert silenced_jobs(parsed) == SKIPPED_WITH_THE_JOBS_ABOVE.get(
+            path.name, set()
+        ), path.name
+
+
+def test_the_jobs_that_a_skipped_one_silences_are_found() -> None:
+    jobs: dict[str, dict[str, Any]] = {
+        "plan": {},
+        "stats": {"needs": "plan", "if": "needs.plan.outputs.kind == 'python'"},
+        "report": {"needs": ["plan", "stats"], "if": "!cancelled()"},
+        "issue": {"needs": "report", "if": "needs.report.result == 'success'"},
+    }
+    assert silenced_jobs({"jobs": jobs}) == {"issue"}
+    jobs["issue"]["if"] = "!cancelled() && needs.report.result == 'success'"
+    assert silenced_jobs({"jobs": jobs}) == set()
 
 
 def test_the_weekly_report_is_posted_in_the_general_discussions(
@@ -3618,30 +4229,127 @@ MANAGED = [
 def test_the_title_sets_the_labels_of_its_kind_of_change(
     tmp_path: Path, title: str, branch: str, current: str, wanted: list[str]
 ) -> None:
-    done = run_step(
-        tmp_path,
+    checked = run_step(
+        tmp_path / "check",
         "pull-request-title.yml",
         "title",
-        "Check the title and set the label",
-        answers=[
-            exact("pr view 7 --json labels --jq .labels[].name", current),
-            Answer(r"pr edit 7 --(add|remove)-label \S+"),
-        ],
-        env={"NUMBER": "7", "TITLE": title, "BRANCH": branch},
+        "Check the title",
+        env={"TITLE": title, "BRANCH": branch},
+    )
+
+    # The title alone decides, without a question to GitHub.
+    assert checked.returncode == 0, checked.stderr
+    assert checked.outputs == {"labels": " ".join(wanted)}
+    assert checked.calls == []
+    assert not (checked.workspace / "pwned").exists()
+
+    done = set_the_labels(
+        tmp_path,
+        checked.outputs["labels"],
+        exact(CURRENT_LABELS, current),
+        Answer(r"pr edit 7 --.+"),
     )
 
     assert done.returncode == 0, done.stderr
     has = set(current.split())
-    assert sorted(done.called("pr edit")) == sorted(
-        [f"pr edit 7 --add-label {label}" for label in wanted if label not in has]
-        + [
-            f"pr edit 7 --remove-label {label}"
-            for label in has & set(MANAGED)
-            if label not in wanted
-        ]
+    add = [label for label in MANAGED if label in wanted and label not in has]
+    remove = [label for label in MANAGED if label in has and label not in wanted]
+    # One call for every label that changes, and none when they are right already.
+    change = [
+        *(["--add-label", ",".join(add)] if add else []),
+        *(["--remove-label", ",".join(remove)] if remove else []),
+    ]
+    assert done.called("pr edit") == (
+        [" ".join(["pr edit 7", *change])] if change else []
     )
     assert done.summary == f"Labels: {' '.join(wanted)}\n"
-    assert not (done.workspace / "pwned").exists()
+
+
+CURRENT_LABELS = "pr view 7 --json labels --jq .labels[].name"
+# The same call as a pattern, for an answer that fails.
+CURRENT_LABELS_FAIL = re.escape(CURRENT_LABELS)
+GATEWAY = "HTTP 504: 504 Gateway Timeout (https://api.github.com/graphql)\n"
+
+
+def set_the_labels(tmp_path: Path, labels: str, *answers: Answer) -> StepResult:
+    return run_step(
+        tmp_path,
+        "pull-request-title.yml",
+        "title",
+        "Set the labels of the title",
+        answers=answers,
+        env={"NUMBER": "7", "LABELS": labels},
+        stubs={"sleep": recording("sleep")},
+    )
+
+
+def test_the_labels_of_a_title_sit_out_a_moment_in_which_github_fails(
+    tmp_path: Path,
+) -> None:
+    done = set_the_labels(
+        tmp_path,
+        "bug",
+        Answer(CURRENT_LABELS_FAIL, err=GATEWAY, code=1, once=True),
+        exact(CURRENT_LABELS, "enhancement\n"),
+        Answer(r"pr edit 7 --.+", err=GATEWAY, code=1, once=True),
+        Answer(r"pr edit 7 --.+"),
+    )
+
+    assert done.returncode == 0, done.stderr
+    edit = "pr edit 7 --add-label bug --remove-label enhancement"
+    assert done.called("pr ") == [CURRENT_LABELS, CURRENT_LABELS, edit, edit]
+    assert done.stubbed == ["sleep 10", "sleep 10"]
+    assert done.summary == "Labels: bug\n"
+    assert "::notice" not in done.stdout
+
+
+@pytest.mark.parametrize("failing", ["view", "edit"])
+def test_an_outage_of_github_fails_no_title_that_is_right(
+    tmp_path: Path, failing: str
+) -> None:
+    # As in repo-blueprint on 2026-11-03 and in paperless-sync on 2026-11-29: the check
+    # failed, and the PR coach said that the title was no Conventional Commit.
+    done = set_the_labels(
+        tmp_path,
+        "maintenance",
+        *(
+            [Answer(CURRENT_LABELS_FAIL, err=GATEWAY, code=1)]
+            if failing == "view"
+            else []
+        ),
+        exact(CURRENT_LABELS),
+        Answer(r"pr edit 7 --.+", err=GATEWAY, code=1),
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert len(done.called(f"pr {failing} 7 ")) == 3
+    assert done.stubbed == ["sleep 10", "sleep 20"]
+    assert (
+        f"::notice title=GitHub is unavailable::GitHub kept failing ({GATEWAY.strip()})"
+        in done.stdout
+    )
+    assert done.summary == ""
+
+
+def test_a_label_that_the_repository_lacks_fails_by_its_own_name(
+    tmp_path: Path,
+) -> None:
+    done = set_the_labels(
+        tmp_path,
+        "enhancement",
+        exact(CURRENT_LABELS),
+        Answer(r"pr edit 7 --.+", err="'enhancement' not found\n", code=1),
+    )
+
+    assert done.returncode == 1
+    assert len(done.called("pr edit 7 ")) == 1
+    assert done.stubbed == []
+    # The PR coach explains the labels then, not the title.
+    explain = step("pull-request-title.yml", "title", "Explain the failure")
+    assert (
+        "${{ steps.labels.outcome == 'failure' && 'labels of the title' || '' }}"
+        in explain["env"]["FAILED"]
+    )
 
 
 def test_a_title_that_is_no_conventional_commit_fails_without_a_label(
@@ -3651,12 +4359,13 @@ def test_a_title_that_is_no_conventional_commit_fails_without_a_label(
         tmp_path,
         "pull-request-title.yml",
         "title",
-        "Check the title and set the label",
-        env={"NUMBER": "7", "TITLE": "Update stuff", "BRANCH": "patch-1"},
+        "Check the title",
+        env={"TITLE": "Update stuff", "BRANCH": "patch-1"},
     )
 
     assert done.returncode == 1
     assert done.stdout.startswith("::error::Use a Conventional Commit title")
+    assert done.outputs == {}
     assert done.calls == []
 
 
@@ -3982,12 +4691,16 @@ OUTAGE_JOBS = {
         "rerun",
         "report",
         "release",
+        "branches",
+        "renovate-fix",
         "cancelled",
         "stopped",
+        "findings-failed",
         "fixes",
         "own-branch",
         "diagrams",
     ),
+    "renovate-fix.yml": ("decide", "engine", "apply"),
     "update-branches.yml": ("update",),
 }
 PROBE = "Tell an outage of GitHub from a refused token"
@@ -3995,12 +4708,74 @@ GH_CALL = re.compile(r"(?<![\w-])gh (?!help\b)\w+")
 
 
 def test_the_bots_share_one_copy_of_the_helpers_for_an_outage() -> None:
-    copies = {name: workflow(name)["env"]["OUTAGE"] for name in OUTAGE_JOBS}
+    copies = {
+        path.name: found["env"]["OUTAGE"]
+        for path in sorted((ROOT / ".github/workflows").glob("*.yml"))
+        for found in [workflow(path.name)]
+        if "OUTAGE" in (found.get("env") or {})
+    }
+    assert set(copies) == set(OUTAGE_JOBS)
     assert len(set(copies.values())) == 1
     [helpers] = set(copies.values())
     for function in ("unavailable", "calls", "tried", "once", "given_up"):
         assert f"{function}()" in helpers
     assert "trap unavailable EXIT" in helpers
+
+
+# What the GitHub CLI prints when GitHub failed or gave no answer.
+NO_ANSWERS = (
+    "HTTP 503: Service Unavailable (https://api.github.com/repos/o/r)",
+    "gh: Server Error (HTTP 500)",
+    # The lookup of its address failed; gh tells it in words of its own.
+    "error connecting to api.github.com\ncheck your internet connection or"
+    " https://githubstatus.com",
+    'Get "https://api.github.com/repos/o/r": dial tcp 140.82.121.6:443: i/o timeout',
+    'Get "https://api.github.com/repos/o/r": context deadline exceeded',
+    'Get "https://api.github.com/repos/o/r": net/http: TLS handshake timeout',
+    'Get "https://api.github.com/repos/o/r": EOF',
+    'Get "https://api.github.com/repos/o/r": unexpected EOF',
+    "read tcp 10.1.0.4:39532->140.82.121.6:443: read: connection reset by peer",
+    "dial tcp 140.82.121.6:443: connect: connection refused",
+    "dial tcp 140.82.121.6:443: connect: network is unreachable",
+    "dial tcp 140.82.121.6:443: connect: no route to host",
+    "http2: server sent GOAWAY and closed the connection",
+    "stream error: stream ID 3; INTERNAL_ERROR; received from peer",
+    "gh: Something went wrong while executing your query. Please include `FC97` when"
+    " reporting this issue.",
+)
+# Answers of GitHub, which another try doesn't change.
+REFUSALS = (
+    "gh: Not Found (HTTP 404)",
+    "HTTP 403: Resource not accessible by integration",
+    "HTTP 422: Validation Failed",
+    "no artifact matches any of the names or patterns provided",
+    "run 5 cannot be rerun; This workflow is already running",
+)
+
+
+@pytest.mark.parametrize("said", [*NO_ANSWERS, *REFUSALS])
+def test_the_bots_in_bash_try_again_only_when_github_gave_no_answer(
+    tmp_path: Path, said: str
+) -> None:
+    done = run_step(
+        tmp_path,
+        "after-checks.yml",
+        "fixes",
+        PROBE,
+        answers=[
+            Answer(THE_REPOSITORY, err=f"{said}\n", code=1, once=True),
+            Answer(THE_REPOSITORY, "o/r\n"),
+        ],
+        stubs={"sleep": recording("sleep")},
+    )
+
+    # Whether GitHub refused the token or failed for a moment, the probe fails the job;
+    # only after no answer has it asked once more.
+    assert done.returncode == 1
+    assert done.stubbed == (["sleep 10"] if said in NO_ANSWERS else [])
+    # Whatever the bots in Python take for no answer, those in bash do as well.
+    if NO_ANSWER.search(said):
+        assert said in NO_ANSWERS
 
 
 @pytest.mark.parametrize(

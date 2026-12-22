@@ -42,3 +42,12 @@ A test of the template keeps every package and image of Playwright without the w
 A group of npm that puts a package of Playwright beside other packages gives npm the week of another update as `--before`. In promptline, the group *the npm tools* brought Biome, Electron and `@types/node` beside `playwright-core` 1.66.0, three days old: npm found no `playwright-core` of that version a week old, installed every tool again without `--before`, and Renovate warned of it ([#1278](https://github.com/Dennis-Otto/repo-blueprint/issues/1278)). Without `--before`, the indirect packages of the other tools could come younger than the week too.
 
 In every kind of npm, the minor and patch updates of `playwright`, `playwright-core` and `@playwright/**` now go into the group *Playwright*, right after the groups of the npm packages and tools: every update of that branch comes without the week, so npm gets no `--before`, and the other tools keep theirs. The blueprint's own `stacks/electron` does the same with the group *Playwright of the Electron apps*. A project that runs an image of Playwright keeps its own group of image and package in its `.github/renovate.json5`, whose rules come after the shared ones.
+
+## Amendment of 2026-12-22: an image of Playwright moves with its package in every repository
+
+paperless-sync, paperless-unified-search, player-switch-for-autodarts and homedarts-for-autodarts each wrote the group of image and package by hand, once their first update had failed in two pull requests, and a new repository would meet the same failure. The shared rules group them now, in every kind of project and for a major version too, as the last rules of the blueprint, so that the groups of the images, of the npm tools and of the Python tools don't win:
+
+- **Playwright:** `mcr.microsoft.com/playwright` with `playwright`, `playwright-core` and `@playwright/**` of npm, which takes the place of the group of npm alone.
+- **Playwright for Python:** `mcr.microsoft.com/playwright/python` with `playwright` of PyPI. A group of its own, as player-switch-for-autodarts found: Python has releases that Node never had, such as 1.65.2, so one group of all four held two versions and every update.
+
+The image of `.github/social-preview/Dockerfile` stays in the group of the images: the blueprint brings it with the package that drives it, so in a repository it would only be one more pull request. The groups of a project in its `.github/renovate.json5` still win, and one that only repeats these can go.
