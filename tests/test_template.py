@@ -402,6 +402,32 @@ def projects(tmp_path_factory: pytest.TempPathFactory) -> Mapping[str, Path]:
     return Projects(run_folder(tmp_path_factory) / "projects")
 
 
+@pytest.fixture(scope="session")
+def markdownlint(
+    projects: Mapping[str, Path], tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    """markdownlint-cli2 in the cache of npx, which one process of the tests fills while
+    the others wait, before a test runs the step Markdown as on your machine. The npx
+    of npm 10, which Node 22 brings, as on the runner of Windows, takes no lock: when
+    two install it at once, one finds it half installed, and its command isn't there.
+    What the linter then says is up to each test."""
+    environment = {
+        name: value for name, value in os.environ.items() if name != "GITHUB_ACTIONS"
+    }
+
+    def install(_: Path) -> None:
+        assert BASH
+        subprocess.run(
+            [BASH, "scripts/markdownlint.sh"],
+            cwd=projects["generic"],
+            env={**environment, "NPM_CONFIG_FETCH_TIMEOUT": "30000"},
+            capture_output=True,
+            check=False,
+        )
+
+    once(run_folder(tmp_path_factory) / "markdownlint", install)
+
+
 def text_files(project: Path) -> list[Path]:
     files = []
     for path in sorted(project.rglob("*")):
@@ -5946,6 +5972,28 @@ def translations_step(check: str) -> str:
     return check[start : check.index('step "Version"', start)]
 
 
+def test_the_tests_that_lint_the_markdown_wait_for_their_linter() -> None:
+    # The step Markdown comes right after the step of the pages, and outside the CI it
+    # runs markdownlint-cli2 with npx: without the fixture, two processes of the tests
+    # could install it at once.
+    functions = {
+        found.name: ast.unparse(found)
+        for found in ast.parse(Path(__file__).read_text(encoding="utf-8")).body
+        if isinstance(found, ast.FunctionDef)
+        and found.name.startswith("test_the_checks_")
+    }
+    linting = {
+        name: code
+        for name, code in functions.items()
+        if "pages_step(check)" in code and "('CI', 'GITHUB_ACTIONS'" in code
+    }
+    assert len(linting) == 5
+    for name, code in linting.items():
+        assert code.startswith("@pytest.mark.usefixtures('markdownlint')\n") or (
+            "\n@pytest.mark.usefixtures('markdownlint')\n" in code
+        ), name
+
+
 @pytest.mark.parametrize("kind", KINDS)
 def test_every_repository_checks_that_its_pages_have_one_column(
     projects: dict[str, Path], kind: str
@@ -5988,6 +6036,7 @@ def test_every_repository_checks_that_its_pages_have_one_column(
 # variables of mutmut switch in the process that this test starts.
 @pytest.mark.mutation_unsafe
 @pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+@pytest.mark.usefixtures("markdownlint")
 def test_the_checks_fail_on_a_page_with_columns_side_by_side(
     projects: dict[str, Path], tmp_path: Path
 ) -> None:
@@ -6299,6 +6348,7 @@ def test_the_records_of_a_new_repository_pass_their_check(
 # variables of mutmut switch in the process that this test starts.
 @pytest.mark.mutation_unsafe
 @pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+@pytest.mark.usefixtures("markdownlint")
 def test_the_checks_fail_on_two_records_of_one_number(
     projects: dict[str, Path], tmp_path: Path
 ) -> None:
@@ -6503,6 +6553,7 @@ def test_every_repository_checks_the_rules_of_what_osv_scanner_accepts(
 # variables of mutmut switch in the process that this test starts.
 @pytest.mark.mutation_unsafe
 @pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+@pytest.mark.usefixtures("markdownlint")
 def test_the_checks_fail_on_rules_that_osv_scanner_toml_does_not_have(
     projects: dict[str, Path], tmp_path: Path
 ) -> None:
@@ -6607,6 +6658,7 @@ def test_every_repository_checks_that_renovate_reads_its_lock_files(
 # variables of mutmut switch in the process that this test starts.
 @pytest.mark.mutation_unsafe
 @pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+@pytest.mark.usefixtures("markdownlint")
 def test_the_checks_fail_on_a_lock_file_that_renovate_skips(
     projects: dict[str, Path], tmp_path: Path
 ) -> None:
@@ -6668,6 +6720,7 @@ def test_the_checks_fail_on_a_lock_file_that_renovate_skips(
 # variables of mutmut switch in the process that this test starts.
 @pytest.mark.mutation_unsafe
 @pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+@pytest.mark.usefixtures("markdownlint")
 def test_the_checks_fail_on_a_fragment_that_the_release_cannot_take_in(
     projects: dict[str, Path], tmp_path: Path
 ) -> None:
