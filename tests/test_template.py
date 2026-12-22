@@ -3032,6 +3032,45 @@ def test_every_area_of_the_forms_has_a_label(
         assert option in mapped or option == "Other", option
 
 
+@pytest.mark.parametrize("kind", KINDS)
+def test_the_issue_assistant_hears_where_the_project_has_its_things(
+    projects: dict[str, Path], kind: str
+) -> None:
+    # The AI reads this text with each issue: every file and folder that it names is
+    # there, and a kind of the stack node has more than a package in src/.
+    project = projects[kind]
+    text = (project / ".github/issue-assistant/project.md").read_text(encoding="utf-8")
+    named = re.findall(r"`([\w./-]+(?:/|\.\w+))`", text)
+    assert {"README.md", "CHANGELOG.md"} <= set(named)
+    for path in named:
+        assert (project / path).exists(), path
+    versions = {
+        "chrome-extension": "extension/manifest.json",
+        "electron-app": "src/main/",
+        "cloudflare-worker": "wrangler.jsonc",
+    }
+    assert versions.get(kind, "README.md") in named
+
+
+def test_the_forms_promise_no_analysis_without_the_ai(
+    projects: dict[str, Path], tmp_path: Path
+) -> None:
+    without = render(
+        tmp_path / "project",
+        project_name="Demo Project",
+        description="A demo.",
+        project_type="generic",
+        issue_assistant_ai=False,
+    )
+    for name in ("bug_report.yml", "feature_request.yml"):
+        path = f".github/ISSUE_TEMPLATE/{name}"
+        promise = "Within a few minutes, the issue assistant posts a first analysis"
+        assert promise in (projects["generic"] / path).read_text(encoding="utf-8")
+        text = load_yaml((without / path).read_text(encoding="utf-8"))["body"][0]
+        assert "analysis" not in text["attributes"]["value"]
+        assert "The maintainer reads every issue ([" in text["attributes"]["value"]
+
+
 def test_someone_sets_every_label(projects: dict[str, Path]) -> None:
     for project in (ROOT, *projects.values()):
         text = (project / ".github/labels.toml").read_text(encoding="utf-8")
@@ -14033,9 +14072,9 @@ def test_an_advisory_without_a_fix_is_accepted_alone_and_ends(config: str) -> No
 
 # The packages of the build of an Electron app whose advisories no version that its
 # tools ask for fixes yet (repo-blueprint#1232): tar 7 under electron-builder and
-# node-gyp, glob 7 under @electron/asar 3 and rimraf 2, and plist 3 under
-# app-builder-lib, @electron/osx-sign and @electron/universal.
-ELECTRON_ACCEPTED = ("tar", "glob", "plist")
+# node-gyp, and plist 3 under app-builder-lib, @electron/osx-sign and
+# @electron/universal.
+ELECTRON_ACCEPTED = ("tar", "plist")
 
 
 def test_the_build_of_an_electron_app_accepts_advisories_alone_and_for_a_month() -> (

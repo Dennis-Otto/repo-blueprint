@@ -70,6 +70,16 @@ CLOSING = re.compile(
 # The ref that GitHub checks out for the CI of a pull request: its merge into the
 # branch that it goes into.
 MERGE_REF = re.compile(r"refs/pull/(?P<number>\d+)/merge")
+# What the index of a repository made before release 1.23.0 says of the number of a new
+# record, which the check of its pull request then refuses (decision 1033), with any
+# address of the template; the index belongs to the project, so no update changes it.
+NEXT_FREE = re.compile(
+    r"(?P<copy>Copy \[the template\]\([^)\n]+\)) to the next free number,?"
+)
+OWN_NUMBER = (
+    r"\g<copy> to a file named after the number of your pull request, or of the issue"
+    " that the pull request fixes, such as `0312-the-new-way.md`,"
+)
 # The table of the template's index, for an index that has none.
 TABLE = "| Record | Decision | Status |\n| --- | --- | --- |\n"
 
@@ -374,7 +384,7 @@ def fixed(
     release writes it and the website shows it, the index also has a row of each
     record that it misses, from the text that read gives for its name, and each row
     the status of its record, so that a pull request that amends a record changes
-    only the record."""
+    only the record, and it asks for the number that the check takes."""
     records, _ = numbered(names)
     recorded = {file for files in records.values() for file in files}
     lines = index.splitlines(keepends=True)
@@ -430,7 +440,8 @@ def fixed(
     if rest and out:
         out[-1] = ended(out[-1])
         out.append("\n")
-    return "".join(out + ([TABLE, *rest] if rest else []))
+    text = "".join(out + ([TABLE, *rest] if rest else []))
+    return NEXT_FREE.sub(OWN_NUMBER, text) if complete else text
 
 
 def ended(line: str) -> str:
