@@ -1,6 +1,6 @@
 # A push to main cancels the checks and scanners of the push before, and nothing that publishes
 
-- Status: accepted
+- Status: accepted, amended by [1458](1458-a-merge-takes-no-runner-for-what-its-pull-request-showed.md), with which a push to `main` no longer starts Newest Python, Newest Node and Newest PHP
 - Date: 2026-10-25
 
 ## Context
@@ -35,7 +35,7 @@ Option 3. Option 2 would let a push cancel the full run of a schedule, such as t
 | The CI of every kind of project, the Action test, CodeQL, Links, OSV-Scanner, Workflow security | cancels the run of the push before | Their runs of `main` only tell the state of `main`, which the run of the newer commit tells as well. |
 | Docs, Labels, Diagrams | waits: the run that started ends, and only the newest of those that wait runs next | They publish the website, change the labels or commit; a deployment stopped halfway helps nobody. |
 | Release | waits: the run that started ends, and then each run that waits, first in, first out | A tag stopped halfway helps nobody, and the daily run and one by hand do what a push doesn't: they merge the release. |
-| Settings, Dashboard, Newest Python | cancels the run in progress, as before | The newest run does all the work of an older one. |
+| Settings, Dashboard | cancels the run in progress, as before | The newest run does all the work of an older one. |
 | Findings, Renovate, OpenSSF Scorecard, Screenshots, Update branches | runs, as before | A push of a few files starts them, their jobs wait for each other on their own, or, for Scorecard, one short job publishes its results. |
 
 - **The group:** `${{ github.workflow }}-${{ github.event.pull_request.number || (github.event_name == 'push' && github.ref) || github.run_id }}`, which cancels when the event is `pull_request` or `push`. A run on a schedule or by hand has the ID of its run as its group, as before, so that no push cancels it and it cancels no push.

@@ -51,8 +51,9 @@
 [#- A line of on.schedule of a workflow of the blueprint, such as
     - cron: "17 4 * * 3", in the slot of the project, schedule_slot of copier.yml
     (decision 0083): a weekly schedule as many days later, so that each repository of
-    the Rollout has a day of its own for each heavy weekly job, and every schedule 8
-    minutes later for each, within its hour, so that the heavy jobs of two slots never
+    the Rollout has a day of its own for each heavy weekly job, one of several days of
+    the week, such as "25 3 * * 2,4,6", each of them, and every schedule 8 minutes later
+    for each, within its hour, so that the heavy jobs of two slots never
     share an hour of a day. The minutes go round from :59 to :01: GitHub drops runs on
     the full hour. A cron of another form stops the render, for a template that learns
     it.
@@ -60,10 +61,14 @@
 [%- macro moved(path, line) -%]
 [%- set part = line.split('"') -%]
 [%- set field = part[1].split(' ') -%]
-[%- if not (field | length == 5 and field[0].isdigit() and field[2] == '*' and field[3] == '*' and (field[4] == '*' or field[4].isdigit())) -%]
-{= the_moved_schedule | mandatory(path ~ " has a schedule that includes/replace.jinja can't move, " ~ (part[1] | to_json) ~ ": one minute, and every day or one day of the week.") =}
+[%- if not (field | length == 5 and field[0].isdigit() and field[2] == '*' and field[3] == '*' and (field[4] == '*' or field[4] | regex_search('^[0-6](,[0-6])*$'))) -%]
+{= the_moved_schedule | mandatory(path ~ " has a schedule that includes/replace.jinja can't move, " ~ (part[1] | to_json) ~ ": one minute, and every day or days of the week from 0 to 6, apart by commas.") =}
 [%- endif -%]
 [%- set minute = ((field[0] | int) - 1 + 8 * schedule_slot) % 59 + 1 -%]
-[%- set weekday = '*' if field[4] == '*' else ((field[4] | int) + schedule_slot) % 7 -%]
+[%- set weekdays = [] -%]
+[%- for day in (field[4].split(',') if field[4] != '*' else []) -%]
+[%- set _ = weekdays.append(((day | int) + schedule_slot) % 7) -%]
+[%- endfor -%]
+[%- set weekday = weekdays | sort | join(',') or '*' -%]
 {= part[0] =}"{= [minute, field[1], '*', '*', weekday] | join(' ') =}"{= part[2:] | join('"') =}
 [%- endmacro -%]

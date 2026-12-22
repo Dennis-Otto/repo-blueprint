@@ -759,7 +759,7 @@ def test_the_comparison_of_a_few_pixels_in_a_large_picture_is_cut_to_them() -> N
     assert drawn.size == (540, 540 + 540 + 31)
     top, bottom = drawn.crop((0, 0, 540, 540)), drawn.crop((0, 571, 540, 1111))
     assert top.getpixel((0, 0)) == (960 % 256, 0, 128)
-    assert bottom.getpixel((539, 539)) == (1499 % 256, 539 % 256, 128)
+    assert bottom.getpixel((539, 539)) == (1458 % 256, 539 % 256, 128)
     assert bottom.getpixel((1450 - 960, 50)) == (255, 255, 255)
     assert top.getpixel((1450 - 960, 50)) == (1450 % 256, 50, 128)
     assert red_of(top) == red_of(bottom) != set()

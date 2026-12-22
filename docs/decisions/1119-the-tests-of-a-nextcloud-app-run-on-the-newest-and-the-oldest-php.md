@@ -1,6 +1,6 @@
 # The tests of a Nextcloud app run on the newest and the oldest PHP
 
-- Status: accepted, amends [0035](0035-the-tools-of-a-nextcloud-app-run-on-a-newer-php-than-its-code.md) and [0141](0141-the-bot-health-bot-runs-every-bot-again-that-harden-runner-stopped.md)
+- Status: accepted, amends [0035](0035-the-tools-of-a-nextcloud-app-run-on-a-newer-php-than-its-code.md) and [0141](0141-the-bot-health-bot-runs-every-bot-again-that-harden-runner-stopped.md), amended by [1458](1458-a-merge-takes-no-runner-for-what-its-pull-request-showed.md), with which the workflow runs three times a week, no longer after every change
 - Date: 2026-11-23
 
 ## Context
@@ -28,7 +28,7 @@ Option 3: the workflow *Newest PHP*, `newest-php.yml`, of the kind `nextcloud-ap
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/diagrams/which-php-checks-a-nextcloud-app.dark.svg">
-  <img src="../images/diagrams/which-php-checks-a-nextcloud-app.svg" alt="Which PHP checks a Nextcloud app: Renovate keeps the tools of composer.json current, with only the releases that run on the PHP of the tools, each major version on its own and PHPUnit below 13. The CI reads two versions of PHP from the files of the app: config.platform.php of composer.json, for which Composer locks the tools, and the min-version of the PHP in appinfo/info.xml, the oldest PHP that the app runs on. It sets up the oldest PHP first and the PHP of the tools last, so that php runs the tools. php-cs-fixer, Psalm for PHP 8.2 and PHPUnit in a new random order run on the PHP of the tools; then the step Oldest PHP parses the code that the app ships with php8.2 and checks that its packages install there. After every change of main and every week, the workflow Newest PHP runs PHPUnit with the locked tools on the newest PHP that the pinned setup-php sets up as a final release, and on PHP 8.2 with PHPUnit 11.5, which Composer resolves for it; while the tests fail, one issue stays open.">
+  <img src="../images/diagrams/which-php-checks-a-nextcloud-app.svg" alt="Which PHP checks a Nextcloud app: Renovate keeps the tools of composer.json current, with only the releases that run on the PHP of the tools, each major version on its own and PHPUnit below 13. The CI reads two versions of PHP from the files of the app: config.platform.php of composer.json, for which Composer locks the tools, and the min-version of the PHP in appinfo/info.xml, the oldest PHP that the app runs on. It sets up the oldest PHP first and the PHP of the tools last, so that php runs the tools. php-cs-fixer, Psalm for PHP 8.2 and PHPUnit in a new random order run on the PHP of the tools; then the step Oldest PHP parses the code that the app ships with php8.2 and checks that its packages install there. Three times a week, the workflow Newest PHP runs PHPUnit on main, with the locked tools on the newest PHP that the pinned setup-php sets up as a final release, and on PHP 8.2 with PHPUnit 11.5, which Composer resolves for it; while the tests fail, one issue stays open.">
 </picture>
 
 ## Consequences
