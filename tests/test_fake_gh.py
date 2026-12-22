@@ -273,7 +273,6 @@ def test_a_call_of_the_api_that_only_fails_finds_nothing_there(tmp_path: Path) -
         ["issue", "close", "3", "--repo", f"{HOST}/o/r"],
         ["release", "view", "--json", "tagName", "--repo", f"{HOST}/o/r"],
         ["release", "list", "--json", "tagName", "--repo", f"{HOST}/o/r"],
-        ["release", "edit", "v1", "--draft=false", "--repo", f"{HOST}/o/r"],
         ["workflow", "run", "x.yml", "--ref", "main", "--repo", f"{HOST}/o/r"],
     ],
     ids=lambda arguments: " ".join(
@@ -290,6 +289,20 @@ def test_the_page_of_a_gateway_fails_as_it_fails_gh(
     planned = Answer(r".*", page=502)
     assert without_an_address(fake(tmp_path, arguments, planned)) == said
     assert said.code == 1
+
+
+@WITH_GH
+def test_the_release_of_a_tag_fails_with_one_of_two_errors(
+    tmp_path: Path, github: GitHub
+) -> None:
+    github.status, github.page = 502, True
+    call = ["release", "view", "v1", "--json", "tagName", "--repo", f"{HOST}/o/r"]
+
+    said = without_an_address(real(tmp_path, github, call))
+
+    planned = fake(tmp_path, call, Answer(r".*", page=502))
+    assert planned.err.startswith("non-200 OK status code: 502 Bad Gateway body: ")
+    assert said.err in (planned.err, "HTTP 502: 502 Bad Gateway (address)\n")
 
 
 # The pages of a list.
@@ -450,3 +463,193 @@ def test_gh_has_every_field_that_a_workflow_asks_for(
         has = set(re.findall(r"^  (\w+)$", said.err, re.M))
         assert has, (command, said)
         assert fields <= has, command
+
+
+# The filters that decide what a bot does, but that the tests of its step answer without,
+# each by its workflow and its start, on an answer as GitHub gives it.
+PICTURES = {"filename": "docs/images/a.png", "sha": "c", "status": "modified"}
+ON_DATA: list[tuple[str, str, Any, str]] = [
+    (
+        "installers.yml",
+        '.jobs[] | select(.name | startswith("installers ("))',
+        {
+            "total_count": 4,
+            "jobs": [
+                {
+                    "id": 1,
+                    "name": "installers (windows)",
+                    "status": "completed",
+                    "conclusion": "failure",
+                    "steps": [
+                        {"name": "Set up job", "conclusion": "success"},
+                        {"name": "Build the installers", "conclusion": "failure"},
+                        {"name": "Explain a failure", "conclusion": "failure"},
+                    ],
+                },
+                # No runner took it, and one that still runs.
+                {
+                    "id": 2,
+                    "name": "installers (macos)",
+                    "status": "completed",
+                    "conclusion": "cancelled",
+                    "steps": [],
+                },
+                {
+                    "id": 3,
+                    "name": "installers (linux)",
+                    "status": "in_progress",
+                    "conclusion": None,
+                    "steps": [{"name": "Set up job", "conclusion": None}],
+                },
+                {"id": 4, "name": "installers", "conclusion": None, "steps": []},
+            ],
+        },
+        "installers (windows)\t1\tfailure\t3\tBuild the installers\n"
+        "installers (macos)\t2\tcancelled\t0\t\n"
+        "installers (linux)\t3\tin_progress\t1\t\n",
+    ),
+    (
+        "after-checks.yml",
+        '.jobs[] | select(.conclusion == "failure") | [.name,',
+        {
+            "jobs": [
+                {
+                    "name": "reuse",
+                    "conclusion": "failure",
+                    "steps": [
+                        {
+                            "name": "Make sure that Harden-Runner blocks",
+                            "conclusion": "failure",
+                        },
+                        {"name": "Explain the failure", "conclusion": "failure"},
+                        {"name": "Complete job", "conclusion": "success"},
+                    ],
+                },
+                {"name": "lint", "conclusion": "failure", "steps": []},
+                {"name": "docs", "conclusion": "success", "steps": []},
+            ]
+        },
+        "reuse\tMake sure that Harden-Runner blocks|Explain the failure\nlint\t\n",
+    ),
+    (
+        "release.yml",
+        ".data.repository.pullRequests.nodes[].mergeCommit",
+        {
+            "data": {
+                "repository": {
+                    "pullRequests": {
+                        "nodes": [
+                            {
+                                "mergeCommit": {
+                                    "oid": "abc",
+                                    "file": {"object": {"text": '{".":"1.2.0"}\n'}},
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        "abc 1.2.0\n",
+    ),
+    (
+        "release.yml",
+        '"\\(.state) \\(.autoMergeRequest != null)"',
+        {"state": "OPEN", "autoMergeRequest": {"mergeMethod": "SQUASH"}},
+        "OPEN true\n",
+    ),
+    (
+        "release.yml",
+        '"\\(.state) \\(.autoMergeRequest != null)"',
+        {"state": "OPEN", "autoMergeRequest": None},
+        "OPEN false\n",
+    ),
+    ("release.yml", ".discussion_url // empty", {"discussion_url": None}, ""),
+    ("release.yml", '.[0].headRefName // ""', [], "\n"),
+    (
+        "weekly-report.yml",
+        '.data.repository | "\\(.id) ',
+        {
+            "data": {
+                "repository": {
+                    "id": "R_1",
+                    "discussionCategories": {
+                        "nodes": [
+                            {"id": "DIC_1", "name": "Ideas"},
+                            {"id": "DIC_2", "name": "General"},
+                        ]
+                    },
+                }
+            }
+        },
+        "R_1 DIC_2\n",
+    ),
+    (
+        "sync-issue-assistant.yml",
+        ".[] | select((.parents | length) == 1",
+        [
+            {"sha": "a", "parents": [{}], "author": {"login": "1[bot]"}},
+            # A merge of main, a person, and someone whom GitHub doesn't know.
+            {"sha": "b", "parents": [{}, {}], "author": {"login": "octocat"}},
+            {"sha": "c", "parents": [{}], "author": {"login": "octocat"}},
+            {"sha": "d", "parents": [{}], "author": None},
+        ],
+        "c\nd\n",
+    ),
+    (
+        "docs-pictures.yml",
+        "{behind_by, files:",
+        {
+            "status": "ahead",
+            "ahead_by": 1,
+            "behind_by": 0,
+            "files": [PICTURES, {**PICTURES, "previous_filename": "docs/b.png"}],
+        },
+        '{"behind_by":0,"files":[{"filename":"docs/images/a.png",'
+        '"previous_filename":null},{"filename":"docs/images/a.png",'
+        '"previous_filename":"docs/b.png"}]}\n',
+    ),
+    (
+        "rollout.yml",
+        ".repositories[] | select(.archived | not)",
+        {
+            "total_count": 2,
+            "repositories": [
+                {"full_name": "o/a", "archived": False},
+                {"full_name": "o/old", "archived": True},
+            ],
+        },
+        "o/a\n",
+    ),
+]
+
+
+@pytest.mark.parametrize("by", [pytest.param("jq", marks=WITH_JQ), "gh"])
+@pytest.mark.parametrize(
+    ("name", "start", "data", "printed"),
+    ON_DATA,
+    ids=[f"{name}-{number}" for number, (name, *_) in enumerate(ON_DATA)],
+)
+def test_a_filter_finds_in_the_answer_of_github_what_its_bot_needs(
+    tmp_path: Path,
+    github: GitHub,
+    name: str,
+    start: str,
+    data: Any,
+    printed: str,
+    by: str,
+) -> None:
+    if by == "gh" and version_of(GH) < GUARDED_SINCE:
+        pytest.skip("needs a GitHub CLI as current as that of the runners")
+    found = [each for each in filters_of(name) if each.startswith(start)]
+    assert len(found) == 1, found
+    github.data = data
+    call = api("x", "--jq", found[0])
+
+    said = (
+        real(tmp_path, github, call)
+        if by == "gh"
+        else fake(tmp_path, call, Answer(r"api .*", json=data))
+    )
+
+    assert said == Said(printed, "", 0)

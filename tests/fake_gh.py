@@ -72,8 +72,11 @@ NAMES = {
 }
 # The commands of gh that ask GraphQL with a client which has words of its own for an
 # answer that is no JSON; every other names the status as "HTTP 502". The release of a
-# tag is asked for both ways at once, and gh fails with the error that comes first.
-OTHER_WORDS = re.compile(r"pr merge|release list|release (?:upload|view) [^- ]")
+# tag is asked for both ways at once, and gh fails with the error that comes first: here
+# always with the words that a step is more likely to miss.
+OTHER_WORDS = re.compile(
+    r"pr merge|release list|release (?:delete-asset|download|edit|upload|view) [^- ]"
+)
 # How many items the API and the lists of gh give when nothing says how many.
 PAGE = 30
 REFUSED = (
