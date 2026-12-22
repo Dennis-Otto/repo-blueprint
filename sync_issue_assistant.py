@@ -68,8 +68,10 @@ TAKEABLE = re.compile(
     r"|docs/reference/(?:questions|variables)\.md"
     r"|template/\.github/blueprint/owned\.txt\.jinja"
 )
-# The script that writes the reference pages, in the root of the blueprint.
+# The script that writes the reference pages, in the root of the blueprint, and the
+# folder of the pages.
 REFERENCE = Path("reference.py")
+PAGES = Path("docs/reference")
 # The list of the files of the blueprint, which that script writes too.
 OWNED = Path("template/.github/blueprint/owned.txt.jinja")
 COMMIT = (
@@ -307,6 +309,8 @@ def what(root: Path, folder: Path, path: str) -> str:
         return "the firewall policy of the release"
     if path == OWNED.as_posix():
         return "the list of the files of the blueprint, written anew"
+    if path.startswith(f"{PAGES.as_posix()}/"):
+        return "a reference page of the website, written anew from the workflows"
     if path.startswith(f"{INCLUDES.as_posix()}/"):
         name = path.removeprefix(f"{INCLUDES.as_posix()}/").removesuffix(".jinja")
         return f"new, renders `{WORKFLOWS.as_posix()}/{name}` in every repository"

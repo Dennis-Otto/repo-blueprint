@@ -535,6 +535,27 @@ def rendered(text: str, values: Mapping[str, Any]) -> str:
     return "".join(parts)
 
 
+@dataclass(frozen=True)
+class Choice:
+    """An answer of a question with choices: what Copier shows and stores, and the
+    validator that says whom the choice isn't for, if it has one."""
+
+    label: str
+    value: str
+    validator: str = ""
+
+
+def choices_of(spec: Mapping[str, Any]) -> list[Choice]:
+    """The choices of a question, each a value or a mapping with its value and its
+    validator, as Copier reads them."""
+    return [
+        Choice(label, str(said["value"]), said.get("validator", ""))
+        if isinstance(said, Mapping)
+        else Choice(label, str(said))
+        for label, said in spec.get("choices", {}).items()
+    ]
+
+
 def refusals(validator: str, values: Mapping[str, Any]) -> str:
     """What Copier says of an answer that it refuses: the text between the blocks of
     the validator."""
@@ -602,15 +623,21 @@ def question_section(question: Question, values: Mapping[str, Any]) -> list[str]
     if "validator" in spec:
         said = refusals(spec["validator"], values)
         lines.append(f"- **When Copier refuses an answer, it says:** {said}")
+    choices = choices_of(spec)
+    lines += [
+        f"- **When Copier refuses {code(choice.value)}, it says:**"
+        f" {refusals(choice.validator, values)}"
+        for choice in choices
+        if choice.validator
+    ]
     # Last, so that a default in a block of code follows it.
     lines += [f"- **Default:** {default}", ""]
     if block:
         lines += [block, ""]
-    if "choices" in spec:
+    if choices:
         lines += ["| Answer | What Copier shows |", "| --- | --- |"]
         lines += [
-            f"| {code(str(value))} | {plain(label)} |"
-            for label, value in spec["choices"].items()
+            f"| {code(choice.value)} | {plain(choice.label)} |" for choice in choices
         ]
         lines.append("")
     return lines
@@ -814,9 +841,8 @@ def names_of(workflows: Sequence[Workflow], settings: str) -> dict[str, Name]:
             entry.of_assistant = entry.of_assistant and flow.of_assistant
             entry.workflows.append(flow.file)
             entry.said += [(flow.file, s) for s in sentences_naming(name, said)]
-            reference = f"{kind}.{name}"
             for job in flow.jobs.values():
-                if any(reference in text for text in strings_of(job)):
+                if any((kind, name) in USE.findall(text) for text in strings_of(job)):
                     entry.environments.add(environment_of(job))
     for name, value in variables.items():
         entry = found.setdefault(name, Name(name, "vars"))

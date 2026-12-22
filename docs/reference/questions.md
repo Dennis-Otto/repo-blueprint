@@ -53,13 +53,15 @@ The name and the description stand as they are in a docstring of Python, a comme
 
 The name of the repository; owner.github.io, such as dennis-otto.github.io, for the website of the owner itself.
 
+A name without such a letter, such as one in Japanese, gives no default: Copier asks with an empty line then. An empty default would be one that the validator refuses, at which Copier stops with every answer lost instead of asking.
+
 - **Type:** text
 - **Asked:** always
 - **When Copier refuses an answer, it says:** Use lowercase letters, digits and hyphens, or the name of the website of an owner, such as dennis-otto.github.io.
 - **Default:** a template of Copier, from the answers before it:
 
 ```text
-{= project_name | lower | regex_replace('[^a-z0-9]+', '-') | trim('-') =}
+{= (latin_name | lower | regex_replace('[^a-z0-9]+', '-') | trim('-')) or UNSET =}
 ```
 
 ### `description`
@@ -143,7 +145,7 @@ The license.
 | Answer | What Copier shows |
 | --- | --- |
 | `MIT` | MIT |
-| `MIT-0` | MIT No Attribution (MIT-0) |
+| `MIT-0` | MIT No Attribution (MIT-0), which the Nextcloud App Store doesn't take |
 | `BSD-3-Clause` | BSD 3-Clause |
 | `Apache-2.0` | Apache 2.0 |
 | `GPL-3.0-or-later` | GPL 3.0 or later |
@@ -192,7 +194,7 @@ The App Store takes an id of 32 characters at most, from a lowercase letter to a
 
 The PHP namespace of the app, under OCA.
 
-Each word with a capital first letter, and its other letters as they are: PaperlessSync stays PaperlessSync and iCal Sync becomes ICalSync, where the filter title would lower the inner capitals; App before a name that starts with a digit.
+Each word with a capital first letter, and its other letters as they are: PaperlessSync stays PaperlessSync and iCal Sync becomes ICalSync, where the filter title would lower the inner capitals; App before a name that starts with a digit; and the words of the repository for a name without a letter of English.
 
 - **Type:** text
 - **Asked:** only when `project_type == 'nextcloud-app'`
@@ -200,7 +202,7 @@ Each word with a capital first letter, and its other letters as they are: Paperl
 - **Default:** a template of Copier, from the answers before it:
 
 ```text
-[% for word in (project_name | regex_replace('[^A-Za-z0-9]+', ' ')).split() %]
+[% for word in (latin_name | regex_replace('[^A-Za-z0-9]+', ' ')).split() or project_slug.split('-') %]
 [% if loop.first and word | regex_search('^[0-9]') %]App
 [% endif %]{= word[:1] | upper ~ word[1:] =}
 [% endfor %]
@@ -301,10 +303,17 @@ The topics of the repository on GitHub, with those of each kind by default: HACS
 
 The GitHub Sponsors account of the sponsor button; empty for none.
 
+Empty for every other owner than the blueprint's: most have no page on GitHub Sponsors, whose address then leads to their profile, where nobody can give anything.
+
 - **Type:** text
 - **Asked:** always
 - **When Copier refuses an answer, it says:** Name a GitHub account, or leave it empty.
-- **Default:** `{= owner =}`, a template of Copier
+- **Default:** a template of Copier, from the answers before it:
+
+```text
+[% if owner == blueprint_owner.account %]{= owner =}
+[% endif %]
+```
 
 ### `release_app`
 
@@ -326,6 +335,8 @@ The GitHub App of the release and update pull requests, whose token starts their
 
 The Client ID of the release app, on its settings page, such as Iv23li…
 
+An app of another owner has no default for its two IDs, as with the name of the repository above: UNSET, which Copier knows from 9.11 on.
+
 - **Type:** text
 - **Asked:** only when `release_app != ''`
 - **When Copier refuses an answer, it says:** Copy the Client ID from the settings page of the app, such as Iv23li…; the App ID is the number next to it.
@@ -333,6 +344,7 @@ The Client ID of the release app, on its settings page, such as Iv23li…
 
 ```text
 [% if release_app == blueprint_owner.release_app %]{= blueprint_owner.release_app_client_id =}
+[% elif release_app %]{= UNSET =}
 [% endif %]
 ```
 
@@ -347,6 +359,7 @@ The App ID of the release app, the number on its settings page.
 
 ```text
 [% if release_app == blueprint_owner.release_app %]{= blueprint_owner.release_app_id =}
+[% elif release_app %]{= UNSET =}
 [% endif %]
 ```
 
@@ -354,11 +367,13 @@ The App ID of the release app, the number on its settings page.
 
 Who runs Renovate, which opens the updates of the dependencies.
 
-Who runs Renovate, which opens the updates of the dependencies: a workflow of the repository itself, as the release app; the Mend Renovate app, which the owner installs; or the Renovate workflow of the blueprint, which runs it for every repository of the blueprint's owner and only for them.
+Who runs Renovate, which opens the updates of the dependencies: a workflow of the repository itself, as the release app; the Mend Renovate app, which the owner installs; or the Renovate workflow of the blueprint, which runs it for every repository of the blueprint's owner and only for them. Each choice says for itself whom it isn't for, so that nobody can select it: Copier asks the validator of a question about an answer of --data and of an update, but not about a selected choice.
 
 - **Type:** one of the choices
 - **Asked:** always
-- **When Copier refuses an answer, it says:** The Renovate workflow of the blueprint runs only for the repositories of Dennis-Otto: choose a workflow in this repository (self) or the Mend Renovate app (mend). The Renovate workflow of the blueprint already runs for every repository of Dennis-Otto that has its rules, so a second Renovate would fight it over the branches: choose the blueprint's workflow (hub).
+- **When Copier refuses `self`, it says:** the workflow of the blueprint (hub) runs for every repository of Dennis-Otto already, and a second Renovate would fight it over the branches
+- **When Copier refuses `mend`, it says:** the workflow of the blueprint (hub) runs for every repository of Dennis-Otto already, and a second Renovate would fight it over the branches
+- **When Copier refuses `hub`, it says:** it runs only for the repositories of Dennis-Otto: take self or mend
 - **Default:** a template of Copier, from the answers before it:
 
 ```text
@@ -418,6 +433,29 @@ The flaky-test bot names the tests that pytest lists as failed in the log of a j
 ## The values that Copier works out
 
 Copier never asks these and doesn't keep them in `.copier-answers.yml`: the files of the template read them, and Copier works them out from the answers at every copy and update.
+
+### `latin_name`
+
+The name in the letters of English, which the names of a repository, of a package and of a namespace of PHP are made of: Müller gives Mueller and Café gives Cafe, where leaving out such a letter would tear the name apart. The last pair of the list takes away the accents that macOS writes after their letter. Never asked and not stored.
+
+- **Type:** text
+- **Default:** a template of Copier, from the answers before it:
+
+```text
+[%- set name = namespace(text=project_name) -%]
+[%- for letters, latin in [
+  ('Ä', 'Ae'), ('Ö', 'Oe'), ('Ü', 'Ue'), ('ä', 'ae'), ('ö', 'oe'), ('ü', 'ue'), ('ß', 'ss'),
+  ('[ÀÁÂÃÅĀĂĄ]', 'A'), ('[àáâãåāăą]', 'a'), ('Æ', 'Ae'), ('æ', 'ae'), ('[ÇĆČ]', 'C'), ('[çćč]', 'c'),
+  ('[ĎĐÐ]', 'D'), ('[ďđð]', 'd'), ('[ÈÉÊËĒĖĘĚ]', 'E'), ('[èéêëēėęě]', 'e'), ('Ğ', 'G'), ('ğ', 'g'),
+  ('[ÌÍÎÏĪĮİ]', 'I'), ('[ìíîïīįı]', 'i'), ('Ł', 'L'), ('ł', 'l'), ('[ÑŃŇ]', 'N'), ('[ñńň]', 'n'),
+  ('[ÒÓÔÕØŌŐ]', 'O'), ('[òóôõøōő]', 'o'), ('Œ', 'Oe'), ('œ', 'oe'), ('Ř', 'R'), ('ř', 'r'),
+  ('[ŚŞŠȘ]', 'S'), ('[śşšș]', 's'), ('[ŢŤȚ]', 'T'), ('[ţťț]', 't'), ('Þ', 'Th'), ('þ', 'th'),
+  ('[ÙÚÛŪŮŰ]', 'U'), ('[ùúûūůű]', 'u'), ('[ÝŸ]', 'Y'), ('[ýÿ]', 'y'), ('[ŹŻŽ]', 'Z'), ('[źżž]', 'z'),
+  ('[\u0300-\u036f]', ''),
+] -%]
+[%- set name.text = name.text | regex_replace(letters, latin) -%]
+[%- endfor -%] {= name.text =}
+```
 
 ### `blueprint_owner`
 

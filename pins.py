@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import http.client
 import json
 import re
 import sys
@@ -265,7 +266,7 @@ def get[T](
             request = urllib.request.Request(url, headers={"User-Agent": AGENT})
             with opener(request, timeout=300) as response:
                 return consume(response)
-        except OSError as error:
+        except (OSError, http.client.HTTPException) as error:
             if isinstance(error, urllib.error.HTTPError):
                 # The error is the answer too, and holds its body until it is closed.
                 error.close()
@@ -286,6 +287,11 @@ def download(
         digest = hashlib.sha256()
         while chunk := response.read(1 << 20):
             digest.update(chunk)
+        # A connection that ends early ends the file here without an error, and the
+        # checksum of a part would go into every workflow: what is left of the length
+        # that the server named says so.
+        if missing := getattr(response, "length", None):
+            raise http.client.IncompleteRead(b"", missing)
         return digest.hexdigest()
 
     return get(url, hashed, opener, sleep)

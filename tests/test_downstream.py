@@ -4,6 +4,7 @@ release and Copier as the blueprint bot runs it, all offline."""
 
 from __future__ import annotations
 
+import http.client
 import io
 import json
 import os
@@ -942,6 +943,23 @@ def test_a_download_tries_three_times(
     assert capsys.readouterr().err == (
         f"downstream.py: {RAW} could not be downloaded: <urlopen error offline>\n"
     )
+
+
+def test_an_answer_that_ends_early_is_asked_for_again() -> None:
+    answers: list[http.client.IncompleteRead | io.BytesIO] = [
+        http.client.IncompleteRead(b"half", 6),
+        io.BytesIO(b"_commit: v1\n"),
+    ]
+    sleeps: list[float] = []
+
+    def opener(request: Any, timeout: float) -> io.BytesIO:
+        answer = answers.pop(0)
+        if isinstance(answer, http.client.IncompleteRead):
+            raise answer
+        return answer
+
+    assert downstream.download(RAW, opener, sleeps.append) == "_commit: v1\n"
+    assert sleeps == [10]
 
 
 def test_a_download_closes_the_answer_of_an_error(

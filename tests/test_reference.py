@@ -405,6 +405,39 @@ def test_the_facts_of_a_question() -> None:
     assert reference.when_of({"when": "kind"}) == "only when `kind`"
 
 
+def test_a_choice_that_isnt_for_everyone_says_so_on_the_page() -> None:
+    question = Question(
+        "runner",
+        {
+            "type": "str",
+            "choices": {
+                "This repository": "self",
+                "The owner's *own*": {
+                    "value": "hub",
+                    "validator": "[% if owner != a.name %]only for {= a.name =}[% endif %]",
+                },
+                "Anyone's": {"value": "mend"},
+            },
+        },
+        [],
+    )
+    assert reference.question_section(question, {"a": {"name": "Octo"}}) == [
+        "### `runner`",
+        "",
+        "- **Type:** one of the choices",
+        "- **Asked:** always",
+        "- **When Copier refuses `hub`, it says:** only for Octo",
+        "- **Default:** none: Copier asks for it",
+        "",
+        "| Answer | What Copier shows |",
+        "| --- | --- |",
+        "| `self` | This repository |",
+        "| `hub` | The owner's \\*own\\* |",
+        "| `mend` | Anyone's |",
+        "",
+    ]
+
+
 def test_a_section_of_a_question() -> None:
     question = Question(
         "license",
@@ -559,6 +592,19 @@ def test_every_name_with_its_workflows_environments_and_comments() -> None:
     assert not found["LOOSE_KEY"].listed
     assert found["AI_TOKEN"].workflows == []
     assert found["APP_NAME"].kind == "vars"
+
+
+def test_a_name_that_starts_another_is_not_read_in_its_job() -> None:
+    text = LINT.replace("secrets.LOOSE_KEY", "secrets.LOOSE_KEY_FILE")
+    flow = reference.workflow(
+        "lint.yml", text + "        env:\n          A: ${{ secrets.APP }}\n"
+    )
+    more = reference.workflow("release.yml", RELEASE.replace("APP_KEY", "APP_LONG"))
+
+    found = reference.names_of([flow, more], "")
+
+    assert found["APP"].environments == {None}
+    assert found["APP_LONG"].environments == {"release", "reports"}
 
 
 def test_who_sets_a_name() -> None:

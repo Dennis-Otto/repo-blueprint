@@ -414,6 +414,11 @@ def test_adopt_writes_the_reference_pages_anew(
         f"- `{OWNED_LIST}`: the list of the files of the blueprint, written anew\n"
         in sync.listing(root, folder)
     )
+    # The issue assistant has no template of the page: reference.py writes it.
+    assert (
+        "- `docs/reference/variables.md`: a reference page of the website, written anew"
+        " from the workflows\n" in sync.listing(root, folder)
+    )
 
 
 # In the copy of the mutation tests, reference.py is the code with the mutants, and
