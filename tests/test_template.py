@@ -3852,6 +3852,8 @@ def test_the_lint_checks_the_code_of_the_blueprint_where_it_has_a_lock() -> None
     assert f"if [[ -f {biome} ]]; then" in found["run"]
 
 
+# In the copy of the mutation tests, Ruff finds more in the mutants of a function.
+@pytest.mark.mutation_unsafe
 @pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
 @pytest.mark.parametrize("finding", [False, True])
 def test_the_lint_checks_the_code_of_the_blueprint_with_its_ruff(
@@ -4902,6 +4904,7 @@ def test_the_biome_of_the_blueprint_passes_its_files(
         assert f"{path} format" in log, path
 
 
+@pytest.mark.mutation_unsafe
 @pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
 @pytest.mark.skipif(NPM is None, reason="the Biome of the blueprint installs with npm")
 @pytest.mark.parametrize("finding", [False, True])
