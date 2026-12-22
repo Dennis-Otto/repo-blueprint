@@ -36,7 +36,7 @@ Option 3, in a job *variants plan* that the legs wait for.
 - **A script of the blueprint alone:** `variants.py` sits next to `downstream.py` and `reference.py`, not in `blueprint/`, whose modules every repository gets, and which has no template to render there.
 - **One list of the legs:** `variants.py` makes them from `project_type` in `copier.yml` and from `tests/answers/`, so `reference.py` no longer writes the canaries into the workflow, which holds no list of legs of its own.
 - **The required check** stays `variants`. It requires the plan as well, since a plan that fails skips the legs, which would otherwise look like none had to run. The summary of the plan names each leg that doesn't run and why.
-- **The pictures** stay as they are: their legs find in their first step whether they are due.
+- **The pictures** start only when they are due, which the plan finds as well, since 2026-12-22. Until then, each of their three legs found that in a first step of its own, in every pull request, and on that day such a leg waited 5 to 15 minutes for its runner. The plan goes by the paths of what the pictures depend on, not by the rendered project: that changes with every change of the tool, which no picture shows. A path of the list that matches no file any more fails a test.
 
 ## Consequences
 

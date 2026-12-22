@@ -10749,10 +10749,7 @@ def test_a_dry_run_of_the_upstream_bot_shows_its_pull_request_and_changes_nothin
     ):
         subprocess.run(["git", *command], cwd=work, check=True)
     latest = "api repos/nextcloud/server/releases/latest --jq .tag_name"
-    pulls = (
-        f"pr list --head upstream/nextcloud-{newest} --state open --json number"
-        " --jq .[].number"
-    )
+    pulls = f"pr list --head upstream/nextcloud-{newest} --state all --json number,"
 
     result = workflow_steps.run_step(
         tmp_path,
@@ -10760,10 +10757,14 @@ def test_a_dry_run_of_the_upstream_bot_shows_its_pull_request_and_changes_nothin
         "nextcloud",
         "Raise max-version to the newest major version of Nextcloud",
         # Only what a dry run may ask; it writes nothing to GitHub.
-        answers=[exact(latest, f"v{newest}.0.1\n"), exact(pulls)],
+        answers=[
+            exact(latest, f"v{newest}.0.1\n"),
+            workflow_steps.Answer(re.escape(pulls) + "(?s:.*)"),
+        ],
         env={
             "GH_TOKEN": "token",
             "GH_REPO": "Someone/app",
+            "APP_SLUG": "release-app",
             "AUTOMERGE": "",
             "DRY_RUN": "true",
         },
@@ -10772,7 +10773,8 @@ def test_a_dry_run_of_the_upstream_bot_shows_its_pull_request_and_changes_nothin
     )
 
     assert result.returncode == 0, result.stdout + result.stderr
-    assert result.commands == [latest, pulls]
+    assert result.commands[0] == latest
+    assert len(result.commands) == len(result.called(re.escape(pulls))) + 1 == 2
     assert (
         f'A dry run: the pull request "feat: support Nextcloud {newest}" from the'
         f" branch upstream/nextcloud-{newest} would make this change."
@@ -27538,6 +27540,7 @@ def test_the_legs_of_the_variants_come_from_their_plan() -> None:
     assert plan["outputs"] == {
         "matrix": "${{ steps.legs.outputs.matrix }}",
         "run": "${{ steps.legs.outputs.run }}",
+        "pictures": "${{ steps.pictures.outputs.due }}",
     }
     assert step_in(plan, "Find the legs whose project the pull request changes")[
         "id"

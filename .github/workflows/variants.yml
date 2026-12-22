@@ -29,7 +29,8 @@ name: Variants
 # into, with variants.py, and a project that stays the same to the byte has nothing new
 # to show, since main passed with it. Every leg runs when the pull request changes what
 # every leg runs with or when a project fails to render, and every week and in the
-# Next runner workflow.
+# Next runner workflow. The plan also finds whether the pictures are due, so that no
+# pull request waits for the runners of three jobs that would only say that they aren't.
 #
 # Not after a merge: main takes a pull request only when it is up to date, so a merge
 # gives main the tree that the pull request ran here. Nor in the release pull request,
@@ -88,6 +89,7 @@ jobs:
     outputs:
       matrix: ${{ steps.legs.outputs.matrix }}
       run: ${{ steps.legs.outputs.run }}
+      pictures: ${{ steps.pictures.outputs.due }}
     steps:
       - name: Record the network traffic of the job
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
@@ -137,6 +139,26 @@ jobs:
         env:
           BASE: ${{ github.event_name == 'pull_request' && !inputs.runner && 'HEAD^1' || '' }}
         run: python3 variants.py ${BASE:+--base "$BASE"}
+      # By the paths of what scripts/screenshots.sh of a project and its server are made
+      # of: the project of a kind changes with every change of the tool, which no picture
+      # shows. A run without a base takes them.
+      - name: Find whether the pull request changes what the pictures depend on
+        id: pictures
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && !inputs.runner && 'HEAD^1' || '' }}
+        run: |
+          due=true
+          if [[ -n "$BASE" ]] && git diff --quiet "$BASE" HEAD -- \
+            ':(glob)template/scripts/*screenshots*' ':(glob)template/scripts/*social-preview*' \
+            ':(glob)template/.github/*screenshots*' ':(glob)template/.github/social-preview*' \
+            ':(glob)template/.github/social-preview/**' .github/social-preview/ \
+            stacks/screenshots/ stacks/docs/ ':(glob)template/mkdocs*' .github/mkdocs_project.py \
+            ':(glob)template/*custom_components*/**' ':(glob)template/*appinfo*/**' \
+            .github/workflows/variants.yml; then
+            due=false
+            printf '\nThe pictures: the pull request changes nothing that they depend on, so no leg takes them.\n' >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "due=$due" >> "$GITHUB_OUTPUT"
       # The PR coach: what failed, why it matters and how to fix it, in the summary
       # of the check and as its annotation, from .github/checks.toml.
       - name: Explain the failure
@@ -941,13 +963,11 @@ jobs:
   # Assistant and the app in a Nextcloud, each in Docker. Renovate moves their images
   # and the Playwright of the browser on its own, and those updates merge themselves,
   # so the pictures are taken here in a pull request that changes what they depend
-  # on, and every week; in any other pull request, each leg passes at once.
+  # on, as the plan finds, and every week.
   pictures:
     name: pictures (${{ matrix.kind }})
-    # Not in the release pull request: the branch of the release bot in this repository.
-    if: >-
-      !startsWith(github.head_ref, 'release-please--') ||
-      github.event.pull_request.head.repo.full_name != github.repository
+    needs: plan
+    if: needs.plan.outputs.pictures == 'true'
     runs-on: ${{ inputs.runner || 'ubuntu-24.04' }}
     # A few times its longest run: the images of the browser and the server download
     # within minutes, and the server sets itself up in a few more.
@@ -970,31 +990,11 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      # A pull request compares its merge commit with the main it merges into.
-      - name: Find whether the pull request changes what the pictures depend on
-        id: due
-        env:
-          EVENT: ${{ github.event_name }}
-        run: |
-          due=true
-          if [[ "$EVENT" == pull_request ]] && git diff --quiet HEAD^1 HEAD -- \
-            ':(glob)template/scripts/*screenshots*' ':(glob)template/scripts/*social-preview*' \
-            ':(glob)template/.github/*screenshots*' ':(glob)template/.github/social-preview*' \
-            ':(glob)template/.github/social-preview/**' .github/social-preview/ \
-            stacks/screenshots/ stacks/docs/ ':(glob)template/mkdocs*' .github/mkdocs_project.py \
-            ':(glob)template/*custom_components*/**' ':(glob)template/*appinfo*/**' \
-            .github/workflows/variants.yml; then
-            due=false
-            echo "The pull request changes nothing that the pictures depend on." >> "$GITHUB_STEP_SUMMARY"
-          fi
-          echo "due=$due" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        if: steps.due.outputs.due == 'true'
         timeout-minutes: 5
         with:
           python-version-file: .python-version
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        if: steps.due.outputs.due == 'true'
         timeout-minutes: 5
         with:
           # renovate: datasource=pypi depName=uv
@@ -1006,11 +1006,9 @@ jobs:
             stacks/**/requirements*.txt
           cache-suffix: pictures-${{ matrix.kind }}
       - name: Install the hash-pinned Copier
-        if: steps.due.outputs.due == 'true'
         timeout-minutes: 5
         run: uv pip install --system --require-hashes -r requirements-dev.txt
       - name: Render the project from this commit
-        if: steps.due.outputs.due == 'true'
         timeout-minutes: 5
         run: |
           copier copy --defaults --vcs-ref HEAD \
@@ -1024,14 +1022,12 @@ jobs:
       # The tools of the website in .venv-docs, as CONTRIBUTING.md of the project sets
       # them up, with the Python of the blueprint, which they are compiled for.
       - name: Install the tools of the website of the project
-        if: steps.due.outputs.due == 'true'
         working-directory: ${{ env.PROJECT }}
         timeout-minutes: 5
         run: |
           uv venv --no-project --python "$(command -v python)" .venv-docs
           uv pip install --python .venv-docs/bin/python --require-hashes -r .github/docs-requirements.txt
       - name: Photograph the project as its screenshot bot does
-        if: steps.due.outputs.due == 'true'
         working-directory: ${{ env.PROJECT }}
         timeout-minutes: 20
         run: |

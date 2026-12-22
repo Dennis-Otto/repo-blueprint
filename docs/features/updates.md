@@ -108,7 +108,7 @@ The four workflows of the [issue assistant](https://github.com/Dennis-Otto/issue
 
 ## Upstream
 
-For a Nextcloud app, every week: when Nextcloud has a new major version, a pull request raises `max-version` and merges itself once every check, the end-to-end tests included, passes against it; started by hand as a dry run, it shows the pull request it would open and changes nothing.
+For a Nextcloud app, every week: when Nextcloud has a new major version, a pull request raises `max-version` and merges itself once every check, the end-to-end tests included, passes against it; started by hand as a dry run, it shows the pull request it would open and changes nothing. Close the pull request when the app shouldn't support that version yet: the bot opens no second one for it, and comes back with the next major version.
 
 **How:** `upstream.yml`.
 

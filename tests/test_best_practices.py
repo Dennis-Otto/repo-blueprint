@@ -399,6 +399,10 @@ def test_a_site_that_gives_no_entry_is_unreachable(answer: object) -> None:
         read_entry("7", Site(answer))
 
 
+# The issue of the command as GitHub lists it, which the token of a job opened.
+OURS: Json = {"user": {"type": "Bot"}, "author_association": "NONE"}
+
+
 class FakeClient:
     """GitHub with a list of issues, and the changes it was asked for."""
 
@@ -457,17 +461,50 @@ def test_a_stale_entry_opens_the_issue(tmp_path: Path) -> None:
 def test_the_issue_follows_the_entry(tmp_path: Path) -> None:
     root = repository(tmp_path)
     entry = saved("repo-blueprint.entry")
-    client = FakeClient([{"number": 9, "body": f"{MARKER}\nolder"}])
+    client = FakeClient([{**OURS, "number": 9, "body": f"{MARKER}\nolder"}])
 
     keep_issue(client, BLUEPRINT, root, opener=Site(entry))
 
     ((method, path, sent),) = client.changes
     assert (method, path) == ("PATCH", f"repos/{BLUEPRINT}/issues/9")
     # The same text again changes nothing.
-    again = FakeClient([{"number": 9, "body": sent["body"]}])
+    again = FakeClient([{**OURS, "number": 9, "body": sent["body"]}])
     outcome = keep_issue(again, BLUEPRINT, root, opener=Site(entry))
     assert again.changes == []
     assert outcome.summary[-1] == "#9 names them already."
+
+
+@pytest.mark.parametrize(
+    ("opener", "ours"),
+    [
+        ({"user": {"type": "Bot"}, "author_association": "NONE"}, True),
+        ({"user": {"type": "User"}, "author_association": "OWNER"}, True),
+        ({"user": {"type": "User"}, "author_association": "COLLABORATOR"}, True),
+        ({"user": {"type": "User"}, "author_association": "CONTRIBUTOR"}, False),
+        ({"user": {"type": "User"}, "author_association": "NONE"}, False),
+        # The account of a person who has left GitHub.
+        ({"user": None, "author_association": "NONE"}, False),
+    ],
+)
+def test_the_command_writes_only_into_an_issue_of_the_repository(
+    tmp_path: Path, opener: Json, ours: bool
+) -> None:
+    # Anyone may write the mark into the text of an issue of their own.
+    client = FakeClient([{**opener, "number": 9, "body": f"{MARKER}\nMine."}])
+
+    keep_issue(
+        client,
+        BLUEPRINT,
+        repository(tmp_path),
+        opener=Site(saved("repo-blueprint.entry")),
+    )
+
+    ((method, path, _),) = client.changes
+    assert (method, path) == (
+        ("PATCH", f"repos/{BLUEPRINT}/issues/9")
+        if ours
+        else ("POST", f"repos/{BLUEPRINT}/issues")
+    )
 
 
 def test_the_issue_closes_once_the_entry_gives_every_answer(tmp_path: Path) -> None:
@@ -477,7 +514,7 @@ def test_the_issue_closes_once_the_entry_gives_every_answer(tmp_path: Path) -> N
     }
     # What the maintainer answered on the site alone stays and counts for nothing.
     current["OSPS-DO-01.01_status"] = "Met"
-    client = FakeClient([{"number": 9, "body": MARKER}])
+    client = FakeClient([{**OURS, "number": 9, "body": MARKER}])
 
     outcome = keep_issue(client, BLUEPRINT, repository(tmp_path), opener=Site(current))
 
@@ -503,8 +540,8 @@ def test_the_issue_closes_once_the_entry_gives_every_answer(tmp_path: Path) -> N
     ("issues", "entry", "said"),
     [
         ([], "stale", "Would open an issue with the links of the edit pages."),
-        ([{"number": 9, "body": MARKER}], "stale", "Would update #9."),
-        ([{"number": 9, "body": MARKER}], "current", "Would close #9."),
+        ([{**OURS, "number": 9, "body": MARKER}], "stale", "Would update #9."),
+        ([{**OURS, "number": 9, "body": MARKER}], "current", "Would close #9."),
     ],
 )
 def test_the_dry_run_changes_nothing(
@@ -530,7 +567,7 @@ def test_the_dry_run_changes_nothing(
 
 def test_a_repository_without_the_badge_asks_nothing(tmp_path: Path) -> None:
     site = Site({})
-    client = FakeClient([{"number": 9, "body": MARKER}])
+    client = FakeClient([{**OURS, "number": 9, "body": MARKER}])
 
     outcome = keep_issue(
         client, BLUEPRINT, repository(tmp_path, readme="# Demo\n"), opener=site
@@ -561,7 +598,7 @@ def test_a_repository_without_the_file_asks_nothing(tmp_path: Path) -> None:
 
 
 def test_a_site_that_doesnt_answer_leaves_the_issue_as_it_is(tmp_path: Path) -> None:
-    client = FakeClient([{"number": 9, "body": MARKER}])
+    client = FakeClient([{**OURS, "number": 9, "body": MARKER}])
 
     outcome = keep_issue(
         client,
@@ -700,7 +737,7 @@ def test_an_answer_of_the_project_file_replaces_the_one_of_the_file(
 
     # Once the entry gives the project's own answer, the issue closes.
     entry["test_justification"] = OWN
-    closing = FakeClient([{"number": 9, "body": sent["body"]}])
+    closing = FakeClient([{**OURS, "number": 9, "body": sent["body"]}])
     done = keep_issue(closing, BLUEPRINT, root, opener=Site(entry))
     assert closing.changes == [
         (
@@ -774,7 +811,7 @@ def test_a_project_file_that_is_no_toml_leaves_the_issue_as_it_is(
 ) -> None:
     root = with_own_answers(repository(tmp_path), "[test\n")
     site = Site(saved("repo-blueprint.entry"))
-    client = FakeClient([{"number": 9, "body": MARKER}])
+    client = FakeClient([{**OURS, "number": 9, "body": MARKER}])
 
     outcome = keep_issue(client, BLUEPRINT, root, opener=site)
 
@@ -899,7 +936,7 @@ def test_what_verify_fails_on_never_keeps_the_issue_open(tmp_path: Path) -> None
     assert own == set()
     assert given["test_status"] == "Met"
     assert not any(name.startswith("no_such_criterion") for name in given)
-    client = FakeClient([{"number": 9, "body": MARKER}])
+    client = FakeClient([{**OURS, "number": 9, "body": MARKER}])
     keep_issue(client, BLUEPRINT, root, opener=Site(current_entry()))
     assert client.changes == [
         (
@@ -1075,10 +1112,10 @@ def test_the_check_of_the_project_file_passes_what_the_site_takes(
 
 def test_a_link_to_a_heading_counts_as_github_finds_it(tmp_path: Path) -> None:
     # A heading with an umlaut, as a browser copies its link, one in capitals, and a
-    # repeated heading, which GitHub numbers from -1 on.
+    # repeated heading, which GitHub numbers from -1 on, in angle brackets.
     links = (
         f"{REPO}/CONTRIBUTING.md#pr%C3%BCfungen-und-der-pr-coach, "
-        f"{REPO}/CONTRIBUTING.md#Tests and {REPO}/CONTRIBUTING.md#tests-1"
+        f"{REPO}/CONTRIBUTING.md#Tests and <{REPO}/CONTRIBUTING.md#tests-1>"
     )
     root = verifiable(tmp_path, f'[contribution]\njustification = "Ours: {links}."\n')
     (root / "CONTRIBUTING.md").write_text(
@@ -1275,7 +1312,7 @@ def test_a_license_that_differs_gets_its_own_line_and_is_forced(
 def test_the_license_compares_whatever_its_case_and_spaces(
     tmp_path: Path, given: str
 ) -> None:
-    client = FakeClient([{"number": 9, "body": MARKER}])
+    client = FakeClient([{**OURS, "number": 9, "body": MARKER}])
     entry = {**current_entry(), "license": given}
 
     outcome = keep_issue(client, BLUEPRINT, licensed(tmp_path), opener=Site(entry))

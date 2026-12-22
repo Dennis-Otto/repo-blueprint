@@ -654,7 +654,7 @@ TESTED = {
         "upstream.yml",
         "nextcloud",
         "Raise max-version to the newest major version of Nextcloud",
-    ): "test_template.py",
+    ): "test_upstream.py",
     (
         "weekly-report.yml",
         "report",
@@ -3569,7 +3569,10 @@ def test_a_first_pull_request_is_welcomed_once(tmp_path: Path) -> None:
     assert done.returncode == 0, done.stderr
     [comment] = done.called("pr comment")
     assert f"Thank you for your first pull request, @{author}!" in comment
-    assert "[CONTRIBUTING.md](../blob/main/CONTRIBUTING.md)" in comment
+    # A whole address, which the mail and the app of GitHub open as well.
+    assert "[CONTRIBUTING.md](https://github.com/o/r/blob/main/CONTRIBUTING.md)" in (
+        comment
+    )
     assert not (done.workspace / "pwned").exists()
 
 

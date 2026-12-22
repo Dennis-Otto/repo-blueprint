@@ -16,6 +16,7 @@ from shared import ROOT, without_the_version
 from blueprint import adopt as adopt_module
 from blueprint import cli
 from blueprint.adopt import LABELS, AdoptError, adopt
+from blueprint.bootstrap import SIGNING
 
 REPO = "octo-org/demo"
 PYTHON = (3, 13)
@@ -31,10 +32,14 @@ LABELS_TOML = (
 )
 RELEASE = json.dumps({"tag_name": "v1.2.3", "name": "1.2.3"})
 LATEST = f"gh api repos/{REPO}/releases/latest"
-TAGS = shlex.join(["gh", "api", f"repos/{REPO}/tags?per_page=100"])
+TAGS = shlex.join(
+    ["gh", "api", "--paginate", "--slurp", f"repos/{REPO}/tags?per_page=100"]
+)
 ASKED = [
     "git --version",
     "git remote get-url origin",
+    "git config --type=bool --get commit.gpgsign",
+    "git config --get user.signingkey",
     "gh --version",
     f"gh api repos/{REPO}",
     f"gh api repos/{REPO}/releases/latest",
@@ -44,6 +49,7 @@ SHOWN = [
     "  ✔ Python 3.13",
     "  ✔ Git 2.47.1",
     f"  ✔ origin pushes to {REPO}",
+    "  ✔ Git signs every commit, as the rules of main ask",
     "  ✔ GitHub CLI 2.62.0",
     f"  ✔ {REPO} is on GitHub",
     f"  ✔ the latest release of {REPO} is v1.2.3",
@@ -53,7 +59,9 @@ NEXT = [
     "(https://dennis-otto.github.io/repo-blueprint/guide.html#an-existing-repository):",
     "  - Keep or remove each workflow above; put the checks of the project alone "
     "into .github/repository.project.toml and scripts/check-project.sh.",
-    "  - Look at the diff, commit it with a sign-off and open the pull request.",
+    "  - Look at the diff, commit it with a sign-off and a signature, git commit -s "
+    "-S, since main takes signed commits only once the settings are applied, and open "
+    "the pull request.",
     "  - Once its new checks pass, run python3 .github/blueprint.py settings apply, "
     "and remove a classic branch protection of main that it names.",
 ]
@@ -67,6 +75,8 @@ class Shell:
         self.answers: dict[str, tuple[int, str]] = {
             "git --version": (0, "git version 2.47.1\n"),
             "git remote get-url origin": (0, f"https://github.com/{REPO}.git\n"),
+            "git config --type=bool --get commit.gpgsign": (0, "true\n"),
+            "git config --get user.signingkey": (0, "~/.ssh/id_ed25519.pub\n"),
             "gh --version": (0, "gh version 2.62.0 (2024-11-14)\n"),
             f"gh api repos/{REPO}": (0, json.dumps({"full_name": REPO})),
             f"gh api repos/{REPO}/releases/latest": (0, RELEASE),
@@ -265,7 +275,8 @@ def test_the_version_is_the_end_of_the_tag(
 
 
 @pytest.mark.parametrize(
-    "tags", ["[]", json.dumps([{"name": "nightly"}, "v1.0.0"]), "{}", "<"]
+    "tags",
+    ["[]", "[[]]", json.dumps([[{"name": "nightly"}, "v1.0.0"], "v"]), "{}", "<"],
 )
 def test_a_repository_without_a_release_stays_at_0_0_0(
     root: Path, tags: str, capsys: pytest.CaptureFixture[str]
@@ -290,12 +301,10 @@ def test_a_repository_with_tags_but_no_latest_release_names_its_version(
 ) -> None:
     # Releases as tags alone, or as drafts and pre-releases, which the latest release
     # of GitHub leaves out: from 0.0.0, the release bot would count on from there.
+    # GitHub lists the tags by their names, so the newest may be on a later page.
     tags = [
-        {"name": "v2.3.0"},
-        {"name": "v2.10.0-rc.1"},
-        {"name": "v2.10.0"},
-        {"name": "v2.9.4"},
-        {"name": "latest"},
+        [{"name": "v2.9.4"}, {"name": "v2.3.0"}, {"name": "v2.10.0-rc.1"}],
+        [{"name": "v2.10.0"}, {"name": "latest"}],
     ]
     shell = Shell({LATEST: (1, NOT_FOUND), TAGS: (0, json.dumps(tags))})
 
@@ -314,11 +323,20 @@ def test_a_repository_with_tags_but_no_latest_release_names_its_version(
 
 
 def test_a_pre_release_comes_before_its_release() -> None:
-    versions = ["1.0.0", "1.0.0-rc.1", "0.9.10", "0.9.2"]
+    versions = [
+        "1.0.0",
+        "1.0.0-beta.10",
+        "1.0.0-rc.1",
+        "1.0.0-beta.2",
+        "0.9.10",
+        "0.9.2",
+    ]
 
     assert sorted(versions, key=adopt_module.version_key) == [
         "0.9.2",
         "0.9.10",
+        "1.0.0-beta.2",
+        "1.0.0-beta.10",
         "1.0.0-rc.1",
         "1.0.0",
     ]
@@ -442,6 +460,39 @@ def test_a_missing_tool_stops_adopt(
     ) in out
 
 
+def test_git_that_signs_no_commit_is_named_before_the_pull_request(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The pull request of the adoption could not merge once the settings are applied. A
+    # commit can be signed with -S as well, so it is a warning that stops nothing.
+    shell = Shell(
+        {
+            "git config --type=bool --get commit.gpgsign": (1, ""),
+            "git config --get user.signingkey": (1, ""),
+        }
+    )
+
+    assert adopt(root, run=shell, python=PYTHON)
+
+    assert (
+        "  · Git signs no commit, and main takes signed commits only\n"
+        f"      set up a key that GitHub verifies: {SIGNING}\n"
+    ) in capsys.readouterr().out
+
+
+def test_an_old_github_cli_stops_adopt_by_its_name(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    shell = Shell({"gh --version": (0, "gh version 2.40.1 (2023-12-13)\n")})
+
+    assert not adopt(root, run=shell, python=PYTHON)
+
+    assert (
+        "  ✘ GitHub CLI 2.40.1: adopt needs GitHub CLI 2.48 or later\n"
+        in capsys.readouterr().out
+    )
+
+
 def test_a_repository_that_github_doesnt_answer_for_still_asks_for_its_release(
     root: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -499,6 +550,8 @@ def test_a_repository_without_labels_gets_those_of_the_bots(
     ("path", "text", "message"),
     [
         (".github/labels.toml", "[[label]\n", r"\.github/labels\.toml is no TOML"),
+        (".github/labels.toml", 'label = ["bug"]\n', r"in a table \[\[label\]\] only"),
+        (".github/labels.toml", "[label]\n", r"in a table \[\[label\]\] only"),
         ("release-please-config.json", "{}", "names no release-type"),
         ("release-please-config.json", "[", "names no release-type"),
     ],

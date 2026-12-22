@@ -341,6 +341,24 @@ def test_node_test_falls_back_to_where_a_test_starts(tmp_path: Path) -> None:
     assert commands(node_test(["✔ passes (1ms)", "ℹ pass 1"], root)) == []
 
 
+def test_the_address_of_a_frame_is_decoded_once(tmp_path: Path) -> None:
+    # Node writes the percent sign of a name as %25, and a space as %20.
+    root = files(tmp_path, "test/a%20b c.test.js")
+    lines = [
+        "✖ failing tests:",
+        "",
+        "test at test/gone.test.js:1:1",
+        "✖ adds (1ms)",
+        "  Error: boom",
+        f"      at TestContext.<anonymous> ({root.as_uri()}/test/a%2520b%20c.test.js:4:2)",
+    ]
+
+    assert commands(node_test(lines, root)) == [
+        "::error file=test/a%2520b c.test.js,line=4,col=2,title=Node test%3A adds::"
+        "Error: boom",
+    ]
+
+
 def test_junit_of_pytest_annotates_where_each_test_failed(tmp_path: Path) -> None:
     root = files(tmp_path, "tests/test_demo.py")
     report = (DATA / "pytest.xml").read_text(encoding="utf-8")

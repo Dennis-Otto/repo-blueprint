@@ -51,6 +51,8 @@ def test_a_program_or_an_archive_fails_by_its_first_bytes(start: bytes) -> None:
         "docs/images/demo.GIF",
         "docs/video/tour.mp4",
         "fonts/body.woff2",
+        # The icon of an Electron app on macOS.
+        "build/icon.icns",
         "tests/data/scan.pdf",
         "fuzz/corpus/fuzz_render/table",
     ],

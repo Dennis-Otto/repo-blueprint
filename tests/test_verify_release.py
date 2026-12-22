@@ -332,25 +332,41 @@ CHROME: dict[str, Any] = {
 }
 
 
-def feed(version: str, *files: str) -> str:
-    """A latest*.yml of electron-builder: the version and the files of its system."""
-    listed = "".join(
-        f"  - url: {name}\n    sha512: abc=\n    size: 1\n" for name in files
-    )
-    return f"version: {version}\nfiles:\n{listed}path: {files[0]}\nsha512: abc=\n"
-
-
-# The installers of an Electron app for each system, and the files of its updates.
+# The installers of an Electron app for each system, by what each holds.
 WINDOWS = f"r-{VERSION}-win-x64.exe"
 MAC_DMG = f"r-{VERSION}-mac-arm64.dmg"
 MAC_ZIP = f"r-{VERSION}-mac-arm64.zip"
 LINUX = f"r-{VERSION}-linux-x86_64.AppImage"
-INSTALLER_FILES: dict[str, str | bytes | None] = {
+BUILT = {
     WINDOWS: "exe",
     f"{WINDOWS}.blockmap": "map",
     MAC_DMG: "dmg",
     MAC_ZIP: "zip",
     LINUX: "AppImage",
+}
+
+
+def sha512_of(name: str) -> str:
+    """The SHA-512 of a file as electron-builder built it, as its feed has it."""
+    digest = hashlib.sha512(BUILT.get(name, "").encode()).digest()
+    return base64.b64encode(digest).decode()
+
+
+def feed(version: str, *files: str) -> str:
+    """A latest*.yml of electron-builder: the version and the files of its system."""
+    listed = "".join(
+        f"  - url: {name}\n    sha512: {sha512_of(name)}\n    size: 1\n"
+        for name in files
+    )
+    return (
+        f"version: {version}\nfiles:\n{listed}path: {files[0]}\n"
+        f"sha512: {sha512_of(files[0])}\nreleaseDate: '2026-12-22T07:36:14.438Z'\n"
+    )
+
+
+# With the files of its updates.
+INSTALLER_FILES: dict[str, str | bytes | None] = {
+    **BUILT,
     "latest.yml": feed(VERSION, WINDOWS),
     "latest-mac.yml": feed(VERSION, MAC_ZIP, MAC_DMG),
     "latest-linux.yml": feed(VERSION, LINUX),
@@ -711,6 +727,23 @@ PROBLEMS: dict[str, tuple[dict[str, Any], str]] = {
             },
         },
         "latest-mac.yml names an installer that the release lacks: r-1.2.3-mac-x64.zip.",
+    ),
+    # Such as by a signature that a step after electron-builder adds.
+    "an installer of an Electron app that changed after its updates": (
+        {**INSTALLERS, "assets": {**INSTALLER_FILES, MAC_DMG: "dmg, signed"}},
+        f"latest-mac.yml names another SHA-512 than the release has of {MAC_DMG}, so an"
+        " installed app refuses the update.",
+    ),
+    "the updates of an Electron app without the SHA-512 of a file": (
+        {
+            **INSTALLERS,
+            "assets": {
+                **INSTALLER_FILES,
+                "latest.yml": f'version: "{VERSION}"\nfiles:\n  - url: "{WINDOWS}"\n',
+            },
+        },
+        f"latest.yml names another SHA-512 than the release has of {WINDOWS}, so an"
+        " installed app refuses the update.",
     ),
     "two zips of the extension": (
         {**CHROME, "assets": {"r.zip": zip_of({}), "s.zip": zip_of({})}},
@@ -1195,6 +1228,39 @@ def test_the_verification_asks_npm_for_the_package_named_in_the_tarball(
     done = verify(tmp_path, **NPM)
 
     assert f"npm view demo@{VERSION} dist.integrity" in done.stubbed
+
+
+@WITH_JQ
+def test_the_verification_waits_for_npm_to_show_a_new_version(tmp_path: Path) -> None:
+    shown = (tmp_path / "shown").as_posix()
+
+    # npm shows the version after the second wait.
+    done = verify(
+        tmp_path,
+        **NPM,
+        stubs={
+            "npm": recording("npm", f'[[ -s "{shown}" ]] || exit 1; cat "{shown}"'),
+            "sleep": recording(
+                "sleep",
+                f'[[ -e "{shown}" ]] && echo "{INTEGRITY}" > "{shown}"; : >> "{shown}"',
+            ),
+        },
+    )
+
+    assert_verified(done)
+    assert done.stubbed.count("sleep 30") == 2, done.stubbed
+
+
+@WITH_JQ
+@pytest.mark.parametrize(("npm_has", "waits"), [(None, 5), ("sha512-other", 0)])
+def test_the_verification_waits_only_for_a_version_that_npm_doesnt_show(
+    tmp_path: Path, npm_has: str | None, waits: int
+) -> None:
+    done = verify(tmp_path, **{**NPM, "npm_has": npm_has})
+
+    assert done.returncode == 1, done.stdout + done.stderr
+    # No wait after the last try.
+    assert done.stubbed.count("sleep 30") == waits, done.stubbed
 
 
 @WITH_JQ
