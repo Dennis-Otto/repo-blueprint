@@ -378,9 +378,11 @@ def test_a_list_without_paginate_ends_after_its_first_page(tmp_path: Path) -> No
 
 # What the steps ask of gh.
 
-# The filter of --jq in a script, between single or double quotes or bare.
+# The filter of --jq in a script: one word of bash, of texts between single or double
+# quotes and bare ones side by side, and each of these parts.
+PART = r"""'(?P<single>[^']*)'|"(?P<double>(?:[^"\\]|\\.)*)"|(?P<bare>\.[^\s'"|)]+)"""
 FILTER = re.compile(
-    r"""--jq(?:=|\s+)(?:'(?P<single>[^']*)'|"(?P<double>(?:[^"\\]|\\.)*)"|(?P<bare>\.[^\s'"|)]+))"""
+    rf"--jq(?:=|\s+)(?P<word>(?:{re.sub('[?]P<[a-z]+>', '?:', PART)})+)"
 )
 # A command of gh and the fields that it asks for with --json.
 FIELDS = re.compile(
@@ -399,20 +401,29 @@ def scripts_of(name: str) -> str:
 
 
 def filters_of(name: str) -> list[str]:
-    """The filters of --jq of a workflow, each once, with a 1 in place of a variable of
-    the shell: those that a variable holds whole come from its env."""
-    found = [
-        value
+    """The filters of --jq of a workflow, each once, with the text of a variable of its
+    env, such as OWN_ISSUE, and a 1 in place of one that only the script knows; without
+    those that such a variable holds whole."""
+    env = {
+        variable: str(value)
         for variable, value in (workflow(name).get("env") or {}).items()
-        if variable == "OWN_ISSUE"
-    ]
+    }
+    found = set()
     for match in FILTER.finditer(scripts_of(name)):
-        if match["double"] is None:
-            found.append(match["single"] or match["bare"])
-        elif not re.fullmatch(r"\$\w+", match["double"]):
-            text = re.sub(r"\$(?:\{[^}]*\}|\w+)", "1", match["double"])
-            found.append(re.sub(r"\\([\"$`\\])", r"\1", text))
-    return sorted(set(found))
+        text = ""
+        for part in re.finditer(PART, match["word"]):
+            if part["double"] is None:
+                text += part["single"] or part["bare"] or ""
+                continue
+            known = re.sub(
+                r"\$\{?(\w+)[^}\s\"]*\}|\$(\w+)",
+                lambda each: env.get(each[1] or each[2], "1"),
+                part["double"],
+            )
+            text += re.sub(r"\\([\"$`\\])", r"\1", known)
+        if text != "1":
+            found.add(text)
+    return sorted(found)
 
 
 ASKING = [
@@ -428,7 +439,12 @@ def test_the_filters_of_the_workflows_are_found() -> None:
     assert ".behind_by" in filters_of("release.yml")
     # Written between double quotes, with a variable of the shell and with quotes.
     assert any('"\\(.' in found for found in filters_of("after-checks.yml"))
+    # From a variable of the workflow, whole and with more of the script behind it.
     assert any(".author_association" in found for found in filters_of("links.yml"))
+    assert any(
+        found.startswith("map(select(") and found.endswith('.[0].number // ""')
+        for found in filters_of("release.yml")
+    )
 
 
 @WITH_GH
@@ -466,7 +482,7 @@ def test_gh_has_every_field_that_a_workflow_asks_for(
 
 
 # The filters that decide what a bot does, but that the tests of its step answer without,
-# each by its workflow and its start, on an answer as GitHub gives it.
+# each by its workflow and a part of its text, on an answer as GitHub gives it.
 PICTURES = {"filename": "docs/images/a.png", "sha": "c", "status": "modified"}
 ON_DATA: list[tuple[str, str, Any, str]] = [
     (
@@ -565,7 +581,18 @@ ON_DATA: list[tuple[str, str, Any, str]] = [
         "OPEN false\n",
     ),
     ("release.yml", ".discussion_url // empty", {"discussion_url": None}, ""),
-    ("release.yml", '.[0].headRefName // ""', [], "\n"),
+    # The pull request that a person put the label on, and one from a fork.
+    (
+        "release.yml",
+        '| .[0].headRefName // ""',
+        [
+            {"headRefName": "fix/x", "isCrossRepository": False},
+            {"headRefName": "release-please--x", "isCrossRepository": True},
+            {"headRefName": "release-please--main", "isCrossRepository": False},
+        ],
+        "release-please--main\n",
+    ),
+    ("release.yml", '| .[0].headRefName // ""', [], "\n"),
     (
         "weekly-report.yml",
         '.data.repository | "\\(.id) ',
@@ -626,7 +653,7 @@ ON_DATA: list[tuple[str, str, Any, str]] = [
 
 @pytest.mark.parametrize("by", [pytest.param("jq", marks=WITH_JQ), "gh"])
 @pytest.mark.parametrize(
-    ("name", "start", "data", "printed"),
+    ("name", "part", "data", "printed"),
     ON_DATA,
     ids=[f"{name}-{number}" for number, (name, *_) in enumerate(ON_DATA)],
 )
@@ -634,14 +661,14 @@ def test_a_filter_finds_in_the_answer_of_github_what_its_bot_needs(
     tmp_path: Path,
     github: GitHub,
     name: str,
-    start: str,
+    part: str,
     data: Any,
     printed: str,
     by: str,
 ) -> None:
     if by == "gh" and version_of(GH) < GUARDED_SINCE:
         pytest.skip("needs a GitHub CLI as current as that of the runners")
-    found = [each for each in filters_of(name) if each.startswith(start)]
+    found = [each for each in filters_of(name) if part in each]
     assert len(found) == 1, found
     github.data = data
     call = api("x", "--jq", found[0])
