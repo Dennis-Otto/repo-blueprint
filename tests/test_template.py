@@ -12094,6 +12094,28 @@ def test_the_issue_assistant_shows_its_limits_of_the_ai_runs(
         }
 
 
+@pytest.mark.parametrize("kind", KINDS)
+def test_the_ai_reaches_the_hosts_of_its_own_engine_alone(
+    projects: dict[str, Path], kind: str
+) -> None:
+    # A host of another engine is open for nothing, and check of the issue assistant
+    # names it.
+    for root in (projects[kind], ROOT):
+        config = tomllib.loads(
+            (root / ".github/issue-assistant/config.toml").read_text(encoding="utf-8")
+        )
+        text = (root / ".github/egress-firewall.yaml").read_text(encoding="utf-8")
+        policy = load_yaml(text)
+        assert policy["mode"] == "enforce"
+        assert {"api.github.com", "api.anthropic.com"} <= set(policy["allow"])
+        assert set(re.findall(r"# Engine (\w+):", text)) == {config["engine"]["name"]}
+        assert not {
+            "api.openai.com",
+            "generativelanguage.googleapis.com",
+            "api.githubcopilot.com",
+        } & set(policy["allow"])
+
+
 def test_actionlint_knows_the_next_runner() -> None:
     # A project may test on it before the jobs move, as the Action test of the issue
     # assistant does in a matrix, and actionlint 1.7.12 doesn't know the label yet.
