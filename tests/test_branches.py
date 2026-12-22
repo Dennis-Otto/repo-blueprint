@@ -53,15 +53,17 @@ def run(
     *,
     status: str = "COMPLETED",
     started: str = EARLY,
+    workflow: str = "CI",
 ) -> dict[str, Any]:
-    """A check run as the rollup of gh pr list shows it."""
+    """A check run as the rollup of gh pr list shows it; one of code scanning has no
+    workflow."""
     return {
         "__typename": "CheckRun",
         "name": name,
         "status": status,
         "conclusion": conclusion or "",
         "startedAt": started,
-        "workflowName": "CI",
+        "workflowName": workflow,
     }
 
 
@@ -566,6 +568,68 @@ def test_a_head_without_any_check_yet_is_in_flight() -> None:
     assert notes(summary)[1].endswith("it merges next.")
 
 
+@pytest.mark.parametrize("status", ["in_progress", "queued"])
+def test_a_gate_that_hasnt_reported_yet_keeps_a_pull_request_in_flight(
+    status: str,
+) -> None:
+    # GitHub lists the check of a job only once the jobs that it needs ended: the gate
+    # behind the matrix of the Variants was missing for 39 minutes after every other
+    # required check of repo-blueprint#1441, and the bot took such a pull request for
+    # done and brought the next one up to date, whose checks its merge threw away.
+    github = FakeGitHub(pull(1, checks=[run("lint")]), pull(2, enabled=LATER))
+    github.behind = {1: 0, 2: 1}
+    github.runs[head_of(1)] = [
+        a_run(10, head_of(1), conclusion="success", name="Lint"),
+        a_run(11, head_of(1), conclusion=None, status=status),
+    ]
+
+    summary, warnings = with_job(github)
+
+    assert warnings == []
+    assert github.updated == []
+    said = notes(summary)
+    assert said[1] == "up to date with `main`, and its checks run: it merges next."
+    assert said[2] == "waits in line."
+
+
+@pytest.mark.parametrize(
+    ("missing", "said"),
+    [
+        (["variants"], "the required check `variants` never reported"),
+        (["variants", "gate"], "the required checks `gate`, `variants` never reported"),
+    ],
+)
+def test_a_required_check_that_never_reported_is_named_and_the_next_one_moves_up(
+    missing: list[str], said: str
+) -> None:
+    # Such as one whose job got another name: no run of its head is left to bring it.
+    github = FakeGitHub(pull(1), pull(2, enabled=LATER))
+    github.required += missing
+    github.behind = {1: 0, 2: 1}
+    github.runs[head_of(1)] = [a_run(10, head_of(1), conclusion="success")]
+
+    summary, warnings = with_job(github)
+
+    assert warnings == []
+    assert [number for number, _ in github.updated] == [2]
+    note = notes(summary)[1]
+    assert note.startswith("up to date with `main`, and its workflows ended, but ")
+    assert said in note
+    assert note.endswith("and the next one takes its place.")
+
+
+def test_a_pull_request_whose_required_checks_all_passed_asks_nothing_about_runs() -> (
+    None
+):
+    github = FakeGitHub(pull(1), pull(2, enabled=LATER))
+    github.behind = {1: 0, 2: 1}
+
+    with_job(github)
+
+    assert [number for number, _ in github.updated] == [2]
+    assert not any("/actions/" in path for _, path in github.calls)
+
+
 def test_a_pull_request_whose_checks_run_while_it_is_behind_is_brought_up_to_date() -> (
     None
 ):
@@ -609,6 +673,19 @@ def test_a_pull_request_whose_required_check_failed_leaves_its_place() -> None:
         "its place."
     )
     assert said[2].startswith("the required check `lint` failed")
+
+
+def test_two_required_checks_that_failed_are_named_together() -> None:
+    github = FakeGitHub(
+        pull(1, checks=[run("lint", "FAILURE"), run("check (python)", "TIMED_OUT")])
+    )
+    github.behind = {1: 1}
+
+    summary, _ = bot(github)
+
+    assert notes(summary)[1].startswith(
+        "the required checks `check (python)`, `lint` failed: it waits for a fix"
+    )
 
 
 def test_a_check_that_isnt_required_doesnt_hold_up_the_line() -> None:
@@ -937,6 +1014,47 @@ def test_a_dependency_release_that_the_release_bot_set_to_merge_is_up_to_date() 
     )
     # Nothing about the runs of the release bot needs asking.
     assert not any("/actions/" in path for _, path in github.calls)
+
+
+def test_a_release_whose_checks_run_on_the_current_main_is_the_one_in_flight() -> None:
+    # The bot brought the next one up to date three times while the checks of the release
+    # homedarts-for-autodarts#943 ran: whichever merged first threw the checks of the
+    # other away, and the release was built three times.
+    running = [run("lint"), run("check (python)", None, status="IN_PROGRESS")]
+    github = FakeGitHub(
+        pull(3, branch=RELEASE, enabled=LATER, checks=running),
+        pull(4, enabled=EARLY),
+    )
+    github.behind = {3: 0, 4: 1}
+
+    summary, warnings = with_job(github)
+
+    assert warnings == []
+    assert github.updated == []
+    assert github.started == []
+    said = notes(summary)
+    assert said[3].startswith("up to date with `main`, and the release bot keeps it so")
+    assert said[4] == "waits in line."
+
+
+@pytest.mark.parametrize(
+    "checks",
+    [
+        pytest.param([run("lint", "FAILURE"), run("check (python)")], id="red"),
+        pytest.param(passed(), id="green, which merges in a moment"),
+    ],
+)
+def test_a_release_whose_checks_ended_holds_up_nothing(
+    checks: list[dict[str, Any]],
+) -> None:
+    github = FakeGitHub(
+        pull(3, branch=RELEASE, enabled=LATER, checks=checks), pull(4, enabled=EARLY)
+    )
+    github.behind = {3: 0, 4: 1}
+
+    with_job(github)
+
+    assert [number for number, _ in github.updated] == [4]
 
 
 def test_a_release_that_conflicts_is_rebuilt_and_gets_no_label() -> None:
@@ -1398,6 +1516,25 @@ def test_a_check_that_no_rule_requires_holds_up_what_renovate_merges_itself() ->
     )
 
 
+def test_a_check_of_the_same_name_hides_no_failure_of_what_renovate_merges_itself() -> (
+    None
+):
+    # Every pull request has two checks zizmor: the job of Workflow security, and the
+    # check of code scanning, which comes last.
+    checks = [
+        *passed(),
+        run("zizmor", "FAILURE", workflow="Workflow security"),
+        run("zizmor", "SUCCESS", workflow="", started=LATER),
+    ]
+    github = merged_by_itself(1, checks=checks)
+
+    summary, warnings = with_job(github)
+
+    assert warnings == []
+    assert github.merged == []
+    assert notes(summary)[1].startswith("the check `zizmor` failed: ")
+
+
 def test_what_renovate_merges_itself_takes_its_place_from_when_it_was_opened() -> None:
     # It has no auto-merge: the time when it was opened decides its place.
     github = FakeGitHub(
@@ -1727,7 +1864,9 @@ def test_an_up_to_date_pull_request_with_a_conversation_to_resolve_is_not_in_fli
     summary, _ = bot(github)
 
     assert [number for number, _ in github.updated] == [2]
+    assert notes(summary)[1].startswith("it has a conversation to resolve, so it can't")
     assert notes(summary)[2].startswith("was 1 commit behind")
+    # GitHub is asked once about each.
     assert github.queried == [1, 2]
 
 
@@ -1921,6 +2060,27 @@ def test_the_latest_run_of_a_check_decides() -> None:
         "dco": State.PASSED,
         "new": State.PENDING,
     }
+
+
+@pytest.mark.parametrize(
+    ("job", "scan", "state"),
+    [
+        (run("zizmor", "FAILURE"), run("zizmor", workflow=""), State.FAILED),
+        (run("zizmor"), run("zizmor", "FAILURE", workflow=""), State.FAILED),
+        (
+            run("zizmor", None, status="QUEUED"),
+            run("zizmor", workflow=""),
+            State.PENDING,
+        ),
+        (run("zizmor", "CANCELLED"), run("zizmor", workflow=""), State.STOPPED),
+        (run("zizmor"), run("zizmor", workflow=""), State.PASSED),
+    ],
+)
+def test_of_two_checks_of_one_name_the_worse_counts(
+    job: dict[str, Any], scan: dict[str, Any], state: State
+) -> None:
+    assert latest_checks([job, scan]) == {"zizmor": state}
+    assert latest_checks([scan, job]) == {"zizmor": state}
 
 
 def test_a_pull_request_takes_what_gh_lists() -> None:

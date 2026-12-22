@@ -66,6 +66,8 @@ from blueprint.coach import (
     CatalogError,
     Part,
     check_steps,
+    escape_data,
+    escape_property,
     final_steps,
     link,
     missing,
@@ -185,9 +187,18 @@ from blueprint.workflows import (
 )
 
 
+def text_of(path: Path) -> str:
+    """The text of a file that a command names; an error with its name when it is no
+    UTF-8, such as what > of PowerShell 5 wrote."""
+    try:
+        return path.read_text(encoding="utf-8")
+    except UnicodeDecodeError as error:
+        raise ValueError(f"{path} is no text in UTF-8") from error
+
+
 def changelog_command(arguments: argparse.Namespace) -> int:
     if arguments.command == "beta":
-        text = Path(arguments.file).read_text(encoding="utf-8")
+        text = text_of(Path(arguments.file))
         fragments = read_fragments(Path(arguments.fragments))
         sys.stdout.write(beta_notes(arguments.version, text, fragments))
         return 0
@@ -195,7 +206,7 @@ def changelog_command(arguments: argparse.Namespace) -> int:
         return fragments_command(arguments)
     if arguments.command == "vex":
         accepted = Path(arguments.file)
-        text = accepted.read_text(encoding="utf-8") if accepted.is_file() else ""
+        text = text_of(accepted) if accepted.is_file() else ""
         document = openvex(
             arguments.repo, arguments.tag, arguments.timestamp, text, arguments.version
         )
@@ -203,10 +214,10 @@ def changelog_command(arguments: argparse.Namespace) -> int:
             sys.stdout.write(document)
         return 0
     if arguments.command == "notices":
-        sbom = json.loads(Path(arguments.sbom).read_text(encoding="utf-8"))
+        sbom = json.loads(text_of(Path(arguments.sbom)))
         sys.stdout.write(third_party_notices(arguments.version, sbom))
         return 0
-    read = [Path(name).read_text(encoding="utf-8") for name in arguments.files]
+    read = [text_of(Path(name)) for name in arguments.files]
     if arguments.action == "notes":
         sys.stdout.write(release_notes(arguments.version, *read))
         return 0
@@ -227,7 +238,7 @@ def fragments_command(arguments: argparse.Namespace) -> int:
     heading that surely means a kind of change first, and names each renaming."""
     folder = Path(arguments.folder)
     changelog = Path(arguments.file)
-    text = changelog.read_text(encoding="utf-8") if changelog.is_file() else ""
+    text = text_of(changelog) if changelog.is_file() else ""
     if arguments.fix:
         for said in heal(folder, text):
             print(said)
@@ -888,11 +899,11 @@ def fix_own_command(api: Api, repo: str, arguments: argparse.Namespace) -> int:
         )
         return 0
     found = own_fix(api, repo, arguments.sha, number)
-    if arguments.output:
-        to_fix = found.title or found.path
-        with Path(arguments.output).open("a", encoding="utf-8") as file:
-            file.write(f"action={'fix' if to_fix else ''}\n")
-            file.write(f"pull={found.number or ''}\n")
+    to_fix = found.title or found.path
+    job_output(
+        arguments.output,
+        f"action={'fix' if to_fix else ''}\npull={found.number or ''}\n",
+    )
     sys.stdout.write(found.text)
     return 0
 
@@ -1228,6 +1239,13 @@ def translations_command(arguments: argparse.Namespace, root: Path) -> int:
     return 1
 
 
+def file_of_the_project(level: str, path: str, message: str, line: int = 0) -> str:
+    """The annotation of a file of the project that a release moves, or of its line that
+    names a removed file."""
+    place = f"file={escape_property(path)}" + (f",line={line}" if line else "")
+    return f"::{level} {place},title=Files of the project::{escape_data(message)}"
+
+
 def migrate_command(arguments: argparse.Namespace, root: Path) -> int:
     """What the releases of the blueprint move in the files of the project, one on each
     line, and in the CI also as annotations of those files; with --fix, it moves them.
@@ -1249,10 +1267,7 @@ def migrate_command(arguments: argparse.Namespace, root: Path) -> int:
     for item in named:
         print(item.describe())
         if ci and not item.fixable:
-            print(
-                f"::warning file={item.path},line={item.line},"
-                f"title=Files of the project::{item.describe()}"
-            )
+            print(file_of_the_project("warning", item.path, item.describe(), item.line))
     if len(pages) < len(named):
         print(
             "A person changes the other lines that name a removed file, as no bot "
@@ -1273,15 +1288,9 @@ def migrate_command(arguments: argparse.Namespace, root: Path) -> int:
         return by_hand_left(left, root, ci)
     if ci:
         for migration in found:
-            print(
-                f"::error file={migration.path},title=Files of the project::"
-                f"{migration.summary}"
-            )
+            print(file_of_the_project("error", migration.path, migration.summary))
         for item in pages:
-            print(
-                f"::error file={item.path},line={item.line},"
-                f"title=Files of the project::{item.describe()}"
-            )
+            print(file_of_the_project("error", item.path, item.describe(), item.line))
     print(
         f"{command(root)} migrate --fix moves what these lines name: an update of the "
         "blueprint leaves the files of the project alone, so a release moves them "
@@ -1302,10 +1311,7 @@ def by_hand_left(left: list[Migration | Move], root: Path, ci: bool) -> int:
         return 0
     paths = ", ".join(dict.fromkeys(migration.path for migration in left))
     for migration in left if ci else ():
-        print(
-            f"::error file={migration.path},title=Files of the project::"
-            f"{migration.summary}"
-        )
+        print(file_of_the_project("error", migration.path, migration.summary))
     print(
         f"{command(root)} migrate --fix --by-hand moves {paths} as well, which runs "
         "code at every build, so no bot commits it: read what the command wrote "
@@ -2066,10 +2072,11 @@ def site_check_command(arguments: argparse.Namespace, root: Path) -> int:
     folder = Path(arguments.site).as_posix().rstrip("/") or "."
     site = check_site(root / arguments.site, root, arguments.docs)
     if arguments.output:
-        with Path(arguments.output).open("a", encoding="utf-8") as file:
-            file.write(f"languages={' '.join(site.further)}\n")
-            file.write(f"root={site.root}\n")
-            file.write(f"map={map_rule(site, root / arguments.site)}\n")
+        job_output(
+            arguments.output,
+            f"languages={' '.join(site.further)}\nroot={site.root}\n"
+            f"map={map_rule(site, root / arguments.site)}\n",
+        )
     if not site.findings:
         languages = " ".join((site.default, *site.further)).strip() or "one language"
         print(f"The website in {folder} keeps what its hooks promise ({languages}).")
@@ -3828,6 +3835,7 @@ PERSON_COMMANDS = (
     "pages",
     "binaries",
     "decisions",
+    "translations",
     "migrate",
 )
 HELP_COLUMN = 24
@@ -4050,7 +4058,7 @@ def standalone_command(
             for problem in error.problems:
                 print(f"blueprint.py: {problem}", file=sys.stderr)
             return 1
-        except OSError as error:
+        except (OSError, ValueError) as error:
             print(f"blueprint.py: {error}", file=sys.stderr)
             return 2
     return None

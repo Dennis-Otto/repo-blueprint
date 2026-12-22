@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 from shared import ROOT
 
+from blueprint import cli
 from blueprint.cli import main
 from blueprint.fixes import OPT_OUT
 from blueprint.migrate import (
@@ -354,6 +355,19 @@ def test_the_command_annotates_the_file_in_the_ci(
     out = capsys.readouterr().out
     assert f"::error file={LABELS},title=Files of the project::the labels" in out
     assert "python3 .github/blueprint.py migrate --fix moves" in out
+
+
+def test_the_annotation_of_a_file_of_the_project_ends_no_command_early() -> None:
+    # A comma ends a property of a workflow command, and the runner reads a % as the
+    # start of an escaped character.
+    said = cli.file_of_the_project("warning", "docs/a,b.md", "100%25\nof it", 3)
+
+    assert said == (
+        "::warning file=docs/a%2Cb.md,line=3,title=Files of the project::100%2525%0Aof it"
+    )
+    assert cli.file_of_the_project("error", "a.md", "moves") == (
+        "::error file=a.md,title=Files of the project::moves"
+    )
 
 
 def test_the_command_with_fix_moves_and_passes(

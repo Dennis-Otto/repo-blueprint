@@ -1,0 +1,7 @@
+### Bug fixes
+
+- **Branch bot:** it no longer brings the next pull request up to date while a required check of the one before is still to come, such as the gate behind a matrix, which GitHub lists only once the matrix ended, nor while the checks of a release with auto-merge run on the current `main`. Either threw a whole round of checks away, and a release could be built several times before it merged. A required check that never reports is now named in the summary of the bot.
+- **Branch bot:** of two checks of one name, such as the job `zizmor` and the check `zizmor` of code scanning, a failed one counts, also when the other one passed later, so the bot doesn't merge an update of Renovate past it.
+- **Bot health:** a `timezone` beside the `cron` of a workflow counts, so a nightly workflow in the time zone of Berlin is no longer taken for missed and started once more every day. The issue of a failing workflow with a `run-name` has the name of the workflow, not that of one run.
+- **Changelog:** a line such as `# install it` in a block of code of a fragment or of `CHANGELOG.md` is no heading any more, so the check takes the fragment and `fragments --fix` leaves the code alone.
+- **`blueprint.py`:** `changelog`, `beta`, `fragments`, `vex` and `notices` name a file that is no text in UTF-8 instead of ending with a traceback, the checklist waits at most 30 seconds for the REUSE API and leaves its step open while the site is down, and `--help` lists `translations` among the commands for a person.

@@ -32,6 +32,7 @@ from blueprint.changelog import (
     with_fragments,
 )
 
+REPO = "Dennis-Otto/demo"
 COMPARE = "https://github.com/Dennis-Otto/demo/compare/v1.2.2...v1.3.0"
 PREAMBLE = "# Changelog\n\nAll notable changes, by release.\n\n"
 OLDER = "## 1.2.2\n\n### Fixed\n\n- An older fix.\n"
@@ -245,6 +246,30 @@ def test_the_command_line_names_a_missing_file(
     missing = str(tmp_path / "missing.md")
     assert cli.main(["changelog", "notes", "1.3.0", missing, missing]) == 2
     assert "missing.md" in capsys.readouterr().err
+
+
+def test_the_command_line_names_a_file_that_is_no_utf8(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # As > of PowerShell 5 writes a file.
+    utf16 = tmp_path / "CHANGELOG.md"
+    utf16.write_bytes(main_changelog().encode("utf-16"))
+    sbom = tmp_path / "sbom.json"
+    sbom.write_text("<html>", encoding="utf-8")
+
+    for arguments in (
+        ["changelog", "notes", "1.3.0", str(utf16), str(utf16)],
+        ["beta", "1.3.0-beta.1", "--file", str(utf16)],
+        ["fragments", "--file", str(utf16)],
+        ["vex", REPO, "v1.3.0", "2026-10-08T00:00:00Z", "--file", str(utf16)],
+        ["notices", "v1.3.0", str(utf16)],
+    ):
+        assert cli.main(arguments) == 2, arguments
+        out, err = capsys.readouterr()
+        assert out == ""
+        assert err == f"blueprint.py: {utf16} is no text in UTF-8\n"
+    assert cli.main(["notices", "v1.3.0", str(sbom)]) == 2
+    assert capsys.readouterr().err.startswith("blueprint.py: Expecting value")
 
 
 def test_a_beta_shows_what_main_holds() -> None:
@@ -589,6 +614,60 @@ def test_a_fragment_heals_each_heading_that_surely_means_a_kind_of_change() -> N
     ]
     # Healed once, a fragment stays as it is.
     assert healed(result, known) == (result, [])
+
+
+# An entry with an example, whose lines look like headings of the changelog.
+EXAMPLE = (
+    "### Features\n\n- **Install:** one command does it (#18):\n\n"
+    "  ```sh\n  # download it\n  ## features\n### Fixes\n## 1.4.0\n  ```\n\n"
+    "  ~~~~yaml\n# ```\n~~~\n## [Unreleased]\n  ~~~~\n"
+)
+
+
+def test_a_comment_in_a_block_of_code_is_no_heading() -> None:
+    main = main_changelog(unreleased="")
+    fragments = [
+        fragment("a-install.md", EXAMPLE),
+        fragment("b-quote.md", "### Fixed\n\n- ```sh\n# a comment\n```\n"),
+        fragment("c-token.md", FIX),
+    ]
+
+    # The check takes it, the fix leaves the code alone, and the release takes it whole.
+    assert fragment_problems(fragments, main) == []
+    known = known_headings(main)
+    assert healed(EXAMPLE, known) == (EXAMPLE, [])
+    crlf = EXAMPLE.replace("\n", "\r\n")
+    assert healed(crlf, known) == (crlf, [])
+    result = release_changelog("1.3.0", main, branch_changelog(main), fragments)
+    assert section_of(result) == (
+        f"{EXAMPLE}\n{FIX}\n### Fixed\n\n- ```sh\n# a comment\n```"
+    )
+    assert release_changelog("1.3.0", main, result, fragments) == result
+    # The text of Unreleased and the notes of a release keep their code as well.
+    text = main_changelog(unreleased=EXAMPLE)
+    assert [heading for heading, _ in Changelog.parse(text).sections] == [
+        "## Unreleased",
+        "## 1.2.2",
+    ]
+    assert known_headings(text) == [*KINDS]
+    assert merge_headings(f"{EXAMPLE}\n{FEATURE}") == (
+        f"{EXAMPLE}\n- **Cards:** a new card (#14).\n"
+    )
+
+
+def test_a_fence_without_its_end_hides_no_release() -> None:
+    text = f"{PREAMBLE}## 1.3.0\n\n```sh\n# a comment\n\n{OLDER}"
+
+    assert [heading for heading, _ in Changelog.parse(text).sections] == [
+        "## 1.3.0",
+        "## 1.2.2",
+    ]
+    # Code in a line opens no block.
+    line = "### Fixed\n\n- Of ```` ```sh ```` the row.\n\n```a``` b\n# A title\n```\n"
+    assert (
+        "has the heading `# A title`"
+        in fragment_problems([fragment("line.md", line)], PREAMBLE)[0]
+    )
 
 
 def test_the_website_shows_the_fragments_under_unreleased() -> None:

@@ -67,6 +67,8 @@ RELEASE_APP_DESCRIPTION = (
     " Blueprint, so that their checks run, and runs their bots."
 )
 REUSE_API = "https://api.reuse.software/status/github.com/"
+# How long the checklist waits for that API, in seconds, before it leaves its step open.
+REUSE_TIMEOUT = 30
 
 
 @dataclass(frozen=True)
@@ -79,16 +81,19 @@ class Step:
 
 
 def reuse_compliant(
-    repo: str, opener: Callable[[str], Any] = urllib.request.urlopen
-) -> bool:
+    repo: str, opener: Callable[..., Any] = urllib.request.urlopen
+) -> bool | None:
+    """Whether the REUSE API knows the repository as compliant; None when it can't tell,
+    as while the site is down."""
     try:
-        with opener(REUSE_API + repo) as response:
+        with opener(REUSE_API + repo, timeout=REUSE_TIMEOUT) as response:
             return bool(json.load(response).get("status") == "compliant")
-    except (ValueError, OSError) as error:
-        if isinstance(error, urllib.error.HTTPError):
-            # The error is the answer too, and holds its body until it is closed.
-            error.close()
-        return False
+    except urllib.error.HTTPError as error:
+        # The error is the answer too, and holds its body until it is closed.
+        error.close()
+        return False if error.code == 404 else None
+    except (ValueError, OSError):
+        return None
 
 
 def social_preview(root: Path) -> Step:
@@ -611,7 +616,7 @@ def checklist(
     repo: str,
     settings: Settings,
     root: Path,
-    reuse: Callable[[str], bool] | None = None,
+    reuse: Callable[[str], bool | None] | None = None,
     opener: Callable[..., Any] | None = None,
 ) -> list[Step]:
     name = repo.split("/", 1)[1]
