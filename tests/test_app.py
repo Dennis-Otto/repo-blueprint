@@ -792,6 +792,25 @@ def test_gh_has_to_be_signed_in(
     assert "gh auth login --hostname github.com --scopes workflow" in out
 
 
+def test_an_answer_that_github_doesnt_give_asks_for_no_new_sign_in(
+    copy: Path, shell: Shell, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Signing in again helps neither without a network nor in an outage of GitHub.
+    shell.answers["gh api user"] = done(
+        code=1,
+        stderr="error connecting to api.github.com\ncheck your internet connection",
+    )
+
+    out = stopped(copy, shell, capsys)
+
+    assert (
+        "  ✘ GitHub didn't say who gh is signed in as: error connecting to "
+        "api.github.com\n"
+        "      run it again once GitHub answers: https://www.githubstatus.com\n"
+    ) in out
+    assert "gh auth login" not in out
+
+
 def test_the_app_goes_on_the_owner_of_the_repository_alone(
     copy: Path, shell: Shell, capsys: pytest.CaptureFixture[str]
 ) -> None:

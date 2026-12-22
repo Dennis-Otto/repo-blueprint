@@ -7,6 +7,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import shlex
 import subprocess
 import sys
 import threading
@@ -17,7 +18,8 @@ from pathlib import Path
 import pytest
 import workflow_steps
 from copier._cli import CopierApp
-from shared import copy_of
+from shared import copy_of, git_environment
+from shell import BASH
 
 import variants
 
@@ -549,6 +551,90 @@ def test_a_repository_without_a_commit_fails(
     git(tmp_path, "init", "--quiet")
     assert variants.main([], tmp_path) == 2
     assert "HEAD could not be read" in capsys.readouterr().err
+
+
+PICTURES = "Find whether the pull request changes what the pictures depend on"
+
+
+def test_the_plan_decides_whether_the_pictures_are_due() -> None:
+    workflow = workflow_steps.workflow("variants.yml")
+    plan, pictures = workflow["jobs"]["plan"], workflow["jobs"]["pictures"]
+    # No leg starts to find out that it has nothing to do: a job waits minutes for a
+    # runner while many pull requests are open.
+    assert pictures["needs"] == "plan"
+    assert pictures["if"] == "needs.plan.outputs.pictures == 'true'"
+    assert plan["outputs"]["pictures"] == "${{ steps.pictures.outputs.due }}"
+    assert not [step for step in pictures["steps"] if "steps.due" in str(step)]
+    # The same commit to compare with as the legs, or none.
+    step = workflow_steps.step("variants.yml", "plan", PICTURES)
+    legs = workflow_steps.step(
+        "variants.yml", "plan", "Find the legs whose project the pull request changes"
+    )
+    assert step["id"] == "pictures"
+    assert step["env"] == legs["env"]
+
+
+@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+@pytest.mark.parametrize(
+    ("changed", "base", "due"),
+    [
+        ("template/README.md.jinja", "HEAD^1", False),
+        ("blueprint/tool.py", "HEAD^1", False),
+        ("stacks/home-assistant/requirements-test.txt", "HEAD^1", False),
+        ("stacks/screenshots/requirements.txt", "HEAD^1", True),
+        (
+            "template/scripts/[% if sample_code %]screenshots.sh[% endif %].jinja",
+            "HEAD^1",
+            True,
+        ),
+        (
+            "template/[% if stack == 'php' %]appinfo[% endif %]/info.xml.jinja",
+            "HEAD^1",
+            True,
+        ),
+        (".github/workflows/variants.yml", "HEAD^1", True),
+        # A schedule, a run by hand and the Next runner workflow name no base.
+        ("template/README.md.jinja", "", True),
+        # A commit that Git doesn't know takes the pictures rather than none.
+        ("template/README.md.jinja", "HEAD^9", True),
+    ],
+)
+def test_only_what_the_pictures_depend_on_takes_them(
+    blueprint: Path, tmp_path: Path, changed: str, base: str, due: bool
+) -> None:
+    commit(blueprint, {changed: "A change\n"})
+
+    done = workflow_steps.run_step(
+        tmp_path,
+        "variants.yml",
+        "plan",
+        PICTURES,
+        env={"BASE": base},
+        workspace=blueprint,
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert done.outputs == {"due": "true" if due else "false"}
+    assert ("changes nothing that they depend on" in done.summary) is not due
+
+
+@pytest.mark.mutation_unsafe
+def test_each_path_that_the_pictures_depend_on_is_there() -> None:
+    script = workflow_steps.step("variants.yml", "plan", PICTURES)["run"]
+    words = shlex.split(script.split("HEAD -- ", 1)[1].split("; then", 1)[0])
+    paths = [word for word in words if word.strip()]
+    assert ".github/workflows/variants.yml" in paths
+    for path in paths:
+        found = subprocess.run(
+            ["git", "ls-files", "--", path],
+            cwd=ROOT,
+            env=git_environment(ROOT),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=True,
+        )
+        assert found.stdout, f"{path} matches no file any more"
 
 
 # In the copy of the mutation tests, variants.py is the code with the mutants, which

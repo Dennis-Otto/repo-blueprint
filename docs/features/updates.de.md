@@ -108,7 +108,7 @@ Die vier Workflows des [Issue-Assistenten](https://github.com/Dennis-Otto/issue-
 
 ## Upstream
 
-Für eine Nextcloud-App, jede Woche: hat Nextcloud eine neue Hauptversion, hebt ein Pull Request `max-version` an und merged sich selbst, sobald jede Prüfung, auch die End-to-End-Tests, dagegen besteht; von Hand als Probelauf gestartet, zeigt er den Pull Request, den er öffnen würde, und ändert nichts.
+Für eine Nextcloud-App, jede Woche: hat Nextcloud eine neue Hauptversion, hebt ein Pull Request `max-version` an und merged sich selbst, sobald jede Prüfung, auch die End-to-End-Tests, dagegen besteht; von Hand als Probelauf gestartet, zeigt er den Pull Request, den er öffnen würde, und ändert nichts. Soll die App diese Version noch nicht unterstützen, schließt du den Pull Request: Der Bot öffnet dafür keinen zweiten und meldet sich erst mit der nächsten Hauptversion wieder.
 
 **Womit:** `upstream.yml`.
 
