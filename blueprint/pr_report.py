@@ -98,10 +98,28 @@ PARAGRAPH_LENGTH = 1000
 CODE_LINES = 30
 CODE_WIDTH = 200
 
+# How GitHub names an author who belongs to the repository. A description is text that
+# its author may change at any time, also long after the merge, and one of a bot quotes
+# the release notes of others.
+BELONGS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
+# What the report says of the lines of a description that only such an author sets.
+NOT_THEIRS = (
+    "A line `Release-As:` or `BREAKING CHANGE:` and an override in its description don't "
+    "count: only someone who belongs to the repository sets them. A `!` after the type "
+    "in the title marks a breaking change."
+)
+
 Version = tuple[int, int, int]
 
 
 # ---------------------------------------------------------------- the release
+
+
+def belongs(pull: Json) -> bool:
+    """Whether the author of a pull request is a person who belongs to the repository:
+    only then does its description say more of the release than its title."""
+    user = pull.get("user") or {}
+    return pull.get("author_association") in BELONGS and user.get("type") != "Bot"
 
 
 def override_of(body: str) -> str | None:
@@ -332,6 +350,9 @@ def release_part(
     if releases is None or match is None or match["kind"] not in TYPES:
         return None
     lines, large = entry_of(files)
+    said = bool(override_of(body) or RELEASE_AS.search(body) or BREAKING.search(body))
+    if not belongs(pull):
+        body = ""
     override = override_of(body)
     changes = [match] if override is None else changes_of(override)
     read = body if override is None else override
@@ -360,6 +381,8 @@ def release_part(
             f"The override of its description, `{START}`, says so instead of its title: "
             "release-please reads that alone.",
         ]
+    if said and not body:
+        text += ["", NOT_THEIRS]
     if not lines and not large and (forced or level):
         listed = "its title" if override is None else "the changes of its override"
         text += [

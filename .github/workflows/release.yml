@@ -342,7 +342,8 @@ jobs:
       # in a run that passes. release-please reads the override in the description
       # of a pull request instead: its title and the lines Release-As and BREAKING
       # CHANGE, which blueprint.py commit-overrides writes into each merged one since
-      # the last release. The token of the job starts no workflow with the edit.
+      # the last release; of one of anyone who doesn't belong to the repository, and of
+      # a bot, the title alone. The token of the job starts no workflow with the edit.
       - name: Give release-please the title of each merged pull request
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -406,6 +407,19 @@ jobs:
             echo "major=${version%%.*}"
           } >> "$GITHUB_OUTPUT"
           echo "The draft of v$version is built and published now." >> "$GITHUB_STEP_SUMMARY"
+      # The author of a merged pull request may change its description at any time, also
+      # between the step above that writes the overrides and the look of release-please:
+      # a version that neither follows from the last one nor was set by someone who
+      # belongs to the repository stops the run before a beta or a release takes it.
+      - name: Check the version of the release pull request
+        if: steps.app.outputs.token != '' && steps.release.outputs.release_created != 'true'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          set -o pipefail
+          script=.github/blueprint.py
+          [[ -f "$script" ]] || script=blueprint.py
+          python3 "$script" --repo "$GITHUB_REPOSITORY" release version | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Write the text of Unreleased and of the fragments into the release pull request
         if: steps.app.outputs.token != ''
         env:

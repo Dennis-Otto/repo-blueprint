@@ -102,6 +102,8 @@ def pull(title: str, body: str = "", number: int = 42) -> dict[str, Any]:
     return {
         "number": number,
         "title": title,
+        # Someone who belongs to the repository, whose description counts as well.
+        "author_association": "OWNER",
         "body": body,
         "head": {"sha": SHA, "ref": "feat/dark-mode"},
     }
@@ -1152,3 +1154,24 @@ def test_the_parts_of_a_pull_request() -> None:
         "#### The size of the card",
     ]
     assert about(Api(runner=api), REPO, pull("Dark mode"), ROOT) == [parts[2]]
+
+
+@pytest.mark.parametrize("line", ["Release-As: 99.0.0", "BREAKING CHANGE: x goes"])
+def test_the_report_says_that_only_the_title_of_anyone_else_counts(line: str) -> None:
+    files = [fragment("### Bug fixes", "", "- x works.")]
+    for body in (f"The text.\n\n{line}", overridden("feat: x", "", line)):
+        theirs = {**pull("fix: x", body), "author_association": "CONTRIBUTOR"}
+
+        part = release_part(theirs, files, BLUEPRINT, lambda: None)
+
+        assert part is not None
+        assert part.text.startswith(
+            "#### Release\n\n📦 Merging this pull request makes the next release "
+            "**0.12.1**, a patch release after 0.12.0."
+        )
+        assert "A line `Release-As:` or `BREAKING CHANGE:` and an override" in part.text
+    # Nothing to say about a description without such a line.
+    theirs = {**pull("fix: x", "The text."), "author_association": "CONTRIBUTOR"}
+    part = release_part(theirs, files, BLUEPRINT, lambda: None)
+    assert part is not None
+    assert "don't count" not in part.text

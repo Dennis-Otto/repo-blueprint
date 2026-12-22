@@ -1978,6 +1978,39 @@ def test_release_please_reads_the_overrides_that_the_step_before_writes(
     assert done.summary == "- #383: the title\n"
 
 
+VERSION = "Check the version of the release pull request"
+
+
+@pytest.mark.parametrize("status", [0, 1])
+def test_the_version_is_checked_before_a_beta_or_a_release_takes_it(
+    tmp_path: Path, status: int
+) -> None:
+    names = [each.get("name") for each in job("release.yml", "release-please")["steps"]]
+    place = names.index(VERSION)
+    assert names.index("Update the release pull request, or create the release") < place
+    for later in (
+        "Write the text of Unreleased and of the fragments into the release pull request",
+        "Merge a release of dependency updates once its checks pass",
+        "Publish a beta of the next release",
+    ):
+        assert place < names.index(later)
+    # The token of the release app turns the auto-merge off.
+    checked = step("release.yml", "release-please", VERSION)
+    assert checked["env"] == {"GH_TOKEN": "${{ steps.app.outputs.token }}"}
+    done = run_step(
+        tmp_path,
+        "release.yml",
+        "release-please",
+        VERSION,
+        stubs={"python3": recording("python3", f'echo "said"; exit {status}')},
+        files={"blueprint.py": ""},
+    )
+
+    assert (done.returncode == 0) is (status == 0)
+    assert done.stubbed == ["python3 blueprint.py --repo o/r release version"]
+    assert done.summary == "said\n"
+
+
 BETA = "Publish a beta of the next release"
 SIGN_TAG = 'printf "%s\\n" "sign-tag $*" >> "$STUB_CALLS"\n'
 

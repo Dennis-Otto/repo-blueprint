@@ -25,6 +25,8 @@ release-please reads the title of each merged pull request, not its whole descri
 
 A pull request with several changes can name them itself, in an override of its own: an HTML comment in its description from `BEGIN_COMMIT_OVERRIDE` to `END_COMMIT_OVERRIDE` with a Conventional Commit on each line, such as `fix: …` and `feat: …`. The release then takes those instead of the title, and the report of the pull request names the version that follows from them.
 
+An override, `Release-As:` and `BREAKING CHANGE:` count only in a pull request of a person who belongs to the repository, as its owner, a member or a collaborator. Of a pull request of anyone else, and of a bot, whose description quotes the release notes of others, only the title counts, as it was when it merged; a `!` after its type marks a breaking change. The release bot also stops, with its reason, when the version of the release pull request is no patch, minor or major step after the last one and nobody of the repository set it.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/diagrams/the-changelog-without-conflicts.dark.svg">
   <img src="../images/diagrams/the-changelog-without-conflicts.svg" alt="The changelog without conflicts: Two pull requests each add a file of their own to changelog.d, so they merge into main one after the other without a conflict. The release bot writes the section of the next release from the fragments and the text of Unreleased into CHANGELOG.md of the release pull request, and deletes the fragments in the same commit. Merging it makes that section the notes of the release. Until then, the website shows the entries of the fragments under Unreleased, and the fix bot renames a heading of a fragment that surely means a kind of change.">

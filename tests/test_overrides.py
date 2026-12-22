@@ -3,10 +3,12 @@ for release-please, against a simulated GitHub."""
 
 from __future__ import annotations
 
+import base64
 import json
 import re
 import subprocess
 from collections.abc import Sequence
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -15,9 +17,12 @@ from blueprint import cli
 from blueprint.github import Api
 from blueprint.overrides import (
     as_written,
+    follows,
     matters,
     override,
+    read_of,
     since_last_release,
+    unexpected_version,
     with_override,
     write_overrides,
 )
@@ -49,18 +54,31 @@ Signed-off-by: dennis-otto-release-automation[bot] <bot@users.noreply.github.com
 """
 
 
-def commit(sha: str, message: str) -> dict[str, Any]:
+def commit(sha: str, message: str, author: str = "Dennis-Otto") -> dict[str, Any]:
     """A commit as the compare and the list of commits of GitHub show it."""
-    return {"sha": sha, "commit": {"message": message}}
+    kind = "Bot" if author.endswith("[bot]") else "User"
+    return {
+        "sha": sha,
+        "commit": {"message": message},
+        "author": {"login": author, "type": kind},
+    }
 
 
-def merged(number: int, sha: str, body: str | None = "The description.") -> Any:
+def merged(
+    number: int,
+    sha: str,
+    body: str | None = "The description.",
+    association: str = "OWNER",
+    kind: str = "User",
+) -> Any:
     """A pull request whose squash merge made the commit, as GitHub lists it."""
     return {
         "number": number,
         "merge_commit_sha": sha,
         "merged_at": "2026-10-22T10:00:00Z",
         "body": body,
+        "author_association": association,
+        "user": {"type": kind},
     }
 
 
@@ -76,10 +94,18 @@ class FakeGitHub:
         self.pulls: dict[str, list[Any]] = {}
         self.edited: list[tuple[int, str]] = []
         self.calls: list[tuple[str, str]] = []
+        # The open pull requests, the version in the manifest of each head, and the
+        # commands of gh.
+        self.open: list[Any] = []
+        self.versions: dict[str, str] = {}
+        self.commands: list[str] = []
 
     def __call__(
         self, arguments: Sequence[str], body: str | None
     ) -> subprocess.CompletedProcess[str]:
+        if arguments[0] == "pr":
+            self.commands.append(" ".join(arguments))
+            return subprocess.CompletedProcess(arguments, 0, "", "")
         method, path = arguments[3], arguments[4]
         self.calls.append((method, path))
         code, data = self.route(method, path, json.loads(body) if body else None)
@@ -115,6 +141,16 @@ class FakeGitHub:
         if method == "GET" and found:
             return 200, self.pulls.get(found[1], [])
         found = re.fullmatch(rf"{own}/pulls/(\d+)", path)
+        if (method, path) == ("GET", f"{own}/pulls?state=open&per_page=100&page=1"):
+            return 200, self.open
+        content = re.fullmatch(
+            rf"{own}/contents/\.release-please-manifest\.json\?ref=(\w+)", path
+        )
+        if method == "GET" and content:
+            text = self.versions.get(content[1])
+            if text is None:
+                return 404, None
+            return 200, {"content": base64.b64encode(text.encode()).decode()}
         if method == "PATCH" and found:
             self.edited.append((int(found[1]), body["body"]))
             return 200, {}
@@ -432,3 +468,216 @@ def test_the_command_prints_the_summary(capsys: pytest.CaptureFixture[str]) -> N
     assert cli.main(["--repo", REPO, "commit-overrides"], api=Api(github)) == 0
     assert "- #383: release-please reads" in capsys.readouterr().out
     assert [number for number, _ in github.edited] == [383]
+
+
+# ---------------------------------------------------------------- who sets the version
+
+
+# What the author of a merged pull request may write into its description at any time,
+# also after the merge and after everybody who looked at it.
+LATER = f"Thanks!\n\n<!-- {START}\nfeat: a word (#5)\n\nRelease-As: 99.0.0\n{END} -->"
+
+
+def test_a_description_of_anyone_else_changes_nothing_of_the_release() -> None:
+    message = "docs: fix a typo (#5)\n\nThanks!"
+    github = FakeGitHub([commit("a1", message, "someone")])
+    github.pulls = {"a1": [merged(5, "a1", LATER, "CONTRIBUTOR")]}
+    # What release-please would read of it, as its preprocessCommitMessage takes it.
+    assert "Release-As: 99.0.0" in read_of(message, LATER)
+
+    write_overrides(Api(github), REPO)
+
+    [(number, edited)] = github.edited
+    assert number == 5
+    assert read_of(message, edited) == "docs: fix a typo (#5)"
+    # The next run leaves it, and one after a further change by its author sets it right
+    # again, without one more copy of the override.
+    github.pulls["a1"][0]["body"] = edited
+    github.edited.clear()
+    write_overrides(Api(github), REPO)
+    assert github.edited == []
+    github.pulls["a1"][0]["body"] = f"{LATER}\n\n{edited}"
+    write_overrides(Api(github), REPO)
+    [(_, again)] = github.edited
+    assert read_of(message, again) == "docs: fix a typo (#5)"
+    assert again.count("docs: fix a typo (#5)") == 1
+
+
+@pytest.mark.parametrize(
+    ("author", "association", "kind"),
+    [
+        ("someone", "NONE", "User"),
+        ("someone", "FIRST_TIME_CONTRIBUTOR", "User"),
+        # Renovate, whose description quotes the release notes of others.
+        ("app[bot]", "OWNER", "Bot"),
+    ],
+)
+def test_only_the_title_of_anyone_else_and_of_a_bot_counts(
+    author: str, association: str, kind: str
+) -> None:
+    body = "Notes.\n\nBREAKING CHANGE: Node 18 goes\n\nRelease-As: 99.0.0"
+    message = f"fix(deps): update x (#6)\n\n{body}"
+    github = FakeGitHub([commit("a1", message, author)])
+    github.pulls = {"a1": [merged(6, "a1", body, association, kind)]}
+
+    write_overrides(Api(github), REPO)
+
+    [(_, edited)] = github.edited
+    assert read_of(message, edited) == "fix(deps): update x (#6)"
+
+
+def test_a_person_of_the_repository_still_sets_the_version_and_the_changes() -> None:
+    body = "The text.\n\nRelease-As: 2.0.0"
+    own = f"<!-- {START}\nfix: x (#8)\nfeat: y (#8)\n{END} -->"
+    github = FakeGitHub(
+        [
+            commit("a1", f"chore: next (#7)\n\n{body}", "member"),
+            commit("b2", f"fix: x (#8)\n\n{own}"),
+            commit("c3", "docs: names BEGIN_COMMIT_OVERRIDE (#9)\n\nMore."),
+        ]
+    )
+    github.pulls = {
+        "a1": [merged(7, "a1", body, "MEMBER")],
+        "b2": [merged(8, "b2", own)],
+        "c3": [merged(9, "c3")],
+    }
+
+    write_overrides(Api(github), REPO)
+
+    [(number, edited)] = github.edited
+    assert number == 7
+    assert read_of("", edited) == "chore: next (#7)\n\nRelease-As: 2.0.0"
+
+
+@pytest.mark.parametrize(
+    ("version", "last", "wanted"),
+    [
+        ("1.2.4", "1.2.3", True),
+        ("1.3.0", "1.2.3", True),
+        ("2.0.0", "1.2.3", True),
+        ("99.0.0", "1.2.3", False),
+        ("1.2.5", "1.2.3", False),
+        ("1.2.2", "1.2.3", False),
+        ("1.2.3", "1.2.3", False),
+        ("2.0.0-beta.1", "1.2.3", False),
+        ("2.0.0", "2.0.0-beta.1", True),
+        ("2.0.0-beta.2", "2.0.0-beta.1", True),
+        ("", "1.2.3", False),
+        ("1.2.4", "", False),
+    ],
+)
+def test_a_version_follows_by_one_step(version: str, last: str, wanted: bool) -> None:
+    assert follows(version, last) is wanted
+
+
+def release_pull(
+    number: int, branch: str = "release-please--branches--main", repo: str = REPO
+) -> Any:
+    return {
+        "number": number,
+        "auto_merge": {"merge_method": "squash"},
+        "head": {"ref": branch, "sha": f"head{number}", "repo": {"full_name": repo}},
+    }
+
+
+def project(tmp_path: Path, config: dict[str, Any] | None = None) -> Path:
+    """The checkout of main, at the last release."""
+    (tmp_path / ".release-please-manifest.json").write_text('{".": "1.0.7"}')
+    (tmp_path / "release-please-config.json").write_text(
+        json.dumps({"packages": {".": config or {}}})
+    )
+    return tmp_path
+
+
+def test_a_version_that_nobody_set_stops_the_release_bot(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The author changed the description again right before release-please read it.
+    github = FakeGitHub([commit("a1", "docs: fix a typo (#5)", "someone")])
+    github.pulls = {"a1": [merged(5, "a1", LATER, "CONTRIBUTOR")]}
+    github.open = [
+        release_pull(3, repo="someone/demo"),
+        release_pull(4, "feat/dark-mode"),
+        release_pull(20),
+    ]
+    github.versions = {"head20": '{".": "99.0.0"}'}
+    monkeypatch.chdir(project(tmp_path))
+
+    command = ["--repo", REPO, "release", "version"]
+    assert cli.main(command, api=Api(github)) == 1
+    out = capsys.readouterr().out
+    assert out.startswith("::error title=The version of the release::")
+    assert "#20 has the version 99.0.0" in out
+    disable = f"pr merge 20 --repo {REPO} --disable-auto"
+    assert github.commands == [disable]
+    # Without auto-merge there is none to turn off.
+    github.open[2]["auto_merge"] = None
+    assert cli.main(command, api=Api(github)) == 1
+    assert github.commands == [disable]
+    # A version of one step passes.
+    github.versions = {"head20": '{".": "1.1.0"}'}
+    capsys.readouterr()
+    assert cli.main(command, api=Api(github)) == 0
+    assert capsys.readouterr().out == (
+        "The version of the release pull request follows from the last one.\n"
+    )
+
+
+def test_a_version_that_someone_of_the_repository_set_passes(tmp_path: Path) -> None:
+    github = FakeGitHub(
+        [
+            commit("a1", "docs: fix a typo (#5)", "someone"),
+            commit("b2", "chore: the beta (#6)\n\nRelease-As: 2.0.0-beta.1"),
+            commit("c3", "chore: pushed without a pull request\n\nRelease-As: v3.0.0"),
+        ]
+    )
+    github.pulls = {
+        "a1": [merged(5, "a1", LATER, "CONTRIBUTOR")],
+        "b2": [merged(6, "b2", "Release-As: 2.0.0-beta.1")],
+    }
+    github.open = [release_pull(20)]
+    root = project(tmp_path)
+
+    for version, passes in {
+        "2.0.0-beta.1": True,
+        "3.0.0": True,
+        "99.0.0": False,
+        "4.0.0": False,
+    }.items():
+        github.versions = {"head20": json.dumps({".": version})}
+        assert (unexpected_version(Api(github), REPO, root)[1] == "") is passes
+    # The config of the project sets one too.
+    project(tmp_path, {"release-as": "4.0.0"})
+    github.versions = {"head20": '{".": "4.0.0"}'}
+    assert unexpected_version(Api(github), REPO, root) == (None, "")
+
+
+@pytest.mark.parametrize("manifest", ["{}", '{".": "0.0.0"}'])
+def test_the_first_release_takes_the_version_of_the_config(
+    tmp_path: Path, manifest: str
+) -> None:
+    github = FakeGitHub([])
+    github.open = [release_pull(20)]
+    github.versions = {"head20": '{".": "3.2.1"}'}
+    root = project(tmp_path, {"initial-version": "3.2.1"})
+    # Only the first one: a later release goes by the steps after the last.
+    assert "3.2.1" in unexpected_version(Api(github), REPO, root)[1]
+
+    (tmp_path / ".release-please-manifest.json").write_text(manifest)
+
+    assert unexpected_version(Api(github), REPO, root) == (None, "")
+
+
+@pytest.mark.parametrize("text", [None, "[]", "{}", "no JSON"])
+def test_a_release_pull_request_without_a_version_stops_too(
+    tmp_path: Path, text: str | None
+) -> None:
+    github = FakeGitHub([])
+    github.open = [release_pull(20)]
+    github.versions = {} if text is None else {"head20": text}
+
+    _, problem = unexpected_version(Api(github), REPO, project(tmp_path))
+
+    assert "#20 has the version none" in problem
