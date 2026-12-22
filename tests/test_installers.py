@@ -426,6 +426,42 @@ def test_the_release_stops_at_a_variable_that_names_no_system(
     assert done.summary == ""
 
 
+MISSING = (
+    "This release has no installers for {}; an app installed there stays on its version "
+    "until a release brings them again.\n"
+)
+
+
+@pytest.mark.parametrize("missing", ["", "macos"])
+def test_the_notes_of_a_second_build_name_the_systems_that_it_lacks_alone(
+    tmp_path: Path, missing: str
+) -> None:
+    # The first build of the draft lacked macOS and Linux, and wrote so into its notes,
+    # which the second build reads back.
+    done = run_step(
+        tmp_path,
+        "build-release.yml",
+        "assets",
+        "Write the notes, the section of the changelog with every pull request",
+        answers=[
+            exact(
+                "release view v1.2.0 --repo o/r --json body --jq .body",
+                f"The section of 1.2.0\n\n{MISSING.format('macOS and Linux')}",
+            ),
+            Answer(r"release edit v1\.2\.0 --repo o/r --notes-file \S+/notes\.md"),
+        ],
+        env={"TAG": "v1.2.0", "VERSION": "1.2.0", "MISSING_INSTALLERS": missing},
+        # Notes that are complete stay as they are, as release_notes() leaves them.
+        stubs={"python3": recording("python3", 'cat "${!#}"')},
+    )
+
+    assert done.returncode == 0, done.stderr
+    [notes] = done.read_by("release edit", "--notes-file")
+    assert notes.count("This release has no installers for ") == bool(missing)
+    assert (MISSING.format("macOS") in notes) is bool(missing)
+    assert notes.startswith("The section of 1.2.0\n")
+
+
 @pytest.mark.parametrize(
     ("missing", "systems"),
     [("macos", "macOS"), ("macos linux", "macOS and Linux"), ("windows", "Windows")],
@@ -448,7 +484,5 @@ def test_the_notes_name_the_systems_whose_installers_the_release_goes_without(
 
     assert done.returncode == 0, done.stderr
     assert done.read_by("release edit", "--notes-file") == [
-        "The section of 1.2.0\n\n"
-        f"This release has no installers for {systems}; an app installed there stays"
-        " on its version until a release brings them again.\n"
+        f"The section of 1.2.0\n\n{MISSING.format(systems)}"
     ]

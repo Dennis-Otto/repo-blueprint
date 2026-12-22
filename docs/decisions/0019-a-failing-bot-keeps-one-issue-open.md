@@ -1,6 +1,6 @@
 # A bot that fails keeps one issue open until it passes again
 
-- Status: accepted, amended by [0126](0126-a-failure-issue-waits-for-the-jobs-that-failed.md), with which a run that passes closes the issue only once every job that failed passed again in it, and by [1043](1043-after-the-checks-dismisses-the-accepted-alerts-of-a-pull-request.md), with which a failed dismissal of the accepted alerts of a pull request shows on the pull request
+- Status: accepted, amended by [0126](0126-a-failure-issue-waits-for-the-jobs-that-failed.md), with which a run that passes closes the issue only once every job that failed passed again in it, and by [1043](1043-after-the-checks-dismisses-the-accepted-alerts-of-a-pull-request.md), with which a failed dismissal of the accepted alerts of a pull request shows on the pull request, and by [1456](1456-a-pass-after-a-push-waits-for-the-nightly-look.md), with which a run that passed at once after a push or another workflow starts no job of the bot, so that the nightly look closes the issue after it
 - Date: 2026-10-13
 
 ## Context

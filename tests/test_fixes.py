@@ -5822,9 +5822,9 @@ ANSWER = "$RUNNER_TEMP/answer.md"
         (
             {"ACTION": "", "READY": "", "FAILED": "true"},
             {},
-            "### The fix bot at `/fix`\n\n\nThe fix bot failed (https://run/9); its "
-            "summary says why. The PR coach names the command of each check that "
-            "failed, which makes the fixes on your machine.\n",
+            "### The fix bot at `/fix`\n\n\nThe fix bot failed or ran out of its time "
+            "(https://run/9); its summary says why. The PR coach names the command of "
+            "each check that failed, which makes the fixes on your machine.\n",
         ),
     ],
 )
@@ -5843,6 +5843,16 @@ def test_the_bot_answers_each_command(
 
     assert done.returncode == 0, done.stderr
     assert done.read_by("pr comment 42", "--body-file") == [body]
+
+
+def test_a_bot_that_ran_out_of_its_time_answers_that_it_failed() -> None:
+    # It may wait a quarter of an hour for the checks; a job that GitHub ends at its
+    # limit is cancelled, not failed, and its answer would have the heading alone.
+    answer = workflow_steps.step(
+        "commands.yml", "fix", "Answer the command on the pull request"
+    )
+    assert condition_of(answer).startswith("always() && ")
+    assert answer["env"]["FAILED"] == "${{ job.status != 'success' }}"
 
 
 @needs_bash

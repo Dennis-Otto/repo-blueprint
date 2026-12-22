@@ -551,9 +551,15 @@ def idle(jobs: dict[str, dict[str, Any]], repository: str) -> bool:
 
 def elsewhere(condition: Any, repository: str) -> bool:
     """Whether the condition if: of a job asks for another repository than this
-    one, github.repository != 'owner/name' with the name of this one."""
-    match = GUARD.fullmatch(str(condition or ""))
-    return bool(match and match["repository"].lower() == repository.lower())
+    one, github.repository != 'owner/name' with the name of this one, alone or beside
+    others that have to hold as well."""
+    text = str(condition or "")
+    parts = [text] if "||" in text else text.split("&&")
+    return any(
+        match["repository"].lower() == repository.lower()
+        for part in parts
+        if (match := GUARD.fullmatch(part))
+    )
 
 
 def environment(job: dict[str, Any]) -> str:

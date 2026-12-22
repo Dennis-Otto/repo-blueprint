@@ -1108,3 +1108,24 @@ def test_the_page_of_the_automation_joins_a_menu_after_the_security_design() -> 
     website.add_to_menu(other, "automation.md")
     assert other == ["index.md", {"More": ["b.md"]}, "automation.md"]
     assert not website.listed_in({"More": ["b.md"]}, "automation.md")
+
+
+@pytest.mark.parametrize(
+    ("condition", "here"),
+    [
+        ("github.repository != 'owner/demo'", False),
+        ("${{ github.repository != 'Owner/Demo' }}", False),
+        # One condition of several that all have to hold, as for a job that doesn't run
+        # after a merge either.
+        ("github.event_name != 'push' && github.repository != 'owner/demo'", False),
+        # Any of them is enough here, and the repository is another one there.
+        ("github.event_name != 'push' || github.repository != 'owner/demo'", True),
+        ("github.event_name != 'push' && github.repository != 'owner/other'", True),
+        ("github.event_name != 'push'", True),
+        (None, True),
+    ],
+)
+def test_a_job_that_asks_for_another_repository_beside_more_runs_not_here(
+    condition: str | None, here: bool
+) -> None:
+    assert website.idle({"job": {"if": condition}}, "owner/demo") is not here

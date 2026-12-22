@@ -605,6 +605,8 @@ def test_a_failure_that_stays_opens_one_issue(github: FakeGitHub) -> None:
     ) in body
     assert "`notes`" not in body
     assert "*Actions → Release*" in body
+    # Who waits for the end of the issue learns when it comes, and how to have it now.
+    assert "or at once when you start *Bot health* by hand" in body
     state = github.state_of(1)
     assert re.fullmatch(r"[0-9a-f]{12}", state.pop("where"))
     assert state == {
@@ -1654,17 +1656,7 @@ def test_the_look_back_stops_when_its_time_is_up(
 
 
 def test_the_look_back_reads_a_limited_number_of_pages(github: FakeGitHub) -> None:
-    # Runs at their first attempt, which say nothing, every minute.
-    github.workflow_runs[1] = [
-        run_of(
-            1000 + number,
-            name="Findings",
-            path=FINDINGS,
-            conclusion="success",
-            created=NOW - timedelta(hours=3, minutes=number + 1),
-        )
-        for number in range(MOST_PAGES * 100 + 1)
-    ]
+    github.workflow_runs[1] = fillers(MOST_PAGES * 100 + 1)
     earlier_time_out(github, 2, ACCEPT, 1)
     timed_out_run(github, 3000, ACCEPT, SET_UP_CANCELLED)
 
@@ -3226,6 +3218,39 @@ def test_the_daily_look_closes_an_issue_only_when_the_jobs_that_failed_pass(
     assert github.issues[visual]["state"] == "open"
     # The run before the failure isn't read.
     assert not [path for _, path in github.calls if "/runs/30/" in path]
+
+
+def test_the_daily_look_finds_the_run_that_rendered_behind_the_pushes_of_a_day(
+    github: FakeGitHub, tmp_path: Path
+) -> None:
+    # The end of a push that passed starts no job of the bot, so the daily look alone
+    # closes the issue; the pushes after the one that rendered only planned.
+    path = ".github/workflows/w1.yml"
+    github.workflows = [workflow(1, "Screenshots")]
+    github.workflow_runs[1] = [
+        run_of(
+            number, name="Screenshots", path=path, event="push", conclusion="success"
+        )
+        for number in range(52, 11, -1)
+    ]
+    number = github.add_issue(path, run=11, attempt=1, failed=1)
+    github.jobs[(11, 1)] = [job_of_a_run(110, RENDER, "failure")]
+    for run in range(12, 53):
+        github.jobs[(run, 1)] = [
+            job_of_a_run(run * 10, PLAN, "success"),
+            job_of_a_run(run * 10 + 1, RENDER, "success" if run == 13 else "skipped"),
+        ]
+
+    summary, healthy = sweep(api_of(github), REPO, tmp_path, NOW)
+
+    assert healthy
+    assert f"| `Screenshots` | passes again: closed #{number} |" in summary
+    assert github.issues[number]["state"] == "closed"
+    assert "/actions/runs/13)" in github.comments[number][0]
+    # The jobs of the failure are read for the latest run, for the ones before it
+    # together, and for the one that closes the issue, not for each of the 39.
+    failure_read = [path for _, path in github.calls if "/runs/11/" in path]
+    assert len(failure_read) == 3
 
 
 LINT = SCHEDULED.replace("  schedule:", "  pull_request:\n  schedule:")
