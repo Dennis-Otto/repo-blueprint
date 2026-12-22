@@ -2014,6 +2014,8 @@ class FakeGitHub:
     def __call__(
         self, arguments: Sequence[str], body: str | None
     ) -> subprocess.CompletedProcess[str]:
+        if "--slurp" in arguments:
+            return self.pages(arguments)
         method, path = arguments[3], arguments[4].removeprefix(f"repos/{REPO}")
         payload: Any = json.loads(body) if body else None
         status: int = 200
@@ -2025,13 +2027,6 @@ class FakeGitHub:
                 dict(issue)
                 for issue in self.issues.values()
                 if issue["state"] == "open"
-            ]
-        elif path == "/issues?labels=maintenance&state=closed&per_page=100":
-            # The newest first, as GitHub lists them.
-            data = [
-                dict(issue)
-                for _, issue in sorted(self.issues.items(), reverse=True)
-                if issue["state"] == "closed"
             ]
         elif path == "/issues":
             number = len(self.issues) + 1
@@ -2048,6 +2043,19 @@ class FakeGitHub:
         return subprocess.CompletedProcess(
             arguments, 0, f"HTTP/2.0 {status} X\r\n\r\n{text}", ""
         )
+
+    def pages(self, arguments: Sequence[str]) -> subprocess.CompletedProcess[str]:
+        """Every page of the closed issues, the newest first, as GitHub lists them."""
+        assert arguments[-1] == (
+            f"repos/{REPO}/issues?labels=maintenance&state=closed&per_page=100"
+        )
+        closed = [
+            dict(issue)
+            for _, issue in sorted(self.issues.items(), reverse=True)
+            if issue["state"] == "closed"
+        ]
+        pages = [closed[start : start + 100] for start in range(0, len(closed), 100)]
+        return subprocess.CompletedProcess(arguments, 0, json.dumps(pages), "")
 
     def add(self, body: str, **fields: Any) -> int:
         number = len(self.issues) + 1
@@ -2175,6 +2183,29 @@ def test_the_issue_keeps_the_first_functions_of_the_run_before() -> None:
     assert "To accept the lower score, close it as not planned" in body
 
 
+def test_the_issue_names_no_function_that_only_its_marker_leaves_out() -> None:
+    # 305 functions with survivors, the most first, of which the marker keeps 300.
+    many = {f"a.f{number}": 400 - number for number in range(MOST_KEPT + 5)}
+    now = comparable(80.0, 90.0, logic_by_function=many | {"a.f0": 401, "a.new": 1})
+    before = comparable(82.2, 96.0, logic_by_function=many)
+
+    body = issue_body(now, before)
+
+    assert "| `a.f0` | 1 |\n| `a.new` | 1 |\n" in body
+    assert body.count("\n| `") == 2
+    # A later run compares with the functions of the marker: one that they lack had as
+    # many survivors as the last of them at most.
+    state = json.loads(
+        re.search(r"<!-- mutation-score (\{.*\}) -->", body)[1]  # type: ignore[index]
+    )
+    again = issue_body(
+        comparable(80.0, 90.0, logic_by_function=many | {"a.f304": 103}),
+        state["baseline"],
+    )
+    assert "| `a.f304` | 2 |\n" in again
+    assert again.count("\n| `") == 1
+
+
 def weekly_runs(
     api: Api, scores: Sequence[tuple[float, float]]
 ) -> tuple[list[str], dict[str, Any]]:
@@ -2249,6 +2280,21 @@ def test_a_maintainer_accepts_a_lower_score_by_closing_the_issue_as_not_planned(
     lower["best"] = mutation.raised(mutation.best_of(now), lower)
     assert keep_issue(api, REPO, lower, now) == "The score dropped: opened #2."
     assert "| Score | 85.0 % | 84.4 % |" in github.issues[2]["body"]
+
+
+def test_an_accepted_score_counts_however_many_issues_closed_since() -> None:
+    github = FakeGitHub()
+    api = Api(github)
+    _, last = weekly_runs(api, [(90.0, 95.0), (85.0, 95.0)])
+    github.issues[1].update(state="closed", state_reason="not_planned")
+    # The other bots close issues of the label every few days.
+    for number in range(150):
+        github.add(f"Issue {number} of another bot.", state="closed")
+
+    now = comparable(85.0, 95.0, run=RUN, date="2026-12-20")
+    now["best"] = mutation.raised(mutation.best_of(last), now)
+
+    assert keep_issue(api, REPO, now, last) == "The score didn't drop."
 
 
 def test_one_closure_accepts_the_fall_of_both_scores_from_marks_of_different_runs() -> (

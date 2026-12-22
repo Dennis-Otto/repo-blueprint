@@ -14,14 +14,14 @@ import pytest
 from blueprint import cli
 from blueprint.github import Api
 from blueprint.overrides import (
-    END,
-    START,
+    as_written,
     matters,
     override,
     since_last_release,
     with_override,
     write_overrides,
 )
+from blueprint.pr_report import END, START
 
 REPO = "Dennis-Otto/demo"
 TAG = "v1.0.7"
@@ -246,6 +246,85 @@ def test_a_pull_request_with_an_override_or_without_more_is_left_alone() -> None
     assert summary == (
         "No merged pull request since the last release needs an override.\n"
     )
+
+
+# The description of a release pull request, by pull-request-header of
+# release-please-config.json, and the message of its squash commit, in which GitHub
+# broke the lines at 72 columns.
+RELEASE_BODY = (
+    "The next release: its version follows from the titles of the pull requests merged"
+    " since the last one (fix: a patch, feat: a minor, ! or BREAKING CHANGE: a major"
+    " version, or a minor one while the version is below 1.0.0), and its notes.\r\n"
+)
+RELEASE = """\
+chore: release 1.10.15 (#697)
+
+The next release: its version follows from the titles of the pull
+requests merged since the last one (fix: a patch, feat: a minor, ! or
+BREAKING CHANGE: a major version, or a minor one while the version is
+below 1.0.0), and its notes.
+"""
+
+
+def test_words_that_github_broke_to_the_start_of_a_line_are_no_footer() -> None:
+    fix = RELEASE.replace("chore: release 1.10.15", "fix: name the version")
+    github = FakeGitHub([commit("a1", RELEASE), commit("b2", fix)])
+    github.pulls = {
+        "a1": [merged(697, "a1", RELEASE_BODY)],
+        "b2": [merged(698, "b2", RELEASE_BODY)],
+    }
+
+    summary = write_overrides(Api(github), REPO)
+
+    # The release pull request changes nothing of the next release, and the fix makes
+    # no breaking change.
+    assert [number for number, _ in github.edited] == [698]
+    assert github.edited[0][1].endswith(
+        f"<!-- {START}\nfix: name the version (#697)\n{END} -->"
+    )
+    assert "#697:" not in summary
+
+
+def test_a_note_that_github_broke_is_read_as_its_author_wrote_it() -> None:
+    note = (
+        "BREAKING CHANGE: the settings move from their old file to repository.toml, as"
+        " the guide: chapter two, says"
+    )
+    message = (
+        "feat!: move the settings (#12)\n\nBREAKING CHANGE: the settings move from their"
+        " old file to repository.toml, as the\nguide: chapter two, says\n\nMore.\n"
+    )
+
+    read = as_written(message, f"{note}\n\nMore.")
+
+    assert override(read) == f"feat!: move the settings (#12)\n\n{note}"
+    # A footer that whoever merged it added to the message, or took out of it, counts
+    # as the message has it.
+    added = "docs: x (#13)\n\nThe text.\n\nRelease-As: 2.0.0"
+    assert as_written(added, "The text.") == added
+    without = "docs: x (#13)\n\nThe text."
+    assert as_written(without, "The text.\n\nRelease-As: 2.0.0") == without
+
+
+def test_a_description_that_only_names_the_marker_still_gets_its_override() -> None:
+    # As Dennis-Otto/repo-blueprint#1240, whose fix no release listed: release-please
+    # took the rest of its description for the override.
+    body = f"The bot reads the `{START}` block, else the merge commit.\n\nFixes #1234."
+    github = FakeGitHub([commit("a1", f"fix: close issues (#1240)\n\n{body}")])
+    github.pulls = {"a1": [merged(1240, "a1", body)]}
+
+    write_overrides(Api(github), REPO)
+
+    [(number, edited)] = github.edited
+    assert number == 1240
+    # What release-please takes, and the description below it as it was.
+    assert edited.split(START)[1].split(END)[0].strip() == "fix: close issues (#1240)"
+    assert edited.endswith(f"\n{END} -->\n\n{body}")
+    # The next run leaves it as it is.
+    github.pulls["a1"][0]["body"] = edited
+    github.edited.clear()
+    write_overrides(Api(github), REPO)
+    assert github.edited == []
 
 
 def test_an_empty_description_gets_the_override_alone() -> None:

@@ -232,6 +232,18 @@ def test_an_issue_whose_fix_makes_no_release_closes(
             "waits for the release of #5",
         ),
         (
+            # A description that only names the mark has no override: the release bot
+            # writes one with the title, which the message of the commit has.
+            [
+                pull(
+                    5,
+                    "fix: the crash (#5)",
+                    body="Fixes #7\n\nIt reads the `BEGIN_COMMIT_OVERRIDE` block.",
+                )
+            ],
+            "waits for the release of #5",
+        ),
+        (
             [pull(5, "docs: the guide (#5)\n\nfix: the crash")],
             "waits for the release of #5",
         ),
