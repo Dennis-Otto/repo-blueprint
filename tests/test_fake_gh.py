@@ -324,7 +324,10 @@ def test_a_list_comes_in_the_pages_of_the_api_as_from_gh(
     tmp_path: Path, github: GitHub, data: Any, more: list[str]
 ) -> None:
     github.data = data
+    # The size of a page in the address, or as a field of a call that reads.
     call = api("repos/o/r/things?per_page=2", *more)
+    if "--paginate" not in more:
+        call = api("--method", "GET", "repos/o/r/things", "-f", "per_page=2", *more)
 
     said = real(tmp_path, github, call)
     planned = fake(tmp_path, call, Answer(r"api .*", json=data))

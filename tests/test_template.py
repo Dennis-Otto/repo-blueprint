@@ -23017,6 +23017,254 @@ def test_a_refresh_token_that_google_refuses_says_what_to_do(
         assert value not in done.stdout + done.stderr + done.summary
 
 
+# The sign-in without a stored secret: GitHub's OIDC token for one of Google's Security
+# Token Service, and that one for a token of the service account.
+OIDC_SIGN_IN = "Sign in to the Chrome Web Store API with GitHub's OIDC token"
+OIDC_ANSWERS = {
+    "actions.example": {"value": "the-oidc-token"},
+    "sts.googleapis.com": {"access_token": "federated-token"},
+    "iamcredentials.googleapis.com": {"accessToken": "ya29.store"},
+}
+# Answers each host by its file and writes down what it was asked, with the header that
+# comes from a file of its own.
+OIDC_CURL = """\
+for word; do
+  case "$word" in https://*) url="$word" ;; esac
+done
+while (($#)); do
+  case "$1" in
+    --output) out="$2" ;;
+    --header) [[ "$2" != @* ]] || header="$(cat "${2#@}")" ;;
+    --data-urlencode) [[ "$2" != subject_token@* ]] || sent="$(cat "${2#*@}")" ;;
+  esac
+  shift
+done
+host="${url#https://}" host="${host%%/*}"
+printf '%s\\n' "$host|${header:-}|${sent:-}" >> "$STUB_CALLS"
+[[ ! -f "$ANSWERS/$host" ]] || cp "$ANSWERS/$host" "$out"
+[[ ! -f "$ANSWERS/$host.fails" ]] || exit 22
+"""
+
+
+def sign_in_without_a_secret(
+    tmp_path: Path,
+    job: str,
+    answers: Mapping[str, object],
+    refused: str = "",
+    request_url: str = "https://actions.example/token",
+) -> workflow_steps.StepResult:
+    folder = tmp_path / "answers"
+    folder.mkdir()
+    for host, answer in {**OIDC_ANSWERS, **answers}.items():
+        if answer is not None:
+            (folder / host).write_text(json.dumps(answer), encoding="utf-8")
+    if refused:
+        (folder / f"{refused}.fails").touch()
+    return workflow_steps.run_step(
+        tmp_path,
+        "publish-store.yml",
+        job,
+        OIDC_SIGN_IN,
+        env={
+            "PROVIDER": "projects/1/locations/global/workloadIdentityPools/p/providers/g",
+            "SERVICE_ACCOUNT": "store@demo.iam.gserviceaccount.com",
+            "ACTIONS_ID_TOKEN_REQUEST_URL": request_url,
+            "ACTIONS_ID_TOKEN_REQUEST_TOKEN": "the-request-token",
+            "ANSWERS": folder.as_posix(),
+        },
+        stubs={"curl": OIDC_CURL},
+    )
+
+
+@WITH_JQ
+@pytest.mark.parametrize("job", ["status", "store"])
+def test_the_store_signs_in_without_a_stored_secret(tmp_path: Path, job: str) -> None:
+    done = sign_in_without_a_secret(tmp_path, job, {})
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    # Each token goes only to the one who trades it for the next.
+    assert done.stubbed == [
+        "actions.example|Authorization: bearer the-request-token|",
+        "sts.googleapis.com||the-oidc-token",
+        "iamcredentials.googleapis.com|Authorization: Bearer federated-token|",
+    ]
+    # Both tokens of Google are hidden before any other step can print them, and only
+    # that of the store stays, in its file.
+    assert done.stdout == "::add-mask::federated-token\n::add-mask::ya29.store\n"
+    [kept] = done.runner_temp.iterdir()
+    assert kept.name == "authorization"
+    assert kept.read_text(encoding="utf-8") == "Authorization: Bearer ya29.store\n"
+
+
+@WITH_JQ
+@pytest.mark.parametrize("job", ["status", "store"])
+@pytest.mark.parametrize(
+    ("answers", "refused", "asked", "said"),
+    [
+        ({}, "actions.example", 1, "GitHub issued no OIDC token for the job."),
+        ({"actions.example": {}}, "", 1, "GitHub's answer holds no OIDC token."),
+        (
+            {
+                "sts.googleapis.com": {
+                    "error": "unauthorized_client",
+                    "error_description": "The condition rejects it.",
+                }
+            },
+            "sts.googleapis.com",
+            2,
+            "turned the OIDC token of GitHub away (unauthorized_client: The condition"
+            " rejects it.).",
+        ),
+        ({"sts.googleapis.com": {}}, "", 2, "Security Token Service holds no token."),
+        (
+            {"iamcredentials.googleapis.com": {"error": {"message": "Denied."}}},
+            "iamcredentials.googleapis.com",
+            3,
+            "in CWS_SERVICE_ACCOUNT (Denied.).",
+        ),
+        (
+            {"iamcredentials.googleapis.com": None},
+            "iamcredentials.googleapis.com",
+            3,
+            "in CWS_SERVICE_ACCOUNT (no answer).",
+        ),
+        (
+            {"iamcredentials.googleapis.com": {}},
+            "",
+            3,
+            "holds no access token of the service account.",
+        ),
+    ],
+    ids=[
+        "no answer of GitHub",
+        "no OIDC token",
+        "another workflow",
+        "no federated token",
+        "no role",
+        "no answer of Google",
+        "no token of the store",
+    ],
+)
+def test_a_sign_in_without_a_secret_that_fails_says_where(
+    tmp_path: Path,
+    job: str,
+    answers: dict[str, object],
+    refused: str,
+    asked: int,
+    said: str,
+) -> None:
+    done = sign_in_without_a_secret(tmp_path, job, answers, refused)
+
+    assert done.returncode == 1
+    assert len(done.stubbed) == asked
+    assert "::error title=Chrome Web Store::" in done.stdout
+    assert said in done.stdout
+    assert said in done.summary
+    # No token stays behind, and none that GitHub doesn't hide yet is in the log.
+    assert list(done.runner_temp.iterdir()) == []
+    assert "the-oidc-token" not in done.stdout + done.stderr + done.summary
+
+
+def test_a_job_without_the_right_to_an_oidc_token_says_so(tmp_path: Path) -> None:
+    done = sign_in_without_a_secret(tmp_path, "store", {}, request_url="")
+
+    assert done.returncode == 1
+    assert done.stubbed == []
+    assert "the job needs the permission id-token: write." in done.stdout
+
+
+# The zip of the release that goes to the store.
+
+PROVENANCE_OF_THE_ZIP = (
+    "attestation verify dist/demo-1.2.3.zip --repo o/r --signer-workflow"
+    " o/r/.github/workflows/build-release.yml --source-ref refs/heads/main"
+    " --deny-self-hosted-runners"
+)
+
+
+def take_the_zip(
+    tmp_path: Path, zips: Mapping[str, str], *answers: Answer
+) -> workflow_steps.StepResult:
+    """The step that takes the zip of the release v1.2.3 for the store, after a download
+    of these zips, each with the version in its manifest.json."""
+    dist = tmp_path / "workspace/dist"
+    dist.mkdir(parents=True)
+    for name, version in zips.items():
+        archive(dist / name, {"manifest.json": json.dumps({"version": version})})
+    return workflow_steps.run_step(
+        tmp_path,
+        "publish-store.yml",
+        "package",
+        "Take the zip of the release and check its provenance",
+        answers=[
+            *answers,
+            exact("release download v1.2.3 --pattern *.zip --dir dist"),
+            exact(PROVENANCE_OF_THE_ZIP),
+        ],
+        env={"TAG": "v1.2.3"},
+    )
+
+
+@WITH_JQ
+@WITH_UNZIP
+def test_the_store_gets_the_attested_zip_of_the_release(tmp_path: Path) -> None:
+    done = take_the_zip(tmp_path, {"demo-1.2.3.zip": "1.2.3"})
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert done.outputs == {"zip": "demo-1.2.3.zip"}
+    # gh answers only a check that demands the isolated build, main and a runner of
+    # GitHub.
+    assert done.called("attestation verify") == [PROVENANCE_OF_THE_ZIP]
+
+
+@WITH_JQ
+@WITH_UNZIP
+@pytest.mark.parametrize(
+    ("zips", "answers", "said"),
+    [
+        (
+            {"demo-1.2.3.zip": "1.2.3"},
+            [Answer(r"attestation verify .*", code=1)],
+            "carries no valid provenance of the isolated build of the release, so it"
+            " stays off the store.",
+        ),
+        (
+            {"demo-1.2.3.zip": "1.2.2"},
+            [],
+            "has the version 1.2.2; the release is 1.2.3.",
+        ),
+        (
+            {"demo-1.2.3.zip": "1.2.3", "more.zip": "1.2.3"},
+            [],
+            "The release v1.2.3 has 2 zips; the store takes one.",
+        ),
+        ({}, [], "The release v1.2.3 has 0 zips; the store takes one."),
+        (
+            {},
+            [
+                Answer(
+                    r"release download .*",
+                    err="no assets match the file pattern\n",
+                    code=1,
+                )
+            ],
+            "The release v1.2.3 has no zip of the extension",
+        ),
+    ],
+    ids=["no provenance", "another version", "two zips", "no file", "no zip"],
+)
+def test_the_store_gets_no_other_zip(
+    tmp_path: Path, zips: dict[str, str], answers: list[Answer], said: str
+) -> None:
+    done = take_the_zip(tmp_path, zips, *answers)
+
+    assert done.returncode == 1
+    # Without the name of a zip, the job that uploads has nothing to upload.
+    assert done.outputs == {}
+    assert "::error title=Chrome Web Store::" in done.stdout
+    assert said in done.summary
+
+
 KEPT = (
     "api repos/o/r/actions/artifacts?name=chrome-web-store-v1.2.2&per_page=100"
     " --jq [.artifacts[].created_at] | max // empty"

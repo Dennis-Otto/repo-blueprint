@@ -1617,6 +1617,66 @@ def test_a_workflow_for_failed_runs_that_github_refuses_to_start_fails_with_a_re
     assert done.summary == ""
 
 
+# The gate of the Downstream workflow, which a release pull request needs.
+
+
+@pytest.mark.parametrize(
+    ("result", "passes"),
+    [
+        ("success success", True),
+        # A pull request that changes nothing for the other repositories.
+        ("skipped skipped", True),
+        ("success skipped", True),
+        ("failure skipped", False),
+        ("success failure", False),
+        ("success cancelled", False),
+    ],
+)
+def test_the_downstream_gate_passes_only_without_a_failed_repository(
+    tmp_path: Path, result: str, passes: bool
+) -> None:
+    done = run_step(
+        tmp_path,
+        "downstream.yml",
+        "gate",
+        "Require the update of every repository to pass",
+        env={"RESULT": result},
+    )
+
+    assert (done.returncode == 0) is passes
+    assert ("::error title=Downstream::" in done.stdout) is not passes
+    # It runs after the jobs that it sums up, whatever became of them.
+    settings = job("downstream.yml", "gate")
+    assert set(settings["needs"]) >= {"downstream", "checks"}
+    assert STATUS_FUNCTION.search(condition_of(settings))
+
+
+# The engine that writes the fix of a Renovate update.
+
+
+@pytest.mark.parametrize("moved", [False, True])
+def test_the_engine_fixes_only_the_head_that_failed(
+    tmp_path: Path, moved: bool
+) -> None:
+    done = run_step(
+        tmp_path,
+        "renovate-fix.yml",
+        "engine",
+        "Make sure that the checkout is the head that failed",
+        env={"HEAD": SHA},
+        stubs={"git": f"echo {'b' * 40 if moved else SHA}"},
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert done.outputs == ({} if moved else {"same": "true"})
+    assert ("Renovate moved its branch on" in done.summary) is moved
+    # Every step of the engine after it needs that output.
+    steps = job("renovate-fix.yml", "engine")["steps"]
+    names = [each.get("name") for each in steps]
+    engine = names.index("Keep the files of git apart")
+    assert condition_of(steps[engine]) == "steps.head.outputs.same == 'true'"
+
+
 # The bots that merge.
 
 
@@ -2946,6 +3006,55 @@ def test_the_bot_for_failed_releases_fails_when_github_refuses_otherwise(
     assert done.summary == ""
 
 
+# The builds of a release, which take only the tag that its release workflow signed.
+
+THE_SIGN_TAG = (
+    "api -H Accept: application/vnd.github.raw+json"
+    f" repos/o/r/contents/.github/sign-tag.sh?ref={SHA}"
+)
+
+
+@pytest.mark.parametrize(
+    ("name", "job_id"), [("build-release.yml", "assets"), ("build-image.yml", "image")]
+)
+@pytest.mark.parametrize(
+    ("script", "code", "ran"),
+    [
+        (exact(THE_SIGN_TAG, 'echo "sign-tag $*" >> "$STUB_CALLS"\n'), 0, True),
+        # Another commit, or a tag that someone else signed.
+        (
+            exact(THE_SIGN_TAG, 'echo "sign-tag $*" >> "$STUB_CALLS"\nexit 1\n'),
+            1,
+            True,
+        ),
+        # Without the script, whose error gh prints into its file, nothing builds.
+        (exact(THE_SIGN_TAG, code=1, err="gh: Server Error (HTTP 502)\n"), 1, False),
+    ],
+    ids=["signed", "not signed", "an error of GitHub"],
+)
+def test_a_build_of_a_release_starts_with_its_signed_tag(
+    tmp_path: Path, name: str, job_id: str, script: Answer, code: int, ran: bool
+) -> None:
+    # The script comes from the commit of the run, never from the tag that it checks.
+    done = run_step(
+        tmp_path,
+        name,
+        job_id,
+        "Verify the tag before building",
+        answers=[script],
+        env={"TAG": "v1.2.0", "SHA": "b" * 40},
+    )
+
+    assert done.returncode == code, done.stderr
+    assert done.stubbed == ([f"sign-tag verify v1.2.0 {'b' * 40}"] if ran else [])
+    # Before the checkout, so that nothing of the tag has run yet.
+    steps = [each.get("name") or each["uses"] for each in job(name, job_id)["steps"]]
+    checkout = next(
+        index for index, each in enumerate(steps) if "actions/checkout@" in each
+    )
+    assert steps.index("Verify the tag before building") < checkout
+
+
 # The assets of a release.
 
 HAS_THE_DRAFT = "release view v1.2.0 --repo o/r --json assets --jq .assets[].name"
@@ -3912,6 +4021,50 @@ def test_a_picture_bot_fails_when_its_tool_cant_tell_whether_main_moved(
 
     assert done.returncode == 1
     assert len(done.calls) == 2
+
+
+@pytest.mark.parametrize(
+    ("name", "step_name"),
+    [
+        (
+            "docs-pictures.yml",
+            "Check that main has the commit that the job render names",
+        ),
+        (
+            "screenshot-bot.yml",
+            "Check that main has the commit that the job start names",
+        ),
+    ],
+)
+@pytest.mark.parametrize(
+    ("sha", "answer", "passes"),
+    [
+        (SHA, Answer(r"api .*", "0\n"), True),
+        # A commit of another branch, and one that GitHub doesn't know or tell.
+        (SHA, Answer(r"api .*", "2\n"), False),
+        (SHA, Answer(r"api .*", err="gh: Not Found (HTTP 404)\n", code=1), False),
+        (SHA, Answer(r"api .*", page=502), False),
+        # What a render wrote that ran the code of the project is no address of the API.
+        ("main", Answer(r"api .*", "0\n"), False),
+        ("", Answer(r"api .*", "0\n"), False),
+        (f"{SHA}\nmain", Answer(r"api .*", "0\n"), False),
+    ],
+    ids=["main", "a branch", "unknown", "an outage", "a name", "none", "two lines"],
+)
+def test_a_picture_bot_commits_only_on_a_commit_of_main(
+    tmp_path: Path, name: str, step_name: str, sha: str, answer: Answer, passes: bool
+) -> None:
+    done = run_step(
+        tmp_path, name, "pull-request", step_name, answers=[answer], env={"SHA": sha}
+    )
+
+    assert (done.returncode == 0) is passes, done.stderr
+    # It says what it found wrong, without a word of what the render wrote.
+    said = "::error::GitHub doesn't say that main has the commit that the job "
+    assert done.stdout.startswith(said) is not passes
+    assert done.commands == (
+        [f"api repos/o/r/compare/{SHA}...main --jq .behind_by"] if sha == SHA else []
+    )
 
 
 # The bots that keep one pull request, each with its workflow, its step and its branch.

@@ -298,8 +298,11 @@ jobs:
           GH_REPO: ${{ github.repository }}
           SHA: ${{ needs.render.outputs.sha }}
         run: |
-          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]
-          [[ "$(gh api --header "$API_VERSION_HEADER" "repos/$GH_REPO/compare/$SHA...main" --jq .behind_by)" == 0 ]]
+          if [[ ! "$SHA" =~ ^[0-9a-f]{40}$ ]] ||
+            [[ "$(gh api --header "$API_VERSION_HEADER" "repos/$GH_REPO/compare/$SHA...main" --jq .behind_by)" != 0 ]]; then
+            echo "::error::GitHub doesn't say that main has the commit that the job render names, so the bot makes no pull request of it. Run the job again if GitHub failed the look."
+            exit 1
+          fi
       # blueprint.py, which checks what the job render kept, and the Markdown of the
       # pages, whose named sizes it corrects; none of the pictures of main. Of the
       # commit that the job render rendered, which the commits start from.

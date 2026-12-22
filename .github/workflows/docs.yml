@@ -116,15 +116,15 @@ jobs:
             done
             # The settings bot sets GitHub Pages up from the [pages] table of
             # .github/repository.toml; until then, and in forks, nothing is published.
-            # GitHub fails a call now and then: only its refusal, such as the 404 of a
-            # repository without GitHub Pages, says that nothing publishes here. Taken
-            # for that, a moment of failure left the website of a merge unpublished.
+            # GitHub fails a call now and then: only its 404 says that the repository has
+            # no GitHub Pages. Taken for that, a moment of failure left the website of a
+            # merge unpublished.
             for wait in 10 20 0; do
               if build_type="$(gh api --header "$API_VERSION_HEADER" "repos/$GITHUB_REPOSITORY/pages" --jq .build_type 2>"$RUNNER_TEMP/pages")"; then
                 break
               fi
               build_type=unknown
-              if grep -q 'HTTP 4' "$RUNNER_TEMP/pages"; then
+              if grep -q 'HTTP 404' "$RUNNER_TEMP/pages"; then
                 build_type=""
                 break
               fi

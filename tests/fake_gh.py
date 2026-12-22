@@ -201,7 +201,8 @@ def pages_of(answer: Any, arguments: list[str]) -> list[Any]:
     if "graphql" in arguments or not (whole or paged):
         return [answer]
     items = answer if whole else answer[lists[0]]
-    asked = re.search(r"[?&]per_page=(\d+)", " ".join(arguments))
+    # In the address, or as a field of a call with --method GET.
+    asked = re.search(r"[?& ]per_page=(\d+)", " ".join(arguments))
     size = min(int(asked[1]) if asked else PAGE, 100)
     parts = [items[start : start + size] for start in range(0, len(items), size)]
     pages = parts if whole else [{**answer, lists[0]: part} for part in parts]
