@@ -637,6 +637,29 @@ def test_the_command_completes_the_index_as_the_release_does(
     assert (root / "docs/decisions" / INDEX).read_text(encoding="utf-8") == index
 
 
+def test_the_complete_index_asks_for_the_number_that_the_check_takes() -> None:
+    # The index belongs to the project, so the update that changed the rule left the
+    # old one there (decision 1033); the release writes the words of the template.
+    told = (ROOT / "template/docs/decisions/README.md").read_text(encoding="utf-8")
+    old = "Copy [the template](0000-template.md) to the next free number"
+    [new] = [line for line in told.splitlines() if line.startswith("Copy [the")]
+    table = index_of(row(A))
+    rest = " and describe the decision in the pull request that makes it."
+
+    def complete(line: str) -> str:
+        return fixed(f"{line}\n\n{table}", [INDEX, A], lambda _: "", complete=True)
+
+    assert complete(old + rest) == f"{new}\n\n{table}"
+    # With words of the project's own behind it, and a link to the template on GitHub.
+    link = "https://github.com/o/r/blob/main/docs/decisions/0000-template.md"
+    moved = new.removesuffix(rest).replace("0000-template.md", link)
+    assert complete(f"{old.replace('0000-template.md', link)}, and more.") == (
+        f"{moved} and more.\n\n{table}"
+    )
+    # Only the release writes it: the fix of the index leaves the words alone.
+    assert fixed(f"{old}{rest}\n\n{table}", [INDEX, A], lambda _: "").startswith(old)
+
+
 def test_the_command_takes_either_the_fix_or_the_complete_index(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

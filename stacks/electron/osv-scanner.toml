@@ -11,19 +11,6 @@
 # https://github.com/Dennis-Otto/repo-blueprint
 
 [[IgnoredVulns]]
-# CVE-2026-144291: glob, an absolute ignore is skipped when the root has braces.
-id = "GHSA-c6wh-w8c3-cv3g"
-ignoreUntil = 2027-01-05
-reason = """No version of glob 7 fixes the advisory, only glob 14.0.6, which only
-@electron/asar 4 asks for: app-builder-lib (electron-builder) pins @electron/asar 3.4.1
-on 2026-12-05. glob comes here with @electron/asar, which packs the app into its
-archive, and with rimraf 2 under electron-winstaller, which builds the installer for
-Windows: tools of the build, on the machine of a developer and in the jobs of the
-installers. The app ships only electron-updater, and the lock file marks glob as a
-tool of development, so nothing of it reaches a user. The update of electron-builder
-that takes @electron/asar 4 brings a fixed version."""
-
-[[IgnoredVulns]]
 # CVE-2026-140252: tar, a synchronous unpack never ends after a failing entry.
 id = "GHSA-25mm-r35j-6hgm"
 ignoreUntil = 2027-01-05

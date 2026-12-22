@@ -4,7 +4,6 @@ zensical and a blueprint.py of the test in a repository of its own."""
 from __future__ import annotations
 
 import os
-import shutil
 import subprocess
 from pathlib import Path
 
@@ -137,4 +136,3 @@ def test_the_trial_builds_a_copy_of_the_commit_and_sums_up_what_it_found(
         "website finish site --site-url https://owner.github.io/demo/ --nav mkdocs.yml",
         "site-check site",
     ]
-    assert shutil.which("git")

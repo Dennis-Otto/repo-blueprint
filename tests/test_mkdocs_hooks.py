@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import gzip
 import hashlib
+import html
 import importlib.util
 import io
 import json
@@ -4071,9 +4072,11 @@ def test_the_required_checks_name_each_file_of_settings(tmp_path: Path) -> None:
     ],
 )
 def test_a_schedule_reads_as_words(expression: str, english: str, german: str) -> None:
-    assert steps.cron(expression, "en") == english
+    # As a reader sees it: a * of the code is an entity of HTML, which no Markdown
+    # reads as the start of an emphasis.
+    assert html.unescape(steps.cron(expression, "en")) == english
     if german:
-        assert steps.cron(expression, "de") == german
+        assert html.unescape(steps.cron(expression, "de")) == german
 
 
 @pytest.mark.parametrize(
