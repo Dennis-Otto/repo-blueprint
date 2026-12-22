@@ -974,6 +974,16 @@ def test_the_clean_up_bot_says_when_there_is_nothing_to_clean_up(
     assert done.summary == "### Branches\nNothing to clean up.\n"
 
 
+def test_the_clean_up_bot_asks_for_no_branch_where_every_one_is_protected(
+    tmp_path: Path,
+) -> None:
+    # The empty list is one empty line for the loop, and no branch without a name.
+    done = run_the_branch_clean_up(tmp_path, "", branches("feat/of-a-fork"))
+
+    assert len(done.commands) == 2
+    assert done.summary == "### Branches\nNothing to clean up.\n"
+
+
 @WITH_JQ
 def test_the_clean_up_bot_keeps_the_branch_that_a_pull_request_merges_into(
     tmp_path: Path,
@@ -1895,6 +1905,51 @@ def test_a_notice_found_among_many_comments_is_not_posted_again(
     assert done.called("pr comment") == []
 
 
+@WITH_JQ
+@pytest.mark.parametrize("failing", ["the list", "the tool"])
+def test_a_look_at_the_release_that_fails_merges_nothing_and_fails_the_step(
+    tmp_path: Path, failing: str
+) -> None:
+    # Without the list, the run was green with "No release pull request is open."; the
+    # tool may have decided before it failed, and its output goes through a pipe.
+    listed = r"pr list --repo o/r --state open .*"
+    done = run_step(
+        tmp_path,
+        "release.yml",
+        "release-please",
+        MERGE_STEP,
+        answers=[
+            Answer(listed, page=502)
+            if failing == "the list"
+            else Answer(
+                listed,
+                json=[
+                    {
+                        "number": 21,
+                        "headRefName": "release-please--x",
+                        "isCrossRepository": False,
+                    }
+                ],
+            ),
+            Answer(r"pr merge .*"),
+        ],
+        env={
+            "GH_TOKEN": "app-token",
+            "COMMENT_TOKEN": "job-token",
+            "PR": "",
+            "GITHUB_EVENT_NAME": "schedule",
+            "GITHUB_TRIGGERING_ACTOR": "octocat",
+            "RELEASE_MERGE": "",
+        },
+        stubs={"python3": f"{decides('true')}\nexit 1"},
+        files={".github/blueprint.py": ""},
+    )
+
+    assert done.returncode == 1
+    assert done.called("pr merge") == []
+    assert bool(done.stubbed) == (failing == "the tool")
+
+
 def test_the_release_bot_learns_who_started_its_run() -> None:
     merge = step("release.yml", "release-please", MERGE_STEP)
 
@@ -2410,6 +2465,8 @@ def test_no_beta_of_a_version_that_github_doesnt_tell(
     )
 
     assert done.returncode != 0
+    if manifest.json == {"packages/a": "1.3.0"}:
+        assert "names no version of the next release, but null" in done.stdout
     # Nothing is signed, drafted or handed to the build.
     assert done.stubbed == []
     assert done.called("release create") == []
