@@ -358,10 +358,17 @@ def test_the_blueprint_tells_renovate_what_its_osv_scanner_files_accept() -> Non
     assert outcome.problems == []
     assert outcome.in_step
     # The test tools of Home Assistant, which pins them for the tests of every
-    # integration, have a file of their own, which OSV-Scanner reads. It accepts no
-    # Pillow: pytest-homeassistant 2026.11.1 pins Home Assistant 2026.11.1, which
-    # brings Pillow 13.0.0, where the advisories of Pillow 12.3.0 are fixed (#933).
+    # integration, have a file of their own, which OSV-Scanner reads. It accepts
+    # Pillow only in the version that the lock file pins: the acceptance of Pillow
+    # 12.3.0 left once Home Assistant 2026.11.1 brought Pillow 13.0.0 (#933), and
+    # Pillow 13.0.0 is accepted until a release fixes its advisory of ImageMath.
     assert Path("stacks/home-assistant/osv-scanner.toml") in configs(ROOT)
-    assert ("stacks/home-assistant", "pillow") not in {
-        (entry.folder, entry.name) for entry in outcome.accepted
-    }
+    lock = (ROOT / "stacks/home-assistant/requirements-test.txt").read_text(
+        encoding="utf-8"
+    )
+    pillow = [
+        entry.version
+        for entry in outcome.accepted
+        if (entry.folder, entry.name) == ("stacks/home-assistant", "pillow")
+    ]
+    assert all(f"\npillow=={version} " in lock for version in pillow)
