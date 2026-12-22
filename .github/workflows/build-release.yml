@@ -782,7 +782,7 @@ jobs:
           npm pack --pack-destination "$ASSETS"
           # Before the release is immutable: npm takes the version from the package.
           for package in "$ASSETS"/*.tgz; do
-            packed="$(tar --extract --gzip --to-stdout --file "$package" package/package.json | jq -r .version)"
+            packed="$(tar --extract --gzip --to-stdout --file - package/package.json < "$package" | jq -r .version)"
             if [[ "$packed" != "$VERSION" ]]; then
               echo "::error::The package that the build made has the version $packed, not $VERSION, so npm would take it for another release."
               exit 1

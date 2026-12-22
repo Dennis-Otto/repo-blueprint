@@ -35821,7 +35821,7 @@ def test_an_npm_package_of_another_version_stops_the_release(tmp_path: Path) -> 
         'if [[ "$1" == pack ]]; then\n'
         "  mkdir -p package\n"
         '  echo \'{"version": "1.2.3"}\' > package/package.json\n'
-        '  tar --create --gzip --file "$3/demo-1.2.3.tgz" package\n'
+        '  tar --create --gzip --file - package > "$3/demo-1.2.3.tgz"\n'
         "fi\n"
     )
     (tmp_path / "assets").mkdir()
