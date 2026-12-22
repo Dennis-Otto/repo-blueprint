@@ -1356,10 +1356,13 @@ NOT_FOUND = {
 # The script of the 404 page, after its content. The pages of the website end in
 # .html, so an address in the style of folders, such as faq/ or faq, which most
 # websites of MkDocs have and which people guess, leads on to faq.html when that is
-# a page; the content shows only when it isn't one either, or without scripts.
+# a page; the content shows only when it isn't one either, or without scripts. It
+# leads only to pages of its own website: two slashes at the start of an address would
+# make what follows them the name of a host.
 NOT_FOUND_SCRIPT = (
     "<script>(function(){"
-    'var p=location.pathname,t=/[^/]\\/$/.test(p)?p.slice(0,-1)+".html"'
+    'var p=location.pathname.replace(/^\\/+/,"/"),'
+    't=/[^/]\\/$/.test(p)?p.slice(0,-1)+".html"'
     ':/\\/[^/.]+$/.test(p)?p+".html":"";if(!t)return;'
     'var d=document.getElementById("not-found");d.hidden=true;'
     'fetch(t,{method:"HEAD"}).then(function(r){'

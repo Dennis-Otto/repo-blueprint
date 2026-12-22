@@ -284,6 +284,15 @@ def test_a_404_page_of_the_project_stays_as_it_is(tmp_path: Path) -> None:
         # The content shows when that is no page either, or the request fails.
         ("/demo/faq/", False, "/demo/faq.html", True, ""),
         ("/demo/faq/", None, "/demo/faq.html", True, ""),
+        # Two slashes at the start lead to a page of the website, never to a host.
+        (
+            "//demo.example/faq",
+            True,
+            "/demo.example/faq.html",
+            False,
+            ("/demo.example/faq.html?q=1#a"),
+        ),
+        ("///demo.example/faq/", False, "/demo.example/faq.html", True, ""),
         # A page of .html, a file and the root are no address to try.
         ("/demo/gone.html", True, "", True, ""),
         ("/demo/logo.png", True, "", True, ""),
