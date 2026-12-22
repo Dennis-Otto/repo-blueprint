@@ -1,9 +1,0 @@
-### Bug fixes
-
-- **The report of a merged pull request has an end.** The comment of the PR coach on most merged pull requests said for ever that a check was still running: auto-merge merged at the end of the last required check, and the coach that this end started no longer found an open pull request. It now says in that comment that the pull request is merged and whether a check had failed, also for a fork, and adds no new comment after a merge.
-- **The coverage in the report shows its change where it belongs:** beside the coverage of the pull request, not beside that of `main`, and a change too small to show is `+0.00`, never `-0.00`.
-- **The issue about accepted advisories that end soon names a reason once,** with all advisories and versions that share it, the file and the date. A package without a fixed version filled it with two dozen copies of one paragraph, and as many warnings, of which GitHub shows ten. The bot also keeps its text only in an issue that a bot or someone of the repository opened.
-- **The dependency review takes a list of packages in one quoted string,** such as `allow-dependencies-licenses: 'pkg:npm/a, pkg:npm/b'`, and one after `>-` or `|`. The quotes stayed at the first and the last package, so the review checked their licenses anyway.
-- **The index of the decisions shows a status that wraps onto a second line whole,** not only its first line, and the example `Fixes #123` in the template of a pull request no longer counts as an issue whose number a new record may take.
-- **The Dependabot alert bot reads the versions of a `pylock.toml`,** so that an acceptance in `osv-scanner.toml` closes the alerts of its packages.
-- **The explanation of a failed check in the terminal** breaks a line only at a space, so that a name such as `osv-scanner.toml` or an option can be copied.

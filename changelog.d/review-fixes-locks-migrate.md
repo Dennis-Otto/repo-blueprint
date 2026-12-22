@@ -1,6 +1,0 @@
-### Bug fixes
-
-- **Lock files:** the step *Lock files* reads the `ignorePaths` of `.github/renovate.json5` as Renovate does: a list with two globs such as `docs/**` and `tools/**` keeps both, and what stands in a comment no longer counts. A `requirements.txt` in UTF-16, as `>` writes it in Windows PowerShell, or with an open quote in its header is named with what is wrong, instead of ending the step with an error of Python.
-- **Refresh of the lock files:** the check of the age of a refresh asks PyPI or npm again when an answer breaks off or is a page of a gateway, instead of failing with a traceback, and downloads each package of npm once instead of three times and more.
-- **Bots:** a call of GitHub's API whose lookup of `api.github.com` failed, or whose connection HTTP/2 closed, is asked again, and a bot ends with the notice of an outage instead of a failed run. At a terminal, a command says why it waits.
-- **Fix bot:** a file that isn't UTF-8, such as one in Latin-1, no longer costs a check its fixes or a fork its suggestions, a long list of files that the bot leaves to you no longer makes its pull request too long for GitHub, and a fix of `.devcontainer/` stays with a person where nobody reads the commit of the bot.
