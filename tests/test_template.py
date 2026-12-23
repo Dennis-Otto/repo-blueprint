@@ -21929,6 +21929,23 @@ def test_only_an_electron_app_builds_its_installers(
     assert "--pattern '*-win-x64.exe'" in security
 
 
+def test_an_electron_app_named_by_a_number_finds_its_updates() -> None:
+    # YAML reads an owner or a repository such as 2048 without quotes as a number, which
+    # electron-builder refuses: it built no installer for such an app.
+    builder = load_yaml(
+        rendered_file(
+            "electron-builder.yml.jinja",
+            owner="1234",
+            project_slug="2048",
+            project_name="2048",
+        )
+    )
+
+    assert builder["publish"] == {"provider": "github", "owner": "1234", "repo": "2048"}
+    assert builder["productName"] == "2048"
+    assert builder["appId"] == "io.github.1234.2048"
+
+
 # Playwright as far as scripts/e2e-app.mjs uses it: it makes playwright-artifacts-XXXXXX
 # in the temp folder for each app that it starts, and removes it only once the
 # processes of the app have ended, after close() has answered. The app writes its
@@ -22652,6 +22669,53 @@ def test_the_check_of_the_manifest_finds_what_the_store_would_hold_up(
     assert problem in found.stdout
 
 
+def rendered_file(name: str, kind: str = "", **answers: str) -> str:
+    """The one template of this name, such as listing.en.md.jinja, or that of a kind
+    where several have one, for the answers that it asks for: without the rest of the
+    project, in no time."""
+    (template,) = [
+        path
+        for path in (ROOT / "template").rglob("*.jinja")
+        if path.name == name or f"%]{name.removesuffix('.jinja')}[%" in path.name
+        if kind in path.name
+    ]
+    return (
+        blueprint_environment()
+        .get_template(template.relative_to(ROOT).as_posix())
+        .render(**answers)
+    )
+
+
+@WITH_NODE
+@pytest.mark.parametrize("over", [0, 1], ids=["at the limits", "over the limits"])
+def test_a_new_extension_fits_the_store_whatever_the_length_of_its_name(
+    projects: dict[str, Path], tmp_path: Path, over: int
+) -> None:
+    # The store takes a name of 75 characters and a description of 132: what fits stays
+    # as it is, and a longer one is cut at a word, so that a new extension passes its
+    # own check.
+    folder = the_extension(projects["chrome-extension"], tmp_path / "extension")
+    name = "a" + " b" * 37 + "c" * over
+    description = "ab" + " c" * 65 + "d" * over
+    for file, template in (
+        ("extension/_locales/en/messages.json", "messages.json.jinja"),
+        ("store/listing.en.md", "listing.en.md.jinja"),
+    ):
+        text = rendered_file(template, project_name=name, description=description)
+        (folder / file).write_text(text, encoding="utf-8")
+
+    found = check_manifest(folder)
+    assert found.returncode == 0, found.stdout
+    messages = json.loads(
+        (folder / "extension/_locales/en/messages.json").read_text(encoding="utf-8")
+    )
+    shown_texts = [messages[key]["message"] for key in ("extName", "extDescription")]
+    if over:
+        assert shown_texts == ["a" + " b" * 36 + "…", "ab" + " c" * 64 + "…"]
+    else:
+        assert shown_texts == [name, description]
+
+
 def package_extension(
     folder: Path,
     *arguments: str,
@@ -23119,6 +23183,38 @@ def test_the_store_workflow_signs_in_alike_and_only_where_it_talks_to_the_store(
         "name": "chrome-web-store",
         "deployment": False,
     }
+
+
+@pytest.mark.parametrize(
+    ("slug", "provider"),
+    [
+        ("demo-project", "demo-project"),
+        # Google takes 4 to 32 characters, and keeps the names from gcp- for itself.
+        ("zap", "chrome-zap"),
+        ("x", "chrome-x"),
+        ("gcp-notes", "chrome-gcp-notes"),
+        ("a" * 31 + "-b", "a" * 31),
+    ],
+)
+def test_the_set_up_of_the_store_names_a_provider_that_google_takes(
+    slug: str, provider: str
+) -> None:
+    text = rendered_file(
+        "releases.md.jinja",
+        kind="chrome-extension",
+        owner="octo-org",
+        project_slug=slug,
+        project_name=HOSTILE_NAME,
+    )
+
+    assert re.findall(r"providers create-oidc (\S+) ", text) == [provider]
+    assert set(re.findall(r"github/providers/([^\s\"`]+)", text)) == {provider}
+    # Between double quotes the shell would put in the value of a variable, or run what
+    # stands between backticks; and Google shows up to 32 characters.
+    [shown_name] = re.findall(
+        r'--workload-identity-pool github --display-name "(.*)" \\\n', text
+    )
+    assert shown_name == "Demo Quoted & <Tagged> USER Proj"
 
 
 # The set-up of the environment of the store that each run checks first: which way it
