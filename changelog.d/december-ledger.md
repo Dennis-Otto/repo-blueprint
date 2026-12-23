@@ -10,5 +10,5 @@
 
 ### Bug fixes
 
-- **A title at which GitHub starts no workflow fails the check of the title.** With `[skip ci]` or one of its four other forms in the title or the description of a pull request, its merge would start neither the checks of `main` nor the release. For a description, such as release notes that Renovate quotes, the check warns.
+- **A title at which GitHub starts no workflow fails the check of the title.** With *skip ci* in brackets, or one of its four other forms, in the title or the description of a pull request, its merge would start neither the checks of `main` nor the release. For a description, such as release notes that Renovate quotes, the check warns.
 - **A delivery to npm that npm answered with an error passes at its second try,** when npm took the version all the same: the job looks whether npm has the very same file.
