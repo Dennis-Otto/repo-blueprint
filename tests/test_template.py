@@ -754,7 +754,8 @@ def test_the_workflows_are_the_blueprints_own(
             # the comment that the template looks for.
             marker = (
                 "          # The languages of this repository; the blueprint sets them"
-                " for each kind of project.\n          languages: python, actions\n"
+                " for each kind of project.\n          languages: python,"
+                " javascript-typescript, actions\n"
             )
             assert source.count(marker) == 1
             source = source.replace(marker, f"          languages: {CODEQL[kind]}\n")
@@ -18670,7 +18671,7 @@ def test_a_template_stops_when_the_text_that_it_replaces_is_gone(
 
     assert rendered(workflow) == workflow.replace(
         "          # The languages of this repository; the blueprint sets them for each"
-        " kind of project.\n          languages: python, actions\n",
+        " kind of project.\n          languages: python, javascript-typescript, actions\n",
         "          languages: go, actions\n",
     )
     # A reworded comment of the blueprint's workflow: the template would have left the
@@ -20193,6 +20194,17 @@ def test_one_job_runs_codeql_for_every_language(
     pins = set(re.findall(r"uses: github/codeql-action/\w+(@\w+)", codeql))
     assert len(pins) == 1
     assert codeql.index("upload-sarif@") > codeql.index("analyze@")
+
+
+def test_codeql_reads_every_language_that_the_blueprint_brings() -> None:
+    # A new alert in the JavaScript of the blueprint stopped the update to 1.34.0 in the
+    # repositories whose CodeQL reads JavaScript, while that of the blueprint read none.
+    init = workflow_steps.step("codeql.yml", "codeql", "Initialize the analysis")
+    languages = init["with"]["languages"].split(", ")
+
+    assert list((ROOT / ".github").rglob("*.py"))
+    assert list((ROOT / ".github").rglob("*.mjs"))
+    assert languages == ["python", "javascript-typescript", "actions"]
 
 
 def test_the_pr_coach_reads_the_checks_and_runs_no_code_of_the_pull_request() -> None:

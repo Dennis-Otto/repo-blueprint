@@ -206,7 +206,7 @@ jobs:
         with:
           tools: ${{ steps.bundle.outputs.tools || 'linked' }}
           # The languages of this repository; the blueprint sets them for each kind of project.
-          languages: python, actions
+          languages: python, javascript-typescript, actions
           build-mode: none
           queries: security-extended
       - name: Analyze

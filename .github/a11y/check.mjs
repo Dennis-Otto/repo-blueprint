@@ -114,18 +114,20 @@ const BASELINE_REASON = "It was on the website when this check began to fail on 
 // The format of a digest; a digest of another format counts as none.
 const DIGEST_FORMAT = 2;
 // The date of the last change of a page, which says nothing about its accessibility.
-const LAST_CHANGE = /<aside class="md-source-file">[\s\S]*?<\/aside>/g;
+const LAST_CHANGE = /<aside class="md-source-file">[\s\S]*?<\/aside\b[^>]*>/gi;
 // The version of the latest release in the header of every page, which says as little
 // and would open every page in the pull request of each release.
-const RELEASED = /<li class="md-source__fact md-source__fact--version">[^<]*<\/li>/g;
+const RELEASED = /<li class="md-source__fact md-source__fact--version">[^<]*<\/li\b[^>]*>/gi;
 // The stylesheets and scripts of the website, and their names where a page or another
 // one of them names them.
 const CODE = /\.(?:css|m?js)$/;
 const NAMES = /[\w.@~-]+\.(?:css|m?js)\b/g;
 // Where a page loads them: a block of code shows its < as &lt;, so that a page which
 // only writes about a script doesn't count. A page with a frame may load any of them.
-const LOADS = /<script\b[^>]*>[\s\S]*?<\/script>|<link\b[^>]*>/g;
-const FRAME = /<(?:iframe|object|embed)\b/;
+// As a browser reads them: tags in upper case too, and an end tag with a space or
+// anything else before its >.
+const LOADS = /<script\b[^>]*>[\s\S]*?<\/script\b[^>]*>|<link\b[^>]*>/gi;
+const FRAME = /<(?:iframe|object|embed)\b/i;
 // The files of this repository that every page depends on: what builds the pages, and
 // the check with its tools, a new version of which may find more on any page.
 const SHARED = ["mkdocs.yml", ".github/mkdocs-blueprint.yml", ".github/a11y/check.mjs", ".github/a11y/package-lock.json"];
@@ -346,7 +348,7 @@ export function sorted(groups, entries, checked, existing) {
 /** The text of the article of a page, without the date of its last change. */
 async function textOf(site, page) {
   const html = await readFile(path.join(site, page), "utf-8");
-  const article = html.match(/<article\b[^>]*>([\s\S]*?)<\/article>/)?.[1] ?? html;
+  const article = html.match(/<article\b[^>]*>([\s\S]*?)<\/article\b[^>]*>/i)?.[1] ?? html;
   return article
     .replace(LAST_CHANGE, "")
     .replace(/<[^>]+>/g, " ")
@@ -377,7 +379,7 @@ async function chosen(site, pages) {
 async function addressOf(site) {
   try {
     const home = await readFile(path.join(site, "index.html"), "utf-8");
-    const canonical = home.match(/<link rel="canonical" href="([^"]+)"/);
+    const canonical = home.match(/<link rel="canonical" href="([^"]+)"/i);
     if (canonical) {
       return new URL(".", canonical[1]).href;
     }

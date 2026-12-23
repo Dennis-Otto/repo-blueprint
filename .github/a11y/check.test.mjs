@@ -482,11 +482,12 @@ test("a stylesheet or a script counts for the pages that load it", async (t) => 
   const head = (text) => clean("Page").replace("</head>", `${text}</head>`);
   // The home page has the theme and a script of another website, the demo a script that
   // imports another one, whose languages it names; a page writes about that script, and
-  // one shows it in a frame.
-  await writeFile(path.join(built, "index.html"), head('<link rel="stylesheet" href="assets/theme.css"><script src="https://example.com/far.js"></script>'));
-  await writeFile(path.join(demo, "index.html"), head('<script type="module">import "./card.js?v=1";</script>'));
+  // one shows it in a frame. A browser takes tags in upper case and an end tag with a
+  // space as well.
+  await writeFile(path.join(built, "index.html"), head('<LINK rel="stylesheet" href="assets/theme.css"><script src="https://example.com/far.js"></script>'));
+  await writeFile(path.join(demo, "index.html"), head('<SCRIPT type="module">import "./card.js?v=1";</Script >'));
   await writeFile(path.join(built, "faint.html"), clean("Load <code>&lt;script src=card.js&gt;</code>, which is card.js"));
-  await writeFile(path.join(built, "hook.html"), clean('<iframe src="demo/" title="The demo"></iframe>'));
+  await writeFile(path.join(built, "hook.html"), clean('<IFRAME src="demo/" title="The demo"></IFRAME>'));
   await writeFile(path.join(demo, "card.js"), 'import("./text/de.mjs"); import("./card.js");\n');
   await writeFile(path.join(demo, "text", "de.mjs"), "export default {};\n");
   // Built from pieces, a name shows nowhere: the file counts for every page.
