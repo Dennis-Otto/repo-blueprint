@@ -32888,8 +32888,11 @@ def test_every_kind_closes_an_issue_whose_fix_makes_no_release(
         "pull-requests": "read",
     }
     # Not after a failed run, nor after one by hand, which may be a dry run.
-    assert "github.event.workflow_run.conclusion == 'success'" in close["if"]
-    assert "github.event.workflow_run.event != 'workflow_dispatch'" in close["if"]
+    assert condition_of(close) == (
+        "!github.event.repository.fork && (github.event_name == 'workflow_dispatch' || "
+        "(github.event.workflow_run.conclusion == 'success' && "
+        "github.event.workflow_run.event != 'workflow_dispatch'))"
+    )
     step = step_named(close, "Close the issues whose every fix makes no release")
     assert step["env"]["DRY_RUN"] == "${{ inputs.dry_run || false }}"
     assert "unreleased-fixes" in step["run"]
@@ -33312,8 +33315,15 @@ def test_the_pictures_of_the_blueprint_renew_themselves_after_a_release() -> Non
     assert parsed["env"]["HEADLINE"] == "docs: renew the pictures"
     assert parsed["env"]["SCRIPT"] == "scripts/docs-pictures.sh"
     plan = job_in(parsed, "plan")
-    assert "github.repository == 'Dennis-Otto/repo-blueprint'" in condition_of(plan)
-    assert "github.event.workflow_run.event == 'push'" in condition_of(plan)
+    # By hand, or once the merge of a release pull request into main has released.
+    assert condition_of(plan) == (
+        "github.repository == 'Dennis-Otto/repo-blueprint' && ( "
+        "github.event_name == 'workflow_dispatch' || ( "
+        "github.event.workflow_run.conclusion == 'success' && "
+        "github.event.workflow_run.event == 'push' && "
+        "startsWith(github.event.workflow_run.head_commit.message, 'chore: release ')"
+        " ) )"
+    )
     assert '--script "$SCRIPT" --paths "$PATHS"' in scripts_of(plan)
     render = job_in(parsed, "render")
     assert 'bash "$SCRIPT"' in [step.get("run") for step in render["steps"]]
@@ -33923,8 +33933,11 @@ def test_the_report_of_the_taint_analysis_counts_from_either_try() -> None:
     assert check["outputs"]["taint"] == (
         "${{ steps.taint-again.outcome == 'success' && 'success' || steps.taint.outcome }}"
     )
-    assert "needs.check.outputs.taint == 'success'" in condition_of(
-        workflow_steps.job("ci-php.yml", "taint-report")
+    # It writes to code scanning, which the token of a pull request of a fork may not.
+    assert condition_of(workflow_steps.job("ci-php.yml", "taint-report")) == (
+        "!cancelled() && needs.check.outputs.taint == 'success' && "
+        "(github.event_name != 'pull_request' || "
+        "github.event.pull_request.head.repo.full_name == github.repository)"
     )
 
 
@@ -35224,7 +35237,20 @@ def test_a_container_image_is_built_in_isolation() -> None:
     assert [names.index(name) for name in order] == sorted(
         names.index(name) for name in order
     )
+    # The version, which the verification asks for, and the minor and the major version,
+    # which the action leaves out for a beta, as it does the tag latest: nothing here
+    # sets that one, whatever the version.
+    [meta] = steps_using(job, "docker/metadata-action")
+    assert meta["id"] == "meta"
+    assert meta["with"] == {
+        "images": "${{ env.IMAGE }}",
+        "tags": "".join(
+            f"type=semver,pattern={pattern},value=${{{{ inputs.version }}}}\n"
+            for pattern in ("{{version}}", "{{major}}.{{minor}}", "{{major}}")
+        ),
+    }
     push = step_named(job, "Build and push the image with SBOM and provenance")
+    assert push["with"]["tags"] == "${{ steps.meta.outputs.tags }}"
     assert push["uses"].startswith("docker/build-push-action@")
     assert push["with"]["platforms"] == "linux/amd64,linux/arm64"
     assert push["with"]["push"] is True
@@ -36923,9 +36949,9 @@ def test_a_beta_of_a_nextcloud_app_reaches_the_app_store_with_its_own_version(
     submit = script_of(delivery, "Submit the signed package of the public release")
     assert "nightly: false" in submit
     assert submit.index(PACKAGED_VERSION) < submit.index("curl ")
-    assert (
+    assert condition_of(job_in(flows["release.yml"], "github-action")) == (
+        "vars.PUBLISH_TO == 'github-action' && "
         "!contains(needs.release-please.outputs.tag, '-')"
-        in (job_in(flows["release.yml"], "github-action")["if"])
     )
     # The three read the version of the package alike, in the same words.
     assert PACKAGED_VERSION in script_of(build, check)
@@ -37545,6 +37571,48 @@ def test_an_npm_package_of_another_version_stops_the_release(tmp_path: Path) -> 
         "::error::The package that the build made has the version 1.2.3, not 1.3.0, "
         "so npm would take it for another release.\n"
     ) in done.stdout
+
+
+@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+@pytest.mark.parametrize(
+    ("tag", "channel"), [("v1.2.3", "latest"), ("v1.3.0-beta.2", "next")]
+)
+def test_npm_gives_a_beta_only_to_those_who_ask_for_it(
+    tmp_path: Path, tag: str, channel: str
+) -> None:
+    # npm install takes the tag latest: a beta there would reach every user, and an npm
+    # package can be taken back only within three days.
+    name = f"demo-{tag.removeprefix('v')}.tgz"
+    done = workflow_steps.run_step(
+        tmp_path,
+        "release.yml",
+        "npm",
+        "Publish the package of the release",
+        answers=[exact(f"release download {tag} --repo o/r --pattern *.tgz")],
+        env={"TAG": tag},
+        stubs={"npm": workflow_steps.recording("npm")},
+        # What the download brings.
+        files={name: "a package\n"},
+    )
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert done.stubbed == [
+        f"npm publish ./{name} --provenance --access public --tag {channel}"
+    ]
+
+
+def test_pypi_gets_the_wheel_and_the_sources_of_the_public_release() -> None:
+    # The verification compares both with PyPI, and the action uploads what is in dist/.
+    job = workflow_steps.job("release.yml", "pypi")
+    assert job["needs"] == ["release-please", "publish"]
+    assert job["permissions"] == {"contents": "read", "id-token": "write"}
+    assert script_of(job, "Download the packages of the release").strip() == (
+        'gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir dist'
+        " --pattern '*.whl' --pattern '*.tar.gz'"
+    )
+    [upload] = steps_using(job, "pypa/gh-action-pypi-publish")
+    assert "with" not in upload
+    assert job["steps"][-1] == upload
 
 
 def test_no_job_that_builds_a_release_takes_a_cache_of_npm() -> None:
@@ -38654,7 +38722,10 @@ def test_mutmut_mutates_the_code_of_every_kind_of_project(
 
 
 @pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
-def test_a_part_runs_the_mutants_of_its_code(tmp_path: Path) -> None:
+@pytest.mark.parametrize("status", [0, 124])
+def test_a_part_runs_the_mutants_of_its_code(tmp_path: Path, status: int) -> None:
+    # A part whose time ran out keeps what it reached: timeout ends with 124, which the
+    # step hands on to the one that keeps the results, and fails nothing itself.
     (tmp_path / "project").mkdir()
     calls = tmp_path / "calls"
 
@@ -38662,12 +38733,13 @@ def test_a_part_runs_the_mutants_of_its_code(tmp_path: Path) -> None:
         tmp_path,
         "Run the mutants against the tests",
         "python",
-        {"mutmut": 'printf "%s\\n" "$@" > "$CALLS"\n'},
+        {"mutmut": f'printf "%s\\n" "$@" > "$CALLS"\nexit {status}\n'},
         CALLS=calls.as_posix(),
         PATTERNS="demo.x_*\ndemo.xǁ*",
     )
 
     assert code == 0
+    assert (tmp_path / "env").read_text(encoding="utf-8") == f"status={status}\n"
     # Each name a word of its own, as mutmut run takes them.
     assert calls.read_text(encoding="utf-8").splitlines()[-2:] == [
         "demo.x_*",
@@ -38723,8 +38795,9 @@ def test_the_stats_of_mutmut_run_once_for_every_part() -> None:
     )
     # A part waits for the stats; Infection, which has none, doesn't.
     assert part["needs"] == ["plan", "stats"]
-    assert "(needs.stats.result == 'success' || needs.stats.result == 'skipped')" in (
-        condition_of(part)
+    assert condition_of(part) == (
+        "${{ !cancelled() && needs.plan.outputs.kind != '' && "
+        "(needs.stats.result == 'success' || needs.stats.result == 'skipped') }}"
     )
     # Stats that failed have said why, in one job: no part runs, and no report.
     assert "stats" in report["needs"]
@@ -39132,6 +39205,36 @@ def test_the_parts_and_the_report_hand_on_their_results() -> None:
         for key, job in workflow["jobs"].items()
         if "write" in values_of(job.get("permissions", {}))
     ] == ["issue"]
+
+
+@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+@pytest.mark.parametrize("previous", ["12", ""])
+def test_the_report_compares_with_the_last_full_run_that_passed(
+    tmp_path: Path, previous: str
+) -> None:
+    # A run that failed measured nothing, and one of a pull request a sample: the drop
+    # of the score that the issue names would be none.
+    listed = (
+        "run list --workflow mutation.yml --branch main --status success --limit 20"
+        " --json databaseId,event --jq"
+        ' [.[] | select(.event != "pull_request")][0].databaseId // empty'
+    )
+    fetch = "run download 12 --name mutation --dir "
+    done = workflow_steps.run_step(
+        tmp_path,
+        "mutation.yml",
+        "report",
+        "Fetch the score of the run before",
+        # An artifact that GitHub no longer has: the report then compares with none.
+        answers=[
+            exact(listed, f"{previous}\n"),
+            Answer(f"{re.escape(fetch)}.+/previous", code=1),
+        ],
+        env={"BRANCH": "main"},
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert len(done.called(re.escape(fetch))) == (1 if previous else 0)
 
 
 # The end of the output of Infection.
