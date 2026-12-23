@@ -411,7 +411,8 @@ def test_the_checks_run_on_windows_as_well(projects: dict[str, Path]) -> None:
         (ROOT / ".github/repository.toml").read_text(encoding="utf-8")
     )
     assert [job.get("name") for job in parse(windows)["jobs"].values()] == [
-        "check (Windows)"
+        "same files",
+        "check (Windows)",
     ]
     assert "check (Windows)" not in settings["branch"]["required_checks"]
     for project in projects.values():
@@ -559,8 +560,9 @@ def test_the_legs_of_the_variants_come_from_their_plan() -> None:
     assert step_in(plan, "Find the legs whose project the pull request changes")[
         "id"
     ] == ("legs")
-    # The merge commit of the pull request and the main it merges into, nothing more.
-    assert steps_using(plan, "actions/checkout")[0]["with"]["fetch-depth"] == 2
+    # The merge commit of the pull request, the main it merges into, and the release that
+    # the plan updates each project from (decision 1472).
+    assert steps_using(plan, "actions/checkout")[0]["with"]["fetch-depth"] == 0
 
 
 @pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")

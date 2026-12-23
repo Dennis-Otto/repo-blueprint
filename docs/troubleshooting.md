@@ -206,7 +206,9 @@ On Windows, create the environment with `py -3 -m venv %USERPROFILE%\.venvs\copi
 
 ## The release pull request has no checks
 
-**What you see:** the pull request `chore: release x.y.z` shows no checks, and the summary of the Release workflow says that the repository names no release app.
+**When all is well:** the pull request shows the row *checks of the release*, which says that they run once, before it merges. Turn auto-merge on, and they start within minutes, see [The checks run once, before it merges](features/releases.md#the-checks-run-once-before-it-merges).
+
+**What you see:** the pull request `chore: release x.y.z` shows no checks and no such row, and the summary of the Release workflow says that the repository names no release app.
 
 **Why:** without the release app, release-please keeps the release pull request with the token of the job, which starts no workflow, and only the release app may create and sign a release tag, so no release can be published.
 
@@ -216,7 +218,7 @@ On Windows, create the environment with `py -3 -m venv %USERPROFILE%\.venvs\copi
 2. Install the app on the repository, and merge the pull request.
 3. Start the Release workflow under *Actions → Release → Run workflow*, or merge the next pull request. It updates the release pull request as the app, and its checks start.
 
-When the token of the app fails, as for an app that isn't installed on the repository or a key that doesn't belong to it, the step that asks for the token fails, and the bot-health bot keeps an issue open until a run passes. A pull request whose checks didn't start for another reason starts them when a person closes and reopens it.
+When the token of the app fails, as for an app that isn't installed on the repository or a key that doesn't belong to it, the step that asks for the token fails, and the bot-health bot keeps an issue open until a run passes. Another pull request whose checks didn't start starts them when a person closes and reopens it; the release pull request starts them with auto-merge.
 
 ## app register doesn't go on
 

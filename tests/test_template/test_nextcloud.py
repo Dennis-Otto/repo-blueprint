@@ -1759,9 +1759,11 @@ def test_code_scanning_shows_the_paths_of_the_taint_analysis() -> None:
     assert "permissions" not in check
     report = job_in(parsed, "taint-report")
     assert report["name"] == "taint report (php)"
-    assert report["needs"] == "check"
+    # After a merge that repeats no check, the report of its pull request (decision 1472).
+    assert report["needs"] == ["same-files", "check"]
     assert condition_of(report) == (
-        "!cancelled() && needs.check.outputs.taint == 'success' &&"
+        "!cancelled() && (needs.check.outputs.taint == 'success' ||"
+        " needs.same-files.outputs.psalm-taint == 'true') &&"
         " (github.event_name != 'pull_request' ||"
         " github.event.pull_request.head.repo.full_name == github.repository)"
     )

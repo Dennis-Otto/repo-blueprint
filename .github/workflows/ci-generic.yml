@@ -25,10 +25,23 @@ env:
   GH_TELEMETRY: "false"
 
 jobs:
+  # After a merge, whether its pull request passed the check for the very same files: then
+  # nothing repeats it on main (decision 1472). In any doubt the check runs.
+  same-files:
+    name: same files
+    if: github.event_name == 'push' && github.repository != 'Dennis-Otto/repo-blueprint'
+    permissions:
+      actions: read
+      contents: read
+      issues: read
+      pull-requests: read
+    uses: ./.github/workflows/same-files.yml
+    with:
+      check: "check (generic)"
   check:
     name: check (generic)
-    # Not in the blueprint itself; generated repositories don't have this line.
-    if: github.repository != 'Dennis-Otto/repo-blueprint'
+    needs: same-files
+    if: ${{ !cancelled() && github.repository != 'Dennis-Otto/repo-blueprint' && needs.same-files.outputs.passed != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

@@ -728,12 +728,14 @@ def test_an_integration_is_validated_in_pull_requests_and_each_week_not_after_a_
     projects: dict[str, Path],
 ) -> None:
     # A merge holds the tree that its pull request was checked with, and this job keeps
-    # no baseline on main, unlike the tests, whose coverage a pull request is compared
-    # with (decision 0009).
+    # no baseline on main (decision 0009). The tests leave the merge out as well, once the
+    # look at the pull request handed on its coverage (decision 1472).
     ci = parse(workflows(projects["home-assistant"])["ci.yml"])
     assert set(ci["on"]) == {"push", "pull_request", "schedule", "workflow_dispatch"}
     assert condition_of(ci["jobs"]["home-assistant"]) == "github.event_name != 'push'"
-    assert "if" not in ci["jobs"]["check"]
+    assert condition_of(ci["jobs"]["check"]) == (
+        "${{ !cancelled() && needs.same-files.outputs.passed != 'true' }}"
+    )
 
 
 @pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")

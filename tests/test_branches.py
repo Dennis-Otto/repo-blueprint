@@ -234,6 +234,8 @@ class FakeGitHub:
         self.dispatched: list[Any] = []
         # The workflows of other bots that the bot started, with what it sent.
         self.started: list[tuple[str, Any]] = []
+        # The heads whose message says that no check runs for them.
+        self.waiting: set[str] = set()
         # The runs of the release bot, each with the time that GitHub created it.
         self.release_runs: list[dict[str, Any]] = []
         # How often GitHub still shows the old head after it took an update.
@@ -358,6 +360,13 @@ class FakeGitHub:
             return self.actions(method, path, body)
         if (method, path) == ("GET", own):
             return 200, {"default_branch": "main"}
+        found = re.fullmatch(rf"{own}/git/commits/([0-9a-f]{{40}})", path)
+        if method == "GET" and found:
+            waits = found[1] in self.waiting
+            message = "chore: write the changelog of 1.1.0"
+            return 200, {
+                "message": f"{message}\n\nLater. [skip ci]" if waits else message
+            }
         if (method, path) == ("GET", f"{own}/rules/branches/main?per_page=100"):
             signatures = (
                 [{"type": "required_signatures"}] if self.signature_rule else []
@@ -1016,6 +1025,63 @@ def test_a_dependency_release_that_the_release_bot_set_to_merge_is_up_to_date() 
     assert not any("/actions/" in path for _, path in github.calls)
 
 
+@pytest.mark.parametrize("behind", [0, 2])
+def test_turning_auto_merge_on_starts_the_checks_that_waited_for_it(
+    behind: int,
+) -> None:
+    # The release bot leaves the checks of its pull request out until it is about to
+    # merge (decision 1472): up to date, it has nothing to build anew, and without a new
+    # commit no check would ever start.
+    github = FakeGitHub(
+        pull(3, branch=RELEASE, enabled=LATER, checks=[]), pull(4, enabled=EARLY)
+    )
+    github.behind = {3: behind, 4: 1}
+    github.waiting = {head_of(3)}
+
+    summary, warnings = with_job(github)
+
+    assert warnings == []
+    assert github.started == [("release.yml", {"ref": "main"})]
+    # Its checks don't run yet, so it holds up nobody.
+    assert [number for number, _ in github.updated] == [4]
+    said = notes(summary)[3]
+    if behind:
+        assert said.endswith("builds it anew on `main`, and its checks run then.")
+    else:
+        assert said == (
+            "its checks waited for auto-merge: the bot started `release.yml`, which "
+            "starts them."
+        )
+
+
+def test_a_run_since_auto_merge_starts_the_checks_that_waited_alone() -> None:
+    github = FakeGitHub(pull(3, branch=RELEASE, enabled=LATER, checks=[]))
+    github.behind = {3: 0}
+    github.waiting = {head_of(3)}
+    github.release_runs = [a_release_run(LATEST)]
+
+    summary, _ = with_job(github)
+
+    assert github.started == []
+    assert notes(summary)[3] == (
+        "its checks waited for auto-merge: the run of `release.yml` that started since "
+        "auto-merge was turned on starts them."
+    )
+
+
+def test_a_person_starts_the_checks_of_a_release_that_wait() -> None:
+    github = FakeGitHub(pull(3, branch=RELEASE, checks=[]))
+    github.behind = {3: 0}
+    github.waiting = {head_of(3)}
+
+    summary, _ = bot(github)
+
+    assert notes(summary)[3] == (
+        "its checks waited for auto-merge: start `release.yml` on `main`, which starts "
+        "them."
+    )
+
+
 def test_a_release_whose_checks_run_on_the_current_main_is_the_one_in_flight() -> None:
     # The bot brought the next one up to date three times while the checks of the release
     # homedarts-for-autodarts#943 ran: whichever merged first threw the checks of the
@@ -1080,7 +1146,7 @@ def test_a_person_starts_the_release_bot_for_a_release_behind_main() -> None:
     assert github.updated == []
     assert notes(summary)[3] == (
         "1 commit behind `main`: start `release.yml` on `main`, which builds it anew on "
-        "it."
+        "`main`."
     )
 
 

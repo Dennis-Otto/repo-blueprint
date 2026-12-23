@@ -1,6 +1,6 @@
 # The release pull request is rebuilt once before it merges
 
-- Status: accepted, amended by [1444](1444-the-branch-bot-waits-for-a-gate-that-hasnt-reported-and-for-the-release.md), with which the bot brings no other pull request up to date while the checks of the release run on the current `main`
+- Status: accepted, amended by [1444](1444-the-branch-bot-waits-for-a-gate-that-hasnt-reported-and-for-the-release.md), with which the bot brings no other pull request up to date while the checks of the release run on the current `main`, and by [1472](1472-the-checks-run-once-for-a-release-and-once-for-a-merge.md), with which the checks of the release pull request run only when it is about to merge
 - Date: 2026-11-17
 - Amends [0003](0003-curated-changelog.md) and [0033](0033-schedules-are-only-a-safety-net.md)
 

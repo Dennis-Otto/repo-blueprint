@@ -122,10 +122,13 @@ def collect(api: Api, repo: str, since: datetime, until: datetime) -> Week:
     failed = f"{actions}/runs?branch=main&status=failure&created={created}"
     week.failed = len(runs_of_main(api, failed))
     ci = ci_workflow(workflow_files(api, repo))
+    # Of the pull requests, which wait for it: a push to main mostly repeats nothing
+    # and ends in seconds (decision 1472).
     passed = (
-        f"{actions}/workflows/{ci}/runs?branch=main&status=success&created={created}"
+        f"{actions}/workflows/{ci}/runs?event=pull_request&status=success"
+        f"&created={created}&per_page=100"
     )
-    week.ci_minutes = median_minutes(runs_of_main(api, passed))
+    week.ci_minutes = median_minutes(api.get_all(passed))
     return week
 
 

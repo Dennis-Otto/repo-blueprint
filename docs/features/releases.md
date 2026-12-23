@@ -48,15 +48,23 @@ An override, `Release-As:` and `BREAKING CHANGE:` count only in a pull request o
 
 When the release pull request is rebuilt on `main` ([decision 0175](../decisions/0175-the-release-pull-request-is-rebuilt-once-before-it-merges.md)):
 
-- **At once,** after a merge that changes its notes, such as a `feat`, a `fix` or a `perf`.
+- **At once,** after a merge that changes its notes, such as a `feat`, a `fix` or a `perf`. Its checks wait all the same, see below.
 - **Later,** after a merge that changes nothing that it releases, such as `docs`, `chore`, `ci` or `test`. The pull request then stays behind `main`, which holds up nothing: its changelog still takes in the fragments of `main` in every run, and the summary of the branch bot shows it as one that waits for its rebuild.
 - **Once before it merges:** when auto-merge is on for it, in the daily run and in a run by hand. When you turn auto-merge on while it is behind, the branch bot starts the release bot within minutes. It merges one round of checks later, about 15 to 25 minutes.
 
 Without this, every merge of a day started each of its checks again for a release that stayed the same. Pressing *Update branch* on it can only bring in changes that no notes list.
 
+### The checks run once, before it merges
+
+The release pull request collects the merges of a day and merges once, so its checks run once as well ([decision 1472](../decisions/1472-the-checks-run-once-for-a-release-and-once-for-a-merge.md)). Until then, its last commit starts none, and the row *checks of the release* on it says why.
+
+- **What starts them:** auto-merge turned on for it, the daily run, and a run of the workflow *Release* that you start by hand. With auto-merge, they start within minutes, and the release merges once they pass.
+- **Nothing merges it without them:** the required checks are missing until then, and GitHub refuses the merge of a person, of auto-merge and of the API alike. Where no rule of `main` requires a check, as in a private repository on a free plan, the checks run at once.
+- **Where you merge the releases yourself,** with `RELEASE_MERGE = "maintainer"`, the daily run starts them once a day, so that you find a release that is ready to merge.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/diagrams/when-the-release-pull-request-is-rebuilt.dark.svg">
-  <img src="../images/diagrams/when-the-release-pull-request-is-rebuilt.svg" alt="When the release pull request is rebuilt: A merge into main starts the release bot. A merge that changes the notes of the release pull request, such as a feat, a fix or a perf, has release-please rebuild it on main at once. A merge that changes nothing that it releases, such as docs, chore, ci or test, rebuilds it only when auto-merge is on for it; otherwise it stays behind main, which holds up nothing. Once you turn auto-merge on, the branch bot starts the release bot, unless a run of it that came since still runs. The daily run, which also turns auto-merge on for a release of dependency updates, and a run by hand rebuild it as well. Rebuilt on main, its checks run, and it merges once they pass. The branch bot never updates its branch.">
+  <img src="../images/diagrams/when-the-release-pull-request-is-rebuilt.svg" alt="When the release pull request is rebuilt: A merge into main starts the release bot. While auto-merge is off for the release pull request, a merge that changes its notes, such as a feat, a fix or a perf, has release-please rebuild it on main, and its checks wait. A merge that changes nothing that it releases, such as docs, chore, ci or test, leaves it as it is, behind main, which holds up nothing. Once you turn auto-merge on, the branch bot starts the release bot, unless a run of it that came since still runs. The daily run and a run that you start by hand start the checks as well. Rebuilt on main, its checks run once, and it merges when they pass. While auto-merge is on, every merge rebuilds it at once. The branch bot never updates its branch.">
 </picture>
 
 ### Once a day

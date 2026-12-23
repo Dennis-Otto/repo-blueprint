@@ -88,8 +88,17 @@ rules:
     ignore:
       # The test run of the action uses it the way its documentation shows, ./
       - action-test.yml
-      # The release workflow calls the release verification, and the Next runner
-      # workflow the Variants, with ./, because actionlint doesn't know the
-      # self-repository syntax $/ yet.
+      # The release workflow calls the release verification, the Next runner workflow
+      # the Variants, and the checks that run on main the look whether they have to,
+      # with ./, because actionlint doesn't know the self-repository syntax $/ yet.
       - release.yml
       - next-runner.yml
+      - ci.yml
+      - ci-container.yml
+      - ci-generic.yml
+      - ci-github-action.yml
+      - ci-home-assistant.yml
+      - ci-node.yml
+      - ci-php.yml
+      - ci-python.yml
+      - windows.yml

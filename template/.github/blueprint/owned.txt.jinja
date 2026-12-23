@@ -71,8 +71,10 @@
 .github/blueprint/ownership.py
 .github/blueprint/pages.py
 .github/blueprint/pr_report.py
+.github/blueprint/release_checks.py
 .github/blueprint/renovate_fix.py
 .github/blueprint/ruff.toml
+.github/blueprint/same_files.py
 .github/blueprint/screenshots.py
 .github/blueprint/settings.py
 .github/blueprint/site_check.py
@@ -198,6 +200,7 @@
 [%- if renovate_runner == 'self' %]
 .github/workflows/renovate.yml
 [%- endif %]
+.github/workflows/same-files.yml
 .github/workflows/sbom.yml
 .github/workflows/scorecard.yml
 .github/workflows/screenshot-bot.yml

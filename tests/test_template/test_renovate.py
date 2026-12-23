@@ -413,9 +413,7 @@ def test_a_project_can_release_once_a_day_as_the_blueprint_does(
     # The release bot of every project reads the variable, and its daily run comes
     # at the hour of the blueprint's, in the minute of the project's slot.
     text = (projects[kind] / ".github/workflows/release.yml").read_text("utf-8")
-    merge = step_named(
-        text, "Merge a release of dependency updates once its checks pass"
-    )
+    merge = step_named(text, "Decide whether the release merges itself")
     assert merge["env"]["RELEASE_MERGE"] == "${{ vars.RELEASE_MERGE }}"
     assert '--merge "$RELEASE_MERGE"' in merge["run"]
     (cron,) = triggers(text)["schedule"]

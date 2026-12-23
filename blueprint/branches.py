@@ -45,9 +45,11 @@ main* still hold for that merge (decision 0157).
 The release pull request takes no place in the line, as only the release bot builds
 its branch: a merge that changes nothing that it releases, such as docs or chore,
 leaves it behind until auto-merge is turned on for it, and then the bot starts the
-release bot, which builds it anew on the default branch (decision 0175). While its
-checks run on the current default branch, it is the one in flight all the same, as its
-merge leaves every other one behind, and a merge before it has it built anew.
+release bot, which builds it anew on the default branch (decision 0175). Its checks wait
+until then as well, also where it is up to date: the last commit says so, and the release
+bot starts them with a new one (decision 1472). While its checks run on the current
+default branch, it is the one in flight all the same, as its merge leaves every other one
+behind, and a merge before it has it built anew.
 
 A pull request of Renovate whose rule turns GitHub's auto-merge off with
 platformAutomerge: false, such as an image whose test is no required check, Renovate
@@ -110,6 +112,10 @@ WORKFLOWS_AFTER = " its checks then run, and auto-merge merges it once they pass
 # other one, which the bot starts when auto-merge is turned on (decision 0175).
 RELEASE_BRANCH = "release-please--"
 RELEASE_WORKFLOW = "release.yml"
+# The words at which GitHub starts no run of the events push and pull_request for a
+# commit. The release bot ends the last commit of its pull request with them until the
+# release is about to merge, so that its checks run once (decision 1472).
+NO_RUNS = "[skip ci]"
 # Renovate builds a branch of its own that conflicts with the default branch anew.
 RENOVATE_BRANCH = "renovate/"
 # What the description of a pull request of Renovate says of its automerge, in the
@@ -244,6 +250,11 @@ STATUS_STATES = {
     "FAILURE": State.FAILED,
     "ERROR": State.FAILED,
 }
+
+
+def checks_wait(message: str) -> bool:
+    """Whether GitHub starts no check for a commit with this message."""
+    return NO_RUNS in message
 
 
 def state_of(entry: Mapping[str, Json]) -> State:
@@ -907,15 +918,16 @@ class Line:
         bot builds its branch, anew on base, and the bot never updates it, which would
         bring in changes that its notes don't list. A merge that changes its notes
         rebuilds it at once; for any other, every run of the release bot rebuilds it
-        once auto-merge is on for it (decision 0175). Turning auto-merge on starts no
-        such run, so the bot starts one with the token of the job, unless one that was
-        created since then hasn't ended yet, such as the run for a merge. It counts
-        with the line all the same: behind base, it can't merge, and once rebuilt, its
-        checks run and it merges like any other, so it is in flight while they do.
-        Outside of a job, a person starts it."""
+        once auto-merge is on for it (decision 0175), and gives one that is up to date
+        the commit that starts its checks, if they waited (decision 1472). Turning
+        auto-merge on starts no such run, so the bot starts one with the token of the
+        job, unless one that was created since then hasn't ended yet, such as the run
+        for a merge. It counts with the line all the same: behind base, it can't merge,
+        and once rebuilt, its checks run and it merges like any other, so it is in
+        flight while they do. Outside of a job, a person starts it."""
         base = code(self.base)
         behind = self.commits_behind(pull)
-        if behind == 0:
+        if behind == 0 and not self.waits_for_checks(pull):
             self.releases.append(pull)
             self.note(
                 pull,
@@ -923,29 +935,31 @@ class Line:
                 "merges it once its checks pass.",
             )
             return
-        was = f"{plural(behind, 'commit')} behind {base}"
+        was, does, then = "its checks waited for auto-merge", "starts them", ""
+        if behind:
+            was = f"{plural(behind, 'commit')} behind {base}"
+            does, then = f"builds it anew on {base}", ", and its checks run then"
         workflow = code(RELEASE_WORKFLOW)
         if self.job is None:
-            self.note(
-                pull, f"{was}: start {workflow} on {base}, which builds it anew on it."
-            )
+            self.note(pull, f"{was}: start {workflow} on {base}, which {does}.")
             return
         if self.release_running_since(pull.enabled_at or NO_TIME):
             self.note(
                 pull,
                 f"{was}: the run of {workflow} that started since auto-merge was "
-                f"turned on builds it anew on {base}.",
+                f"turned on {does}.",
             )
             return
         self.job.api.post(
             f"repos/{self.repo}/actions/workflows/{RELEASE_WORKFLOW}/dispatches",
             {"ref": self.base},
         )
-        self.note(
-            pull,
-            f"{was}: the bot started {workflow}, which builds it anew on {base}, and "
-            "its checks run then.",
-        )
+        self.note(pull, f"{was}: the bot started {workflow}, which {does}{then}.")
+
+    def waits_for_checks(self, pull: Pull) -> bool:
+        """Whether the last commit of the release pull request starts no check."""
+        commit = self.api.get(f"repos/{self.repo}/git/commits/{pull.head}") or {}
+        return checks_wait(str(commit.get("message") or ""))
 
     def release_running_since(self, since: str) -> bool:
         """Whether a run of the release bot that was created at since or later hasn't

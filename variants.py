@@ -11,7 +11,11 @@ same to the byte: the commit that the pull request merges into passed it already
         legs whose project differs and why, and the others and why not. Every leg
         runs when REF changes what every leg runs with, the files of EVERY_LEG, and
         when a project fails to render, since nothing then shows which ones it
-        concerns; an adopted leg runs when its answers change.
+        concerns; an adopted leg runs when its answers change. The update of a kind
+        doesn't run either when it gives the project of the new repository of the kind
+        to the byte, which has a leg of its own: the plan updates each such project from
+        the latest release itself, and any difference, conflict or failure leaves it to
+        the leg (decision 1472).
     python3 variants.py
         names every leg, for a run on a schedule, by hand or of the Next runner
         workflow, since the tools and the runners move on their own.
@@ -33,7 +37,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -68,8 +72,13 @@ EVERY_RUN = (
     "move on their own"
 )
 SAME = "their project stays the same to the byte"
-# Copier's own line, which names the folder of the copy of each commit here.
-SOURCE_LINE = b"_src_path: "
+UPDATED = (
+    "its update from {latest} gives the project of `{new}` to the byte, which that leg "
+    "checks"
+)
+# Copier's own lines, which name the folder of the copy of each commit here, and the
+# commit, which a plain copy doesn't have.
+OWN_LINES = (b"_src_path: ", b"_commit: ")
 # The file of a project: whether it is executable, and a hash of its content.
 Files = dict[str, tuple[bool, str]]
 # The answers on the command line of Copier, relative to a copy of the blueprint.
@@ -182,17 +191,16 @@ def extract(root: Path, ref: str, folder: Path) -> None:
 
 
 def files_of(project: Path) -> Files:
-    """Each file of a project, but the place that its answers name for the template."""
+    """Each file of a project but those of Git, and but the place and the commit that its
+    answers name for the template."""
     found: Files = {}
     for path in project.rglob("*"):
-        if path.is_file():
+        if path.is_file() and ".git" not in path.relative_to(project).parts:
             data = path.read_bytes()
             name = path.relative_to(project).as_posix()
             if name == ANSWERS_FILE:
                 data = b"\n".join(
-                    line
-                    for line in data.split(b"\n")
-                    if not line.startswith(SOURCE_LINE)
+                    line for line in data.split(b"\n") if not line.startswith(OWN_LINES)
                 )
             executable = bool(path.stat().st_mode & 0o100)
             found[name] = (executable, hashlib.sha256(data).hexdigest())
@@ -238,6 +246,71 @@ def projects(
             enumerate(renders),
         )
         return dict(zip(renders, made, strict=True))
+
+
+def latest_release(root: Path, head: str) -> str:
+    """The release that a repository updates from: the last one before head, as the leg
+    of an update takes it, without the betas."""
+    latest = ("--abbrev=0", "--match", "v[0-9]*", "--exclude", "*-*", f"{head}^")
+    return git(root, "describe", "--tags", *latest).strip()
+
+
+def update(root: Path, head: str, latest: str, answers: Answers, folder: Path) -> Files:
+    """The project of a repository made from the latest release and updated to head, as
+    the leg of an update makes it, and as the blueprint bot does."""
+    project = folder / "variant"
+    copier = (sys.executable, "-m", "copier")
+    tool = (sys.executable, ".github/blueprint.py", "migrate")
+    source = ("--vcs-ref", latest, *answers, root.as_posix(), project.as_posix())
+    run(root, *copier, "copy", "--quiet", "--defaults", *source)
+    git(project, "init", "--quiet")
+    git(project, "add", "--all")
+    who = ("-c", "user.name=Variants", "-c", "user.email=variants@example.org")
+    git(project, *who, "commit", "--quiet", "--message", "chore: start")
+    owned = folder / "owned.txt"
+    owned.write_bytes((project / ".github/blueprint/owned.txt").read_bytes())
+    how = ("--defaults", "--conflict", "inline", "--vcs-ref", head)
+    run(project, *copier, "update", "--quiet", *how)
+    run(project, *tool, "--since", owned.as_posix())
+    run(project, *tool, "--fix")
+    return files_of(project)
+
+
+def same_as_new(
+    root: Path, head: str, legs: Sequence[Leg], new: Mapping[Answers, Files], work: Path
+) -> dict[Leg, str]:
+    """The legs of updates that would check the project of a new repository once more,
+    each with why it doesn't run. An update that fails here is left to its leg."""
+    names = {answers_of(leg): leg.name for leg in legs if leg.start == "new"}
+    compared = [
+        leg for leg in legs if leg.start == "update" and answers_of(leg) in names
+    ]
+    if not compared:
+        return {}
+    try:
+        commit = git(root, "rev-parse", head).strip()
+        latest = latest_release(root, commit)
+    except Failed as error:
+        print(f"Every update runs, without a release: {error}", file=sys.stderr)
+        return {}
+
+    def gives_the_same(leg: Leg) -> bool:
+        answers = answers_of(leg)
+        try:
+            made = update(root, commit, latest, answers, work / leg.kind)
+        except (Failed, OSError) as error:
+            said = f"The update of {leg.kind} is left to its leg: {error}"
+            print(said, file=sys.stderr)
+            return False
+        return made == new[answers]
+
+    with ThreadPoolExecutor(max_workers=os.cpu_count()) as pool:
+        same = list(pool.map(gives_the_same, compared))
+    return {
+        leg: UPDATED.format(latest=latest, new=names[answers_of(leg)])
+        for leg, equal in zip(compared, same, strict=True)
+        if equal
+    }
 
 
 def changed_in(project_before: Files, project_after: Files) -> list[str]:
@@ -295,7 +368,14 @@ def decide(root: Path, head: str, base: str | None, work: Path) -> list[Decision
             decisions.append(Decision(leg, why))
         else:
             decisions.append(Decision(leg, SAME, runs=False))
-    return decisions
+    running = [decision.leg for decision in decisions if decision.runs]
+    same = same_as_new(root, head, running, after, work / "updates")
+    return [
+        Decision(decision.leg, same[decision.leg], runs=False)
+        if decision.leg in same
+        else decision
+        for decision in decisions
+    ]
 
 
 def outputs(decisions: Iterable[Decision]) -> str:

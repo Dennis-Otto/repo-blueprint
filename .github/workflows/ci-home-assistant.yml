@@ -29,10 +29,24 @@ env:
   NPM_CONFIG_FETCH_TIMEOUT: "30000"
 
 jobs:
+  # After a merge, whether its pull request passed the check for the very same files: then
+  # nothing repeats it on main (decision 1472). In any doubt the check runs.
+  same-files:
+    name: same files
+    if: github.event_name == 'push' && github.repository != 'Dennis-Otto/repo-blueprint'
+    permissions:
+      actions: read
+      contents: read
+      issues: read
+      pull-requests: read
+    uses: ./.github/workflows/same-files.yml
+    with:
+      check: "check (home-assistant)"
+      artifacts: coverage
   check:
     name: check (home-assistant)
-    # Not in the blueprint itself; generated repositories don't have this line.
-    if: github.repository != 'Dennis-Otto/repo-blueprint'
+    needs: same-files
+    if: ${{ !cancelled() && github.repository != 'Dennis-Otto/repo-blueprint' && needs.same-files.outputs.passed != 'true' }}
     runs-on: ubuntu-24.04
     # A few times its longest run, so that a run that hangs ends early; a step that
     # installs, builds or downloads ends after five minutes.

@@ -12,7 +12,7 @@ flowchart TB
     required["Required checks and analyses<br>tests · lint · docs · CodeQL · zizmor<br>dependency review · secret scan<br>fuzzing of a change of the Python code"]
     scanners["Scanners of what it changes<br>lock files: OSV-Scanner<br>documents: links"]
     main["main"]
-    baseline["What keeps a baseline or publishes<br>tests with coverage<br>CodeQL · zizmor · OSV-Scanner · Scorecard<br>website · release · branch bot"]
+    baseline["What keeps a baseline or publishes<br>the coverage of the pull request<br>CodeQL · zizmor · OSV-Scanner · Scorecard<br>website · release · branch bot"]
     weekly["Lint and the CI, for what no commit changes<br>Scanners in full · fuzzing for 25 minutes<br>secret scan of the whole history · SBOM<br>three times: newest Python and Node,<br>newest and oldest PHP"]
 
     pr --> required

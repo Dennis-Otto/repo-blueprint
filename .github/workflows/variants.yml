@@ -84,8 +84,9 @@ jobs:
       !startsWith(github.head_ref, 'release-please--') ||
       github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ${{ inputs.runner || 'ubuntu-24.04' }}
-    # A few times its longest run, so that a run that hangs ends early.
-    timeout-minutes: 10
+    # A few times its longest run, so that a run that hangs ends early: it also updates
+    # the project of each kind that the pull request changes (decision 1472).
+    timeout-minutes: 15
     outputs:
       matrix: ${{ steps.legs.outputs.matrix }}
       run: ${{ steps.legs.outputs.run }}
@@ -95,10 +96,11 @@ jobs:
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: audit
-      # The merge commit of a pull request and the main it merges into.
+      # The merge commit of a pull request, the main it merges into, and every tag, for
+      # the latest release.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 2
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         timeout-minutes: 5
@@ -133,9 +135,11 @@ jobs:
         run: uv pip install --system --require-hashes -r requirements-dev.txt
       # Only a pull request names a base. A run on a schedule, by hand or of the Next
       # runner workflow, which names a runner, runs every leg.
+      # An update that gives the project of a new repository to the byte has no leg: the
+      # leg of the new repository checks that very project.
       - name: Find the legs whose project the pull request changes
         id: legs
-        timeout-minutes: 5
+        timeout-minutes: 10
         env:
           BASE: ${{ github.event_name == 'pull_request' && !inputs.runner && 'HEAD^1' || '' }}
         run: python3 variants.py ${BASE:+--base "$BASE"}

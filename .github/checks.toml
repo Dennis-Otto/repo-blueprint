@@ -881,7 +881,9 @@ a file of `tests/answers/` can't be read or names none, or the step that install
 Copier failed. When that step failed, a download failed or hung until the step ran out
 of its time: that usually passes when the job runs again, which the flaky-test bot does
 once by itself. A project that fails to render doesn't fail the plan: every leg runs
-then, and its log names the project."""
+then, and its log names the project. An update from the latest release that fails or
+gives other files than a new repository doesn't fail it either: its leg runs and shows
+why."""
 why = """No leg of the Variants starts without the plan, so the required check `variants`
 fails with it, rather than count the skipped legs as passed."""
 fix = """Run the plan on your machine, for the commits of the pull request. It names what it

@@ -1,6 +1,6 @@
 # A pull request runs only the Variants whose project it changes
 
-- Status: accepted
+- Status: accepted, amended by [1472](1472-the-checks-run-once-for-a-release-and-once-for-a-merge.md), with which an update that gives the project of a new repository has no leg either
 - Date: 2026-11-01
 
 ## Context

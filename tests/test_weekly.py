@@ -127,7 +127,7 @@ ROUTES: dict[str, tuple[int, Any]] = {
             ],
         },
     ),
-    f"repos/Dennis-Otto/demo/actions/workflows/ci-python.yml/runs?branch=main&status=success&created={CREATED}&exclude_pull_requests=true&per_page=100": (
+    f"repos/Dennis-Otto/demo/actions/workflows/ci-python.yml/runs?event=pull_request&status=success&created={CREATED}&per_page=100": (
         200,
         {
             "workflow_runs": [
@@ -144,12 +144,6 @@ ROUTES: dict[str, tuple[int, Any]] = {
                     "updated_at": "2026-10-08T10:08:00Z",
                 },
                 {"run_started_at": None, "updated_at": "2026-10-08T10:08:00Z"},
-                # A pull request from the main of a fork runs on a branch of that name.
-                {
-                    "event": "pull_request",
-                    "run_started_at": "2026-10-08T11:00:00Z",
-                    "updated_at": "2026-10-08T12:00:00Z",
-                },
             ]
         },
     ),
