@@ -975,6 +975,8 @@ def test_only_a_run_of_release_that_published_a_release_starts_its_followers() -
     assert config["releases"] == {
         "close_with_release": True,
         "sweep_after_release_workflow": False,
+        # Nothing on an issue that only maintainers and bots take part in.
+        "comment_on_own_issues": False,
     }
     # The sweep that the job starts is the one that closes the fixed issues: not a
     # dry run, and only after a final release, as the issue assistant closes none

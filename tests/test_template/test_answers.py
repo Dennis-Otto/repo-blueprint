@@ -847,7 +847,7 @@ ISSUE_ASSISTANT_UNRELEASED = (
 
 # The keys at the end of config.toml with which install writes Issue lifecycle without
 # its start after every run of Release, as the release starts the sweep itself
-# (decision 0182), Findings for the scans of main alone, as After the checks
+# (decision 0182), without comments on the issues of the maintainers alone, Findings for the scans of main alone, as After the checks
 # dismisses the accepted alerts of a pull request (decision 1043), and Issue assistant
 # with the last job that starts Bot health after a failure (decision 0176); they came
 # after 1.18.3 as well.
@@ -856,6 +856,11 @@ ISSUE_ASSISTANT_SWEEP = (
     "# release, so Issue lifecycle doesn't follow the end of every run of Release, most\n"
     "# of which publish nothing (decision 0182 of the blueprint).\n"
     "sweep_after_release_workflow = false\n"
+    "# An issue that only maintainers and bots take part in gets no comment of the fix and of\n"
+    "# the release: its label, its milestone and the closing say it already. As soon as\n"
+    "# somebody else writes, reacts or is mentioned, the comments come. With true, they\n"
+    "# always do.\n"
+    "comment_on_own_issues = false\n"
     "\n"
     "[findings]\n"
     "# After the scan of a pull request, a job of After the checks dismisses its accepted\n"

@@ -99,6 +99,7 @@ Die Prüfung ist ein eigener Lauf, *Release verification*, den der Release-Bot s
 - **Screenshots** rendert die Bilder der neuen Version, aber nicht nach einer Beta und nicht, wo das Repository kein `scripts/screenshots.sh` hat.
 - **Ein Aufruf, an dem GitHub dreimal scheitert,** ist eine Warnung, und das Release bleibt grün: Der morgendliche Durchlauf von *Issue lifecycle* und der wöchentliche Lauf von *Screenshots* holen es nach.
 - **Einmal:** *Issue lifecycle* folgt nicht mehr dem Ende jedes Laufs von *Release*. `config.toml` des Issue-Assistenten setzt `sweep_after_release_workflow = false` unter `[releases]`, also schreibt sein `install` die `issue-lifecycle.yml` ohne diesen Start, und ein Release geht die Issues einmal durch ([Entscheidung 0182](../decisions/0182-only-the-release-starts-the-sweep-after-a-release.md)).
+- **Leise für dich:** Ein Issue, an dem nur Maintainer und Bots beteiligt sind, schließt ohne Kommentar, denn sein Label, sein Meilenstein und das Schließen sagen dasselbe. `comment_on_own_issues = true` unter `[releases]` bringt die Kommentare zurück.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/diagrams/what-starts-after-a-release.de.dark.svg">
