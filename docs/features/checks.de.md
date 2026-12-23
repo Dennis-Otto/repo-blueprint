@@ -6,6 +6,7 @@ Was in jedem Pull Request und auf `main` läuft, wie lange es dauert und wie sic
 
 `scripts/check.sh` läuft bei jeder Änderung, auf deinem Rechner wie in der CI: die Tests mit voller Abdeckung, die Typen, das Lint und der Paketbau, mit den Werkzeugen der Art des Projekts.
 
+- **Die Werkzeuge** kommen zuerst: Fehlt eines, das die Art braucht, hält das Skript sofort an und nennt die Befehle, die es einrichten. Die eines Python-Projekts findet es von selbst in `.venv`, und was nur manche Prüfungen brauchen, etwa Docker oder ShellCheck, überlässt es ohne sie der CI.
 - **Die Tests** laufen in Python-Projekten auf jedem Kern. Auf einem Linux-Runner mit mindestens 4 GB frei liegen ihre temporären Ordner im Arbeitsspeicher, einem anderen Dateisystem als der Checkout; `--basetemp` in den `addopts` von pytest in `pyproject.toml` nennt stattdessen einen Ordner auf der Platte.
 - **Die Textdateien** brauchen einen Durchgang von etwa einer Sekunde für Hunderte Dateien, auch unter Windows, und ein Konfliktmarker, den ein Merge zurückließ, lässt ihn scheitern.
 - **Das Markdown** jedes Dokuments folgt den Regeln von markdownlint, auf deinem Rechner mit Node oder Docker; die CI überlässt es der Prüfung *lint*.

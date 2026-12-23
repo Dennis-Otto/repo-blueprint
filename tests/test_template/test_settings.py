@@ -20,6 +20,7 @@ import workflow_steps
 from shared import (
     blueprint_environment,
     load_yaml,
+    set_up_of,
 )
 from shell import BASH
 from workflow_steps import (
@@ -646,10 +647,7 @@ def test_the_versions_agree(projects: dict[str, Path], kind: str) -> None:
 def version_step(check: str) -> str:
     """The set-up of scripts/check.sh and its step Version."""
     start = check.index('step "Version"')
-    return (
-        check[: check.index('step "Text files"')]
-        + check[start : check.index('step "Git hooks"', start)]
-    )
+    return set_up_of(check) + check[start : check.index('step "Git hooks"', start)]
 
 
 @pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")

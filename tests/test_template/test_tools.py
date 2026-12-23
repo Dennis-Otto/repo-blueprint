@@ -19,6 +19,7 @@ import pytest
 import workflow_steps
 from shared import (
     git_environment,
+    set_up_of,
 )
 from shell import BASH
 from workflow_steps import (
@@ -47,6 +48,7 @@ from test_template.rendering import (
     answers_of,
     biome_of,
     fields_of,
+    path_without,
     paths_of,
     render,
     run_the_steps,
@@ -1627,19 +1629,36 @@ chmod +x "$3/node_modules/.bin/biome"
             0,
             [
                 "info",
+                "buildx version",
+                "info",
                 "build --tag demo-project:check .",
                 "run --rm demo-project:check --self-test",
             ],
             "\n== Self-test of the image\n",
         ),
-        ('[[ "$1" != build ]] || exit 1', False, 1, ["info", "build"], "== Image\n"),
+        (
+            '[[ "$1" != build ]] || exit 1',
+            False,
+            1,
+            ["info", "buildx version", "info", "build"],
+            "== Image\n",
+        ),
         ('[[ "$1" != run ]] || exit 3', True, 3, ["info", "build", "run"], ""),
+        # The Docker of Ubuntu without its builder, which knows no COPY --chmod.
+        (
+            '[[ "$1" != buildx ]] || exit 1',
+            False,
+            0,
+            ["info", "buildx version"],
+            "have as the package docker-buildx; the CI builds the image and runs its"
+            " self-test.\n",
+        ),
         # No engine that runs, such as a Docker Desktop that nobody has started.
         (
             "exit 1",
             False,
             0,
-            ["info"],
+            ["info", "info"],
             "Docker is not installed or doesn't run here; the CI builds the image and"
             " runs its self-test.\n",
         ),
@@ -1651,7 +1670,14 @@ chmod +x "$3/node_modules/.bin/biome"
             "Building the image needs Docker, which doesn't run on this runner.\n",
         ),
     ],
-    ids=["passes", "no build", "self-test fails", "no Docker", "no Docker in the CI"],
+    ids=[
+        "passes",
+        "no build",
+        "self-test fails",
+        "no builder",
+        "no Docker",
+        "no Docker in the CI",
+    ],
 )
 def test_a_container_builds_its_image_and_runs_its_self_test(
     projects: dict[str, Path],
@@ -1665,7 +1691,7 @@ def test_a_container_builds_its_image_and_runs_its_self_test(
     check = (projects["container"] / "scripts/check.sh").read_text(encoding="utf-8")
     start = check.index('step "Image"')
     end = check.index("\n# The tests of the accessibility check", start)
-    script = check[: check.index('step "Text files"')] + check[start:end]
+    script = set_up_of(check) + check[start:end]
     repository = tmp_path / "repository"
     subprocess.run(["git", "init", "--quiet", str(repository)], check=True)
     stubs = tmp_path / "stubs"
@@ -1691,9 +1717,32 @@ def test_a_container_builds_its_image_and_runs_its_self_test(
 
 
 @pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
-@pytest.mark.parametrize("locked", [True, False])
+@pytest.mark.parametrize(
+    ("npm", "code", "said"),
+    [
+        ("echo 'up to date'", 0, ""),
+        ("echo 'npm error Missing: x@1.0.0 from lock file' >&2\nexit 1", 1, None),
+        # npm passes an optional package over whose download failed, without a word.
+        (
+            "echo 'add @typescript/typescript-linux-x64 7.0.2'",
+            1,
+            "add @typescript/typescript-linux-x64 7.0.2\nnode_modules lacks these"
+            " packages of package-lock.json: npm ci --ignore-scripts installs them.\n",
+        ),
+        # A pull moved the lock file since the last install: only a word, as the CI
+        # installs what the lock file has.
+        (
+            "echo 'change left-pad 1.0.0 => 1.1.0'",
+            0,
+            "change left-pad 1.0.0 => 1.1.0\nnode_modules has other versions of these"
+            " packages than package-lock.json, with which the CI runs: npm ci"
+            " --ignore-scripts installs them.\n",
+        ),
+    ],
+    ids=["locked", "not locked", "a package missing", "another version"],
+)
 def test_the_lock_file_of_a_node_package_locks_what_its_package_json_asks_for(
-    projects: dict[str, Path], tmp_path: Path, locked: bool
+    projects: dict[str, Path], tmp_path: Path, npm: str, code: int, said: str | None
 ) -> None:
     # The first step of a node package, before its tools run: npm ci stops at a lock
     # file that package.json no longer agrees with, and its dry run changes nothing.
@@ -1702,20 +1751,14 @@ def test_the_lock_file_of_a_node_package_locks_what_its_package_json_asks_for(
     end = check.index('step "Lint and format"', start)
     assert check.index('step "Git hooks"') < start
     assert re.findall(r'^step "(.+)"$', check[start:end], re.M) == ["Package lock"]
-    script = check[: check.index('step "Text files"')] + check[start:end]
+    script = set_up_of(check) + check[start:end]
     repository = tmp_path / "repository"
     subprocess.run(["git", "init", "--quiet", str(repository)], check=True)
     stubs = tmp_path / "stubs"
     stubs.mkdir()
     calls = tmp_path / "calls"
-    refusal = (
-        ""
-        if locked
-        else "echo 'npm error Missing: x@1.0.0 from lock file' >&2\nexit 1\n"
-    )
     (stubs / "npm").write_text(
-        f"#!/usr/bin/env bash\necho \"$*\" >> '{calls.as_posix()}'\n"
-        f"echo 'up to date'\n{refusal}",
+        f"#!/usr/bin/env bash\necho \"$*\" >> '{calls.as_posix()}'\n{npm}\n",
         encoding="utf-8",
         newline="\n",
     )
@@ -1728,15 +1771,216 @@ def test_the_lock_file_of_a_node_package_locks_what_its_package_json_asks_for(
     assert calls.read_text(encoding="utf-8") == (
         "ci --dry-run --ignore-scripts --no-audit --no-fund\n"
     )
-    if locked:
-        assert result.returncode == 0, result.stdout + result.stderr
-        assert result.stdout == (
-            "\n== Package lock\npackage-lock.json locks what package.json asks for.\n"
-        )
-    else:
-        assert result.returncode == 1
+    assert result.returncode == code, result.stdout + result.stderr
+    if said is None:
         assert "Missing: x@1.0.0 from lock file" in result.stderr
         assert "locks what" not in result.stdout
+    else:
+        assert result.stdout == (
+            "\n== Package lock\npackage-lock.json locks what package.json asks for.\n"
+            + said
+        )
+
+
+# The kinds whose checks need tools of their own, with a stub for each: the kind, the
+# stubs of a machine that has them, what the project holds, and what the step says.
+SETS_OF_TOOLS = {
+    "python-package": ("ruff mypy coverage", "", "Ruff, mypy and coverage are here."),
+    "github-action": ("ruff mypy coverage", "", "Ruff, mypy and coverage are here."),
+    "home-assistant": ("ruff mypy coverage", "", "Ruff, mypy and coverage are here."),
+    "nextcloud-app": (
+        "php composer",
+        "vendor/autoload.php",
+        "PHP 8.3.16, Composer and the packages of composer.lock are here.",
+    ),
+    **{
+        kind: (
+            "node",
+            "node_modules/x.js",
+            "Node 24.1.0 and the packages of package-lock.json are here.",
+        )
+        for kind in (
+            "node-package",
+            "chrome-extension",
+            "electron-app",
+            "cloudflare-worker",
+        )
+    },
+}
+SAYS = {"php": "echo -n 8.3.16", "node": 'echo "${NODE:-24.1.0}"', "uname": "echo $OS"}
+
+
+def step_tools(
+    project: Path,
+    tmp_path: Path,
+    programs: str,
+    holds: str = "",
+    where: str = "",
+    system: str = "Linux",
+    **variables: str,
+) -> subprocess.CompletedProcess[str]:
+    """The step Tools of a project on a machine with only these programs, as stubs on
+    the PATH, or in the folder where of the project, such as .venv/bin."""
+    check = (project / "scripts/check.sh").read_text(encoding="utf-8")
+    start = check.index('step "Tools"')
+    script = set_up_of(check) + check[start : check.index('step "Text files"', start)]
+    repository = tmp_path / "repository"
+    subprocess.run(["git", "init", "--quiet", str(repository)], check=True)
+    for name in (".nvmrc", "composer.json"):
+        if (project / name).is_file():
+            shutil.copy(project / name, repository)
+    if holds:
+        (repository / holds).parent.mkdir(parents=True, exist_ok=True)
+        (repository / holds).write_text("", encoding="utf-8")
+    stubs = tmp_path / "stubs"
+    stubs.mkdir()
+    for name in ["uname", *programs.split()]:
+        folder = repository / where if where and name != "uname" else stubs
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_text(
+            f"#!/bin/sh\n{SAYS.get(name, 'exit 0')}\n", encoding="utf-8", newline="\n"
+        )
+        (folder / name).chmod(0o755)
+    # The programs of the machine that runs the tests stay out of sight.
+    absent = ["ruff", "mypy", "coverage", "php", "composer", "node", "uname"]
+    path = path_without(
+        tmp_path / "path", *[name for name in absent if name != "uname"]
+    )
+    assert BASH
+    (repository / "scripts").mkdir()
+    (repository / "scripts/steps.sh").write_text(
+        # The stubs in front of the folders that the bash of Git for Windows puts first.
+        f'PATH="$(cd "$STUBS" && pwd):$PATH"\n{script}',
+        encoding="utf-8",
+        newline="\n",
+    )
+    environment = {
+        name: value
+        for name, value in os.environ.items()
+        if name not in ("CI", "VIRTUAL_ENV") and not name.startswith("GITHUB_")
+    } | {"PATH": path, "STUBS": str(stubs), "OS": system, **variables}
+    return subprocess.run(
+        [BASH, "scripts/steps.sh"],
+        cwd=repository,
+        env=environment,
+        capture_output=True,
+        encoding="utf-8",
+        check=False,
+    )
+
+
+@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+@pytest.mark.parametrize("kind", sorted(SETS_OF_TOOLS))
+def test_the_checks_begin_once_the_tools_of_the_kind_are_there(
+    projects: dict[str, Path], tmp_path: Path, kind: str
+) -> None:
+    programs, holds, said = SETS_OF_TOOLS[kind]
+    done = step_tools(projects[kind], tmp_path, programs, holds)
+    assert (done.returncode, done.stdout) == (0, f"\n== Tools\n{said}\n"), done.stderr
+
+
+def test_a_kind_without_tools_of_its_own_asks_for_none(
+    projects: dict[str, Path],
+) -> None:
+    for kind in KINDS:
+        check = (projects[kind] / "scripts/check.sh").read_text(encoding="utf-8")
+        steps = re.findall(r'^step "(.+)"$', check, re.M)
+        assert (steps[0] == "Tools") == (kind in SETS_OF_TOOLS), kind
+        assert steps[0] in ("Tools", "Text files")
+
+
+@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+@pytest.mark.parametrize(
+    ("kind", "programs", "system", "said"),
+    [
+        (
+            "python-package",
+            "ruff",
+            "Linux",
+            "Not installed here: mypy, coverage.\nSet the tools up once, in .venv, where"
+            " these checks find them by themselves:\n  python3 -m venv .venv\n"
+            "  .venv/bin/pip install --require-hashes -r requirements-dev.txt\n",
+        ),
+        (
+            "github-action",
+            "",
+            "MINGW64_NT-10.0-26300",
+            "  py -3 -m venv .venv\n"
+            "  .venv/Scripts/pip install --require-hashes -r requirements-dev.txt\n",
+        ),
+        (
+            "home-assistant",
+            "",
+            "Darwin",
+            "  uv pip install --python .venv --require-hashes -r requirements-test.txt\n",
+        ),
+        (
+            "home-assistant",
+            "",
+            "MINGW64_NT-10.0-26300",
+            "Home Assistant doesn't run on Windows, and neither do mypy and the tests of",
+        ),
+        (
+            "nextcloud-app",
+            "",
+            "Linux",
+            "Not installed here: php, composer.\nInstall PHP 8.3.16 or newer and"
+            " Composer, https://getcomposer.org, or run the checks in\nthe dev container",
+        ),
+        ("nextcloud-app", "php composer", "Linux", ":\n  composer install\n"),
+        (
+            "node-package",
+            "",
+            "Linux",
+            "The checks need Node 24 or newer, https://nodejs.org; here is none.\n",
+        ),
+        ("cloudflare-worker", "node", "Linux", ":\n  npm ci --ignore-scripts\n"),
+    ],
+)
+def test_the_checks_say_how_to_set_up_what_a_machine_lacks(
+    projects: dict[str, Path],
+    tmp_path: Path,
+    kind: str,
+    programs: str,
+    system: str,
+    said: str,
+) -> None:
+    # Before the first check, and not at the step of the tool, whose explanation is
+    # about the code: a new contributor has done nothing wrong yet.
+    done = step_tools(projects[kind], tmp_path, programs, system=system)
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert said in done.stdout
+
+
+@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+def test_the_checks_name_a_node_that_is_too_old(
+    projects: dict[str, Path], tmp_path: Path
+) -> None:
+    done = step_tools(
+        projects["node-package"], tmp_path, "node", "node_modules/x.js", NODE="22.4.1"
+    )
+    assert done.returncode == 1
+    assert "The checks need Node 24 or newer" in done.stdout
+    assert "here is 22.4.1.\n" in done.stdout
+
+
+@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+@pytest.mark.parametrize("where", [".venv/bin", ".venv/Scripts"])
+@pytest.mark.parametrize("active", [False, True])
+def test_the_checks_find_the_tools_of_an_environment_that_nobody_activated(
+    projects: dict[str, Path], tmp_path: Path, where: str, active: bool
+) -> None:
+    # Such as in the hook before a push that an IDE starts. An environment that is
+    # active, somewhere else, comes first, as whoever activated it wants.
+    variables = {"VIRTUAL_ENV": str(tmp_path / "another")} if active else {}
+    done = step_tools(
+        projects["python-package"],
+        tmp_path,
+        "ruff mypy coverage",
+        where=where,
+        **variables,
+    )
+    assert done.returncode == active, done.stdout + done.stderr
 
 
 @pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
@@ -1748,10 +1992,7 @@ def test_the_lint_of_a_node_package_waits_for_biome_in_its_package_json(
     # lacks it, and the step says how to add it instead of failing the update.
     check = (projects["node-package"] / "scripts/check.sh").read_text(encoding="utf-8")
     start = check.index('step "Lint and format"')
-    script = (
-        check[: check.index('step "Text files"')]
-        + check[start : check.index('step "Types"', start)]
-    )
+    script = set_up_of(check) + check[start : check.index('step "Types"', start)]
     repository = tmp_path / "repository"
     subprocess.run(["git", "init", "--quiet", str(repository)], check=True)
     manifest = json.loads(

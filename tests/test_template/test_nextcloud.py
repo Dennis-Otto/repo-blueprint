@@ -20,6 +20,7 @@ from xml.etree import ElementTree
 
 import pytest
 import workflow_steps
+from shared import set_up_of
 from shell import BASH
 from workflow_steps import (
     condition_of,
@@ -45,6 +46,7 @@ from test_template.rendering import (
     for_the_job,
     job_with,
     names_of,
+    run_the_steps,
     run_workflow_step,
     script_of,
     step_named,
@@ -645,7 +647,7 @@ def test_a_nextcloud_app_follows_untrusted_input(projects: dict[str, Path]) -> N
     steps = re.findall(r'^step "(Psalm[^"]*)"$', check, re.M)
     assert steps == ["Psalm", "Psalm taint canary", "Psalm taint analysis"]
     assert (
-        "\nenv -u GITHUB_WORKFLOW vendor/bin/psalm --taint-analysis --threads=1"
+        "\n  env -u GITHUB_WORKFLOW vendor/bin/psalm --taint-analysis --threads=1"
         " --no-cache --report=build/psalm-taint.sarif\n" in check
     )
     # Only a Nextcloud app has PHP.
@@ -1611,7 +1613,7 @@ def test_the_canary_of_the_taint_analysis_runs_beside_the_types(
     (repository / "scripts").mkdir(parents=True)
     # Its set-up, such as set -euo pipefail and the folder it runs in, and the steps.
     (repository / "scripts/psalm.sh").write_text(
-        check[: check.index('step "Text files"')] + steps,
+        set_up_of(check) + steps,
         encoding="utf-8",
         newline="\n",
     )
@@ -1677,6 +1679,44 @@ def test_the_canary_of_the_taint_analysis_runs_beside_the_types(
 
 
 @pytest.mark.skipif(BASH is None, reason="the check runs in bash, Git Bash on Windows")
+@pytest.mark.parametrize("ci", [False, True])
+def test_psalm_waits_for_the_ci_on_a_php_that_it_refuses(
+    projects: dict[str, Path], tmp_path: Path, ci: bool
+) -> None:
+    # As Psalm ends on the PHP of Ubuntu 24.04, which composer install takes, by the
+    # platform of composer.json: every other check of the app runs there.
+    check = (projects["nextcloud-app"] / "scripts/check.sh").read_text(encoding="utf-8")
+    start = check.index('step "Psalm"\n')
+    steps = check[start : check.index('step "Tests, with every line covered"', start)]
+    repository = tmp_path / "repository"
+    subprocess.run(["git", "init", "--quiet", str(repository)], check=True)
+    psalm = repository / "vendor/bin/psalm"
+    psalm.parent.mkdir(parents=True)
+    refusal = 'Psalm requires a PHP version ">= 8.3.16". You are running 8.3.6.'
+    psalm.write_text(
+        "#!/usr/bin/env bash\necho 'Psalm has detected issues in your platform:'\n"
+        f"echo '{refusal}' >&2\nexit 1\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    psalm.chmod(0o755)
+
+    done = run_the_steps(repository, set_up_of(check) + steps, ci=ci)
+
+    # The CI never skips it.
+    assert done.returncode == ci, done.stdout + done.stderr
+    if not ci:
+        assert done.stdout == (
+            f"\n== Psalm\n{refusal}\nThe CI runs Psalm, and so does the dev container"
+            " of .devcontainer/.\n"
+            "\n== Psalm taint canary\nPsalm doesn't run on this PHP; the CI looks at"
+            " its canary.\n"
+            "\n== Psalm taint analysis\nPsalm doesn't run on this PHP; the CI follows"
+            " the untrusted input.\n"
+        )
+
+
+@pytest.mark.skipif(BASH is None, reason="the check runs in bash, Git Bash on Windows")
 def test_a_failed_check_of_the_types_leaves_no_canary_running(
     projects: dict[str, Path], tmp_path: Path
 ) -> None:
@@ -1686,7 +1726,7 @@ def test_a_failed_check_of_the_types_leaves_no_canary_running(
     repository = tmp_path / "repository"
     (repository / "scripts").mkdir(parents=True)
     (repository / "scripts/psalm.sh").write_text(
-        check[: check.index('step "Text files"')] + steps,
+        set_up_of(check) + steps,
         encoding="utf-8",
         newline="\n",
     )
@@ -1842,7 +1882,8 @@ def test_psalm_reads_ahead_only_the_packages_that_composer_cannot_load(
     assert [str(entry.get("name")) for entry in extra] == read_ahead
     # No run keeps a cache of its own, so that no result depends on one.
     check = (project / "scripts/check.sh").read_text(encoding="utf-8")
-    assert check.count("vendor/bin/psalm ") == 3
+    analyses = check.replace("vendor/bin/psalm --version", "")
+    assert analyses.count("vendor/bin/psalm ") == 3
     assert check.count(" --threads=1 --no-cache") == 3
 
 
@@ -1858,7 +1899,7 @@ def test_the_syntax_check_of_a_nextcloud_app_reads_the_files_at_once(
     (repository / "scripts").mkdir(parents=True)
     # Its set-up, such as set -euo pipefail and the folder it runs in, and the step.
     (repository / "scripts/syntax.sh").write_text(
-        check[: check.index('step "Text files"')] + syntax,
+        set_up_of(check) + syntax,
         encoding="utf-8",
         newline="\n",
     )
@@ -1955,7 +1996,7 @@ def test_the_code_of_a_nextcloud_app_parses_and_installs_on_its_oldest_php(
     repository = tmp_path / "repository"
     (repository / "scripts").mkdir(parents=True)
     (repository / "scripts/oldest.sh").write_text(
-        check[: check.index('step "Text files"')] + step,
+        set_up_of(check) + step,
         encoding="utf-8",
         newline="\n",
     )
@@ -2281,7 +2322,7 @@ def test_the_ci_checks_the_metadata_of_a_nextcloud_app_in_any_case(
     (repository / "scripts").mkdir(parents=True)
     # Its set-up, such as set -euo pipefail and the folder it runs in, and the step.
     (repository / "scripts/metadata.sh").write_text(
-        check[: check.index('step "Text files"')] + metadata,
+        set_up_of(check) + metadata,
         encoding="utf-8",
         newline="\n",
     )
@@ -2363,7 +2404,7 @@ def test_composer_audit_tries_again_only_after_an_error_of_the_network(
     (repository / "scripts").mkdir(parents=True)
     # Its set-up, such as set -euo pipefail and the folder it runs in, and the step.
     (repository / "scripts/composer.sh").write_text(
-        check[: check.index('step "Text files"')] + composer,
+        set_up_of(check) + composer,
         encoding="utf-8",
         newline="\n",
     )

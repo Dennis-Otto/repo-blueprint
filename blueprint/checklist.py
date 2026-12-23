@@ -334,15 +334,12 @@ def answer_commands(data: str) -> list[str]:
 
 
 def change_answer(data: str) -> list[str]:
-    """What to run for another answer, and why it takes these steps: a commit that lacks
-    a signature fails nothing until the merge, which the rules of main then block."""
+    """What to run for another answer: main takes only pull requests, and the command
+    opens one."""
     return [
-        "main takes only pull requests of signed commits, so run this on a branch, with"
-        " commit.gpgsign on or --gpg-sign added to the commit, with a key as"
-        f" {SIGNING} sets it up:",
-        *answer_commands(data),
-        f"With pipx in place of uv, the Copier line starts pipx run --spec {PINNED};"
-        " a Copier of your own, copier update.",
+        "main takes only pull requests, so this command opens one; its commit needs a"
+        f" signature, with a key as {SIGNING} sets it up:",
+        f"python3 .github/blueprint.py answer {shlex.quote(data)}",
     ]
 
 

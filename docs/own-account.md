@@ -4,7 +4,7 @@ description: Use Repo Blueprint for your own GitHub account or organization, wit
 
 # Your own account
 
-The blueprint works for every account and organization on GitHub. A repository made from it names nothing of the blueprint's owner but the links to the blueprint and its tools, and every bot runs as an app of yours. This page walks through a new repository of your own, from the copy to a checklist without a cross.
+The blueprint works for every account and organization on GitHub. A repository made from it names nothing of the blueprint's owner but the links to the blueprint and its tools, and every bot runs as an app of yours. This page walks through a new repository of your own, from the copy to a checklist without a cross and [the first release](#9-the-first-change-and-the-first-release).
 
 ## What you bring, and what is optional
 
@@ -120,11 +120,11 @@ Every way reads the same rules, those of the blueprint in `.github/renovate-blue
   - A pull request that changes the rules or a lock file shows in its check *renovate rules* whether Renovate still accepts and reads them, and [the troubleshooting](troubleshooting.md#the-check-renovate-rules-fails) explains a failure.
 - **`mend`, the Mend Renovate app:** install the [Mend Renovate app](https://github.com/apps/renovate) on the repository. It reads the same rules, comes at every push rather than on a schedule, and needs no workflow and no token of yours. The branch bot and the fix bot update its branches as your release app, which Renovate would take for someone editing them. So the rules of the blueprint take the commits of your app for Renovate's own, by a pattern from the name in your answers, and there is nothing to add ([decision 0104](decisions/0104-renovate-takes-the-commits-of-the-release-app-for-its-own.md)). If you name the app only in `.github/repository.project.toml`, the checklist asks you to answer its name too.
 
-To change the answer later, run `uvx --from copier==9.19.1 copier update --defaults --vcs-ref=:current: --data renovate_runner=mend` on a branch and merge the update in a pull request, as in [step 3](#3-register-the-release-app).
+To change the answer later, run `python3 .github/blueprint.py answer renovate_runner=mend` and merge the pull request that it opens.
 
 ## 6. The issue assistant
 
-With `issue_assistant_ai`, the issue assistant analyzes each new issue with Claude, and the checklist asks for its token, as the secret `CLAUDE_CODE_OAUTH_TOKEN` of the environment `issue-assistant`. Without it, `.github/repository.toml` sets the variable `ISSUE_ASSISTANT_AI` to `off`, the environment asks for no secret, `SUPPORT.md` tells reporters that no AI reads their issues, and the README shows no badge of the issue assistant; labels, reminders, closing and the commands of the maintainer work as before. `uvx --from copier==9.19.1 copier update --defaults --vcs-ref=:current: --data issue_assistant_ai=true`, on a branch as in [step 3](#3-register-the-release-app), turns the AI on later. The README belongs to the project, so the update doesn't add the badge: copy its line from the [README of the issue assistant](https://github.com/Dennis-Otto/issue-assistant#show-that-you-use-it).
+With `issue_assistant_ai`, the issue assistant analyzes each new issue with Claude, and the checklist asks for its token, as the secret `CLAUDE_CODE_OAUTH_TOKEN` of the environment `issue-assistant`: `claude setup-token` of [Claude Code](https://code.claude.com/docs) creates it for a Claude subscription, and an API key of Anthropic works in its place, as the secret `ANTHROPIC_API_KEY`. Without the AI, `.github/repository.toml` sets the variable `ISSUE_ASSISTANT_AI` to `off`, the environment asks for no secret, `SUPPORT.md` tells reporters that no AI reads their issues, and the README shows no badge of the issue assistant; labels, reminders, closing and the commands of the maintainer work as before. `python3 .github/blueprint.py answer issue_assistant_ai=false` turns the AI off later, and `=true` on again. The README belongs to the project, so the update doesn't add the badge: copy its line from the [README of the issue assistant](https://github.com/Dennis-Otto/issue-assistant#show-that-you-use-it).
 
 ## 7. The checklist
 
@@ -132,7 +132,7 @@ With `issue_assistant_ai`, the issue assistant analyzes each new issue with Clau
 python3 .github/blueprint.py checklist
 ```
 
-It shows what is left for a person and which steps are done: the release app, the settings, the secrets, the installation, Renovate, the community profile, the social preview, uploaded and current, and the badges. A private repository also gets the step *GitHub Code Security on*, neutral without it, since the plan of its owner may not offer it, and its step of the social preview stays neutral until the repository is public, since GitHub shows the social preview only for a public one. Once every step has its tick, the repository looks after itself.
+It shows what is left for a person and which steps are done: the release app, the settings, the secrets, the installation, Renovate, the community profile, the social preview, uploaded and current, and the badges. A private repository also gets the step *GitHub Code Security on*, neutral without it, since the plan of its owner may not offer it, and its step of the social preview stays neutral until the repository is public, since GitHub shows the social preview only for a public one. Once every step has its tick, the repository looks after itself. You needn't wait for that: [the first change](#9-the-first-change-and-the-first-release) can start now.
 
 ## 8. The settings app (optional)
 
@@ -188,3 +188,28 @@ Without the settings app, everything works as before: the release app applies th
 7. **Take the permissions from the release app** once the settings bot has run as the settings app in every repository: on the settings page of the release app, under *Permissions & events*, set *Administration*, *Pages*, *Variables*, *Environments* and *Secrets* to *No access*, and *Dependabot alerts* to *Read-only*. Its other permissions stay, for the release bot, Renovate, the blueprint bot and the others.
 
 `gh variable delete SETTINGS_APP_CLIENT_ID` hands the settings back to the release app, which needs its permissions again then.
+
+## 9. The first change and the first release
+
+None of the steps above holds your work up: the checks run from the first pull request on, and only a release waits for the release app.
+
+1. **Set the tools up,** as *Checks* in `CONTRIBUTING.md` of your repository shows for its kind, and run `bash scripts/check.sh` once. In a new repository, it passes.
+2. **Replace the sample** on a branch, such as `git switch --create feat/first-steps`. It shows where the code and its tests go, and each line of the code needs a test; a file of it that you delete stays deleted.
+3. **Say what changes for users** in a new file such as `changelog.d/first-steps.md`, with a line `### Features` above it.
+4. **Open the pull request** and let it merge by itself once its checks pass:
+
+    ```sh
+    git add --all
+    git commit --signoff --gpg-sign --message 'feat: the first steps'
+    git push --set-upstream origin HEAD
+    gh pr create --fill
+    gh pr merge --auto --squash
+    ```
+
+    When git asks for a password at the push, `gh auth setup-git` signs it in as GitHub CLI, once.
+
+    The title of the pull request says what the release makes of it: `feat: …` a new minor version, `fix: …` a patch, and `docs: …` or `chore: …` none. When a check fails, the comment of the PR coach says why and how to fix it, and the fix bot commits what a command can fix.
+
+5. **Release it.** After the merge, the release bot opens the pull request *chore: release 0.1.0* and keeps it current. Merge it when your users should get what it lists: that signs the tag, builds the release and delivers it, once the steps of [your kind of project](guide.md#kinds-of-projects) are done, such as the trusted publisher.
+
+From here on, the questions and answers have the rest: [another answer](faq.md#how-do-i-change-an-answer-later), [a second maintainer](faq.md#how-do-i-maintain-the-repository-with-a-second-person), [another name or owner](faq.md#how-do-i-rename-the-repository-or-move-it-to-another-owner) and [the way out](faq.md#how-do-i-leave-the-blueprint).
