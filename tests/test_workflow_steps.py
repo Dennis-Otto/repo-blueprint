@@ -4758,7 +4758,7 @@ def test_the_title_sets_the_labels_of_its_kind_of_change(
         "pull-request-title.yml",
         "title",
         "Check the title",
-        env={"TITLE": title, "BRANCH": branch},
+        env={"TITLE": title, "BRANCH": branch, "BODY": ""},
     )
 
     # The title alone decides, without a question to GitHub.
@@ -4900,13 +4900,47 @@ def test_a_title_that_is_no_conventional_commit_fails_without_a_label(
         "pull-request-title.yml",
         "title",
         "Check the title",
-        env={"TITLE": "Update stuff", "BRANCH": "patch-1"},
+        env={"TITLE": "Update stuff", "BRANCH": "patch-1", "BODY": ""},
     )
 
     assert done.returncode == 1
     assert done.stdout.startswith("::error::Use a Conventional Commit title")
     assert done.outputs == {}
     assert done.calls == []
+
+
+@pytest.mark.parametrize(
+    "words", ["skip ci", "ci skip", "no ci", "skip actions", "actions skip"]
+)
+@pytest.mark.parametrize(
+    ("title", "body", "code", "said"),
+    [
+        ("fix: keep the token [{}]", "", 1, "::error::The title holds [{}]"),
+        # Renovate quotes release notes, whose commits may hold the words: a warning, as
+        # nobody can change them before the bot writes them anew.
+        ("fix(deps): update x", "chore(release): 1.2.3 [{}]", 0, "The description"),
+        ("docs: say what {} does", "GitHub reads {} in brackets.", 0, ""),
+    ],
+)
+def test_a_title_that_would_start_no_workflow_on_main_fails(
+    tmp_path: Path, words: str, title: str, body: str, code: int, said: str
+) -> None:
+    done = run_step(
+        tmp_path,
+        "pull-request-title.yml",
+        "title",
+        "Check the title",
+        env={
+            "TITLE": title.format(words),
+            "BRANCH": "fix/x",
+            "BODY": body.format(words),
+        },
+    )
+
+    assert done.returncode == code, done.stderr
+    assert said.format(words) in done.stdout
+    assert bool(done.stdout) == bool(said)
+    assert ("labels" in done.outputs) == (code == 0)
 
 
 # What brings back a test that reads a workflow as text, or a fake gh of its own (#288):

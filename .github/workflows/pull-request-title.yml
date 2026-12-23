@@ -170,7 +170,19 @@ jobs:
         env:
           TITLE: ${{ github.event.pull_request.title }}
           BRANCH: ${{ github.event.pull_request.head.ref }}
+          BODY: ${{ github.event.pull_request.body }}
         run: |
+          # The title and the description become the message of the commit on main, and
+          # GitHub starts no workflow for the push of a commit with one of these words:
+          # no check of main, no release and no bot (decision 1472).
+          words='\[(skip ci|ci skip|no ci|skip actions|actions skip)\]'
+          if [[ "$TITLE" =~ $words ]]; then
+            echo "::error::The title holds ${BASH_REMATCH[0]}, at which GitHub would start no workflow for the merge: neither the checks of main nor the release. Take it out of the title."
+            exit 1
+          fi
+          if [[ "$BODY" =~ $words ]]; then
+            echo "::warning title=The merge would start no workflow::The description holds ${BASH_REMATCH[0]}, and it becomes the message of the commit on main, for whose push GitHub then starts no workflow: neither the checks of main nor the release, until the next merge or the daily run. Write the words without their brackets."
+          fi
           pattern='^(feat|fix|docs|perf|refactor|test|ci|build|chore|style|revert)(\([a-z0-9._/-]+\))?(!)?: .+'
           if [[ ! "$TITLE" =~ $pattern ]]; then
             echo "::error::Use a Conventional Commit title such as 'feat(settings): add a dark mode' or 'fix: keep the token secret'."
