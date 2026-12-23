@@ -32607,10 +32607,27 @@ def test_the_screenshot_bot_runs_no_code_with_a_token_that_writes() -> None:
     # The bot-health bot keeps an issue open while the bot fails.
     health = (ROOT / ".github/workflows/bot-health.yml").read_text(encoding="utf-8")
     assert ", Screenshots, " in health
-    # zizmor accepts its start after a release, with the reason in its configuration.
-    dangerous = accepted_dangerous_triggers()
-    for name in ("screenshot-bot.yml", "docs-pictures.yml"):
-        assert name in dangerous, name
+
+
+# The events that start a workflow with the rights of main for the work of anybody,
+# which the audit dangerous-triggers of zizmor names.
+DANGEROUS_EVENTS = {"issue_comment", "pull_request_target", "workflow_run"}
+
+
+def test_zizmor_accepts_no_workflow_that_starts_on_no_dangerous_event() -> None:
+    # An acceptance that a workflow no longer needs would hide the finding of the day
+    # on which it starts on such an event again, without a word of why it may. The
+    # screenshot bot kept one after its start by the end of Release was gone (#1000).
+    flows = workflows(ROOT)
+    accepted = accepted_dangerous_triggers()
+    assert accepted
+    needless = {
+        name
+        for name in accepted
+        if name not in flows or not DANGEROUS_EVENTS & set(parse(flows[name])["on"])
+    }
+    assert not needless
+    assert "screenshot-bot.yml" not in accepted
 
 
 @pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
@@ -32685,6 +32702,8 @@ def test_the_pictures_of_the_blueprint_renew_themselves_after_a_release() -> Non
     assert "github.repository == 'Dennis-Otto/repo-blueprint'" in condition_of(plan)
     assert "github.event.workflow_run.event == 'push'" in condition_of(plan)
     assert '--script "$SCRIPT" --paths "$PATHS"' in scripts_of(plan)
+    # zizmor accepts its start after a release, with the reason in its configuration.
+    assert "docs-pictures.yml" in accepted_dangerous_triggers()
     render = job_in(parsed, "render")
     assert 'bash "$SCRIPT"' in [step.get("run") for step in render["steps"]]
     assert "secrets." not in values_of(render)
