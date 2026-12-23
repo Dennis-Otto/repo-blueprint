@@ -8382,6 +8382,43 @@ def test_the_link_check_keeps_the_answers_of_the_sites_for_a_day() -> None:
 
 @pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
 @pytest.mark.parametrize(
+    ("event", "every", "options"),
+    [
+        # A document that a pull request changes may have no link at all.
+        ("pull_request", "", ["--may-find-none"]),
+        # Every document without a single link means that lychee read none of them.
+        ("pull_request", "true", []),
+        ("push", "true", []),
+        ("workflow_dispatch", "true", []),
+        # The weekly run keeps its issue of the broken links and doesn't fail.
+        ("schedule", "true", ["--no-fail"]),
+    ],
+)
+def test_the_link_check_fails_for_a_broken_link_but_in_the_weekly_run(
+    tmp_path: Path, event: str, every: str, options: list[str]
+) -> None:
+    done = workflow_steps.run_step(
+        tmp_path,
+        "links.yml",
+        "links",
+        "Check the links of the documentation",
+        env={
+            "EVENT": event,
+            "EVERY": every,
+            "FILES": EVERY_DOCUMENT["files"] if every else "'./docs/guide.md' ",
+            "BASE_REF": "main" if event == "pull_request" else "",
+        },
+        files={".github/lychee.sh": 'printf "%s\\n" "$@" > "$RUNNER_TEMP/arguments"\n'},
+    )
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    arguments = (done.runner_temp / "arguments").read_text(encoding="utf-8").split()
+    report = arguments.index(f"{done.runner_temp.as_posix()}/links.md")
+    assert arguments[:report] == options
+
+
+@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+@pytest.mark.parametrize(
     ("changes", "documents"),
     [
         (
@@ -14947,6 +14984,18 @@ def test_every_update_of_renovate_merges_by_itself_a_major_one_too(
         [["homeassistant-manifest"]] if kind == "home-assistant" else []
     )
     assert "a major update waits" not in text
+    # GitHub merges it once every required check passes, as main takes it, squashed; a
+    # version younger than its week gets no pull request; and the advisories of OSV
+    # bring a fix at once besides those of GitHub.
+    how = {
+        "platformAutomerge": True,
+        "automergeType": "pr",
+        "automergeStrategy": "squash",
+        "internalChecksFilter": "strict",
+        "osvVulnerabilityAlerts": True,
+    }
+    assert {key: shared.get(key) for key in how} == how
+    assert not set(how) & set(own)
 
 
 @pytest.mark.parametrize("kind", [*KINDS, "blueprint"])
@@ -15014,6 +15063,76 @@ def test_renovate_raises_no_constraint_of_its_configuration(
             and "renovate" in " ".join(rule.get("matchFileNames", ["renovate"]))
         ):
             assert rule.get("enabled") is not True, rule
+
+
+def comes(rules: list[dict[str, Any]], **update: str) -> bool:
+    """Whether the rules of Renovate let an update come: the last rule that matches it
+    and says so. The update has its value for each match, such as matchManagers; a rule
+    that asks for a match that it lacks says nothing about it."""
+    enabled = True
+    for rule in rules:
+        asked = {key: rule[key] for key in rule if key.startswith("match")}
+        if all(
+            key in update
+            and any(fnmatch.fnmatchcase(update[key], pattern) for pattern in patterns)
+            for key, patterns in asked.items()
+        ):
+            enabled = rule.get("enabled", enabled)
+    return enabled
+
+
+@pytest.mark.parametrize("kind", [*KINDS, "blueprint"])
+def test_renovate_moves_no_version_that_follows_the_blueprint(
+    projects: dict[str, Path], kind: str
+) -> None:
+    # The Python, Node and PHP that the workflows set up, their runners and the image of
+    # the dev container move with the blueprint: Renovate would move them in each
+    # repository apart, in files that the next update of the blueprint writes.
+    root = ROOT if kind == "blueprint" else projects[kind]
+    shared = renovate_rules(
+        (root / ".github/renovate-blueprint.json5").read_text(encoding="utf-8")
+    )
+    own = renovate_rules((root / ".github/renovate.json5").read_text(encoding="utf-8"))
+    rules = [*shared["packageRules"], *own.get("packageRules", [])]
+    workflow = {
+        "matchManagers": "github-actions",
+        "matchFileNames": ".github/workflows/ci.yml",
+        "matchUpdateTypes": "minor",
+    }
+    for datasource, dep_type, name in (
+        ("python-version", "uses-with", "python"),
+        ("node-version", "uses-with", "node"),
+        ("github-releases", "uses-with", "php"),
+        ("github-runners", "github-runner", "ubuntu"),
+    ):
+        assert not comes(
+            rules,
+            **workflow,
+            matchDatasources=datasource,
+            matchDepTypes=dep_type,
+            matchDepNames=name,
+            matchPackageNames=name,
+        ), name
+    container = {
+        "matchManagers": "dockerfile",
+        "matchDatasources": "docker",
+        "matchDepTypes": "final",
+        "matchDepNames": "mcr.microsoft.com/devcontainers/python",
+        "matchPackageNames": "mcr.microsoft.com/devcontainers/python",
+        "matchFileNames": ".devcontainer/Dockerfile",
+    }
+    for update in ("major", "minor", "patch"):
+        assert not comes(rules, **container, matchUpdateTypes=update), update
+    # The action that sets one of them up moves, and so does the digest of the image.
+    assert comes(
+        rules,
+        **workflow,
+        matchDatasources="github-tags",
+        matchDepTypes="action",
+        matchDepNames="actions/setup-python",
+        matchPackageNames="actions/setup-python",
+    )
+    assert comes(rules, **container, matchUpdateTypes="digest")
 
 
 # The rules of config:recommended that decide the type of Renovate's commits, from
