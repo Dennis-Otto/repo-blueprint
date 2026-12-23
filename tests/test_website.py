@@ -847,7 +847,7 @@ def test_the_pages_of_another_generator_are_fitted_as_the_hooks_fit_them(
     ) in guide
     assert (
         '<video class="blueprint-video" src="images/c.mp4" poster="images/c.webp"'
-        ' width="6" height="3" controls muted loop playsinline preload="none"'
+        ' width="6" height="3" controls muted loop playsinline preload="none" loading="lazy"'
         ' aria-label="C"></video>'
     ) in guide
     assert '<pre class="mermaid" data-search-exclude>' in guide

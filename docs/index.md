@@ -1,4 +1,6 @@
 ---
+title: Template for self-maintaining GitHub repositories
+description: "Copier template for GitHub repositories that test, release, secure and update themselves: CI, signed SLSA L3 releases, Renovate and settings as code."
 hide:
   - navigation
   - toc
