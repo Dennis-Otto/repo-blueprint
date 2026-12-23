@@ -84,10 +84,12 @@ jobs:
           fi
           echo "php=$php" >> "$GITHUB_OUTPUT"
       # setup-php and Composer download from GitHub and Packagist, which fail now and
-      # then: a second try half a minute later, as for the uploads (decision 1096).
+      # then: a second try half a minute later, as for the uploads (decision 1096). A
+      # download that hangs ends after five minutes, which leave the job the time for it.
       - name: Set up the newest PHP
         id: setup
         continue-on-error: true
+        timeout-minutes: 5
         uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
           php-version: ${{ steps.newest.outputs.php }}
@@ -100,6 +102,7 @@ jobs:
       - name: Set up the newest PHP once more
         id: setup_again
         if: steps.setup.outcome == 'failure'
+        timeout-minutes: 5
         uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
           php-version: ${{ steps.newest.outputs.php }}
@@ -116,6 +119,7 @@ jobs:
         id: composer
         run: echo "files=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"
       - name: Restore the packages of Composer from the cache
+        timeout-minutes: 5
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.composer.outputs.files }}
@@ -127,6 +131,7 @@ jobs:
       - name: Install the locked tools
         id: install
         continue-on-error: true
+        timeout-minutes: 5
         run: composer install --no-interaction --prefer-dist --no-progress
       - name: Give Composer half a minute
         if: steps.install.outcome == 'failure'
@@ -134,6 +139,7 @@ jobs:
       - name: Install the locked tools once more
         id: install_again
         if: steps.install.outcome == 'failure'
+        timeout-minutes: 5
         run: composer install --no-interaction --prefer-dist --no-progress
       # Without coverage, which pcov measures in the CI; each test that fails becomes an
       # annotation at the line where it failed.
@@ -229,6 +235,7 @@ jobs:
         id: setup
         if: steps.php.outputs.oldest != steps.php.outputs.tools
         continue-on-error: true
+        timeout-minutes: 5
         uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
           php-version: ${{ steps.php.outputs.oldest }}
@@ -241,6 +248,7 @@ jobs:
       - name: Set up the oldest PHP of the app once more
         id: setup_again
         if: steps.setup.outcome == 'failure'
+        timeout-minutes: 5
         uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
           php-version: ${{ steps.php.outputs.oldest }}
@@ -253,6 +261,7 @@ jobs:
         run: echo "files=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"
       - name: Restore the packages of Composer from the cache
         if: steps.php.outputs.oldest != steps.php.outputs.tools
+        timeout-minutes: 5
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.composer.outputs.files }}

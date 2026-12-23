@@ -33562,7 +33562,7 @@ JOB_LIMITS = {
     ("ci-home-assistant.yml", "check"): 15,
 }
 WORK = re.compile(
-    r"\b(?:uv (?:pip install|venv)|npm ci|composer install|docker run|curl"
+    r"\b(?:uv venv|pip install|npm ci|composer install|docker run|curl"
     r"|mkdocs build|copier (?:copy|update)|gh api)\b"
 )
 SETUP = re.compile(
@@ -33578,8 +33578,12 @@ SETUP = re.compile(
         "ci-container.yml",
         "ci-node.yml",
         "ci-php.yml",
-        "screenshot-bot.yml",
         "docs-pictures.yml",
+        "lint.yml",
+        "newest-node.yml",
+        "newest-php.yml",
+        "newest-python.yml",
+        "screenshot-bot.yml",
     ],
 )
 def test_every_step_that_installs_builds_or_downloads_has_a_time_limit(
@@ -33597,6 +33601,9 @@ def test_every_step_that_installs_builds_or_downloads_has_a_time_limit(
             ):
                 continue
             minutes = step.get("timeout-minutes")
+            if minutes is None and isinstance(limit, int) and limit <= 5:
+                # The job itself ends as soon.
+                continue
             assert isinstance(minutes, int), f"{name}: {step}"
             assert minutes <= 10
             if isinstance(limit, int):
