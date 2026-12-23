@@ -32538,7 +32538,8 @@ def test_the_screenshot_bot_is_in_every_repository_and_waits_for_its_script(
     for owned in ("/scripts/screenshots.sh", ".github/screenshots-paths.txt"):
         assert f"\n  - {owned}\n" in copier, owned
         assert f"`{owned}`" in agents, owned
-    # The tool of the project knows the bot: with the script, it renders.
+    # The tool of the project knows the bot: with the script, it renders. Without it, the
+    # tool names the script as well, so the whole answer counts.
     decided = subprocess.run(
         [sys.executable, ".github/blueprint.py", "screenshots", "due"],
         cwd=project,
@@ -32548,7 +32549,9 @@ def test_the_screenshot_bot_is_in_every_repository_and_waits_for_its_script(
         encoding="utf-8",
     )
     assert decided.returncode == 0, decided.stderr
-    assert "`scripts/screenshots.sh`" in decided.stdout
+    assert "The bot renders the pictures with `scripts/screenshots.sh`." in (
+        decided.stdout
+    )
 
 
 # What the starter script of each kind photographs besides the website, by the server
@@ -33462,6 +33465,7 @@ def test_the_recording_answers_each_question_that_copier_asks(tmp_path: Path) ->
     assert kind == "python-package"
     project = render(
         tmp_path,
+        only=[".copier-answers.yml"],
         project_name=typed[0],
         description=typed[1],
         owner=typed[2],
@@ -33675,6 +33679,28 @@ def test_the_ci_installs_the_python_tools_with_uv_from_its_cache(
     assert len(versions) == 1
 
 
+@pytest.mark.parametrize("kind", ["blueprint", *KINDS])
+def test_every_package_that_a_workflow_installs_is_checked_by_its_hash(
+    projects: dict[str, Path], kind: str
+) -> None:
+    # In every workflow, those of the bots and of the website's pictures too, and with
+    # every option: a package that PyPI gives without its hash of the lock file would
+    # run beside the token of the job.
+    installs = []
+    for name, text in workflows(
+        ROOT if kind == "blueprint" else projects[kind]
+    ).items():
+        for job in parse(text)["jobs"].values():
+            for line in scripts_of(job).replace("\\\n", " ").splitlines():
+                if line.lstrip().startswith("#"):
+                    continue
+                for options in re.findall(r"\bpip3?\"? install\b(.*)", line):
+                    assert " --require-hashes " in options, f"{name}: {line}"
+                    installs.append(name)
+    # The blueprint bot installs Copier, and the check docs MkDocs, in every kind.
+    assert {"blueprint-update.yml", "docs.yml", "screenshot-bot.yml"} <= set(installs)
+
+
 def test_a_hung_download_of_uv_gives_way_to_a_second_attempt() -> None:
     # The download of uv from releases.astral.sh hung until the step ran out of its
     # five minutes, in two legs of the Variants at once (#179). Its first attempt
@@ -33815,6 +33841,56 @@ def test_every_upload_of_a_required_check_has_a_second_try() -> None:
             "lint.yml: diagrams: diagrams",
         ]
     )
+
+
+# The actions whose failure the steps after them handle: a second try of an upload or a
+# set-up, or the token of an app without which the job says what it can't do.
+HANDLED = (
+    *UPLOADS,
+    "actions/create-github-app-token@",
+    "astral-sh/setup-uv@",
+    "shivammathur/setup-php@",
+)
+# Every other step that may fail without failing its job, by its workflow and its name,
+# or its action without one.
+MAY_FAIL = {
+    # The flaky-test bot runs the failed jobs again without its files as well.
+    ("after-checks.yml", "actions/checkout"),
+    # It reports in the summary, and the website is published all the same.
+    ("dashboard.yml", "Check the accessibility of the dashboard"),
+    # Its second try fails the job, before anything is published.
+    ("dashboard.yml", "Attest the provenance of the website"),
+    ("docs.yml", "Attest the provenance of the website"),
+    # Hints at the spelling, which fail no pull request, and the fix after the lint.
+    ("lint.yml", "Find the changed documents"),
+    ("lint.yml", "actions/setup-node"),
+    ("lint.yml", "Hint at the spelling and the style of the changed documents"),
+    ("lint.yml", "Fix what markdownlint can fix"),
+    # The report names a part that kept no results.
+    ("mutation.yml", "Fetch the results of every part"),
+    # Its second try fails the job.
+    ("newest-php.yml", "Install the locked tools"),
+    # A fix that the AI didn't finish is none, and the job keeps nothing.
+    ("renovate-fix.yml", "Write the fix with Claude"),
+}
+
+
+def test_no_check_and_no_verification_hides_its_failure() -> None:
+    # continue-on-error at a step that checks something, such as the signature of the
+    # tag before a build, turns the job green whatever the step finds, and nothing else
+    # would say so. The installers of a system alone may be missing, as a job.
+    found = set()
+    for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
+        for job_id, job in workflow_steps.workflow(path.name)["jobs"].items():
+            if "continue-on-error" in job:
+                assert path.name in ("build-release.yml", "installers.yml"), job_id
+                assert "matrix.system" in job["continue-on-error"]
+            for step in job.get("steps") or []:
+                uses = step.get("uses", "")
+                if "continue-on-error" in step and not uses.startswith(HANDLED):
+                    name = step.get("name") or uses.partition("@")[0]
+                    found.add((path.name, name))
+    assert found == MAY_FAIL
 
 
 def test_the_website_is_published_from_the_try_that_kept_it() -> None:
@@ -34465,7 +34541,6 @@ def test_the_adopted_legs_check_what_the_blueprint_alone_gives() -> None:
         assert "if" not in step_in(job, f"{name} of the project")
 
 
-# A file of the blueprint that a file of the template takes in.
 # A file of the blueprint that a template includes, as it is or with the texts that
 # the macro replaced of includes/replace.jinja replaces.
 INCLUDE = re.compile(r"""(?:\[%-?\s*include\s+|replaced\()["']([^"']+)["']""")
@@ -35090,7 +35165,9 @@ def test_a_release_is_built_in_isolation() -> None:
         name: f"${{{{ needs.release-please.outputs.{name} }}}}"
         for name in ("tag", "sha", "version")
     }
-    assert "workflow_call:" in build
+    # Nothing else starts the build: a run by hand would sign files with the provenance
+    # that the verification demands, outside every release.
+    assert list(parse(build)["on"]) == ["workflow_call"]
     verify = (workflows_dir / "verify-release.yml").read_text(encoding="utf-8")
     assert 'build="$GH_REPO/.github/workflows/build-release.yml"' in verify
     # The blueprint publishes no package, so its build holds no secret at all.
@@ -35489,6 +35566,17 @@ def test_the_coach_explains_a_failure_of_the_assets_of_a_project() -> None:
         ("npm", "extra-1.2.3.tgz", False),
         ("chrome-web-store", "extra-1.2.3.zip", False),
         ("nextcloud-appstore", "demo.tar.gz", False),
+        # Names that verify-release and an installed Electron app take for its installers
+        # and for the news of the release.
+        ("installers", "extra-1.2.3.exe", False),
+        ("installers", "extra-1.2.3.dmg", False),
+        ("installers", "extra-1.2.3.zip", False),
+        ("installers", "extra-1.2.3.AppImage", False),
+        ("installers", "extra-1.2.3.exe.blockmap", False),
+        ("installers", "latest-linux-arm64.yml", False),
+        ("installers", "docs-1.2.3.tar.gz", True),
+        # A Worker reaches Cloudflare from its sources, and no registry takes a file.
+        ("cloudflare-workers", "demo-extension-1.2.3.zip", True),
     ],
 )
 def test_the_assets_of_the_project_replace_none_of_the_release(
@@ -35514,7 +35602,7 @@ def test_the_assets_of_the_project_replace_none_of_the_release(
         assert (assets / name).read_text(encoding="utf-8") == "built\n"
     else:
         assert f"::error::The asset {name} of scripts/release-assets.sh" in step.stdout
-        assert not (assets / "provenance.sigstore.json").exists()
+        assert [path.name for path in assets.iterdir()] == ["r.spdx.json"]
 
 
 @pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
@@ -35917,7 +36005,9 @@ def test_the_rules_for_agents_name_the_part_of_the_guide(
         " website and its releases goes between the two marked lines of its part in"
         " `CONTRIBUTING.md`" in agents
     )
+    # As many as the notice of a pull request knows.
     assert "These nine parts are the only lines of the five files that belong" in agents
+    assert (sum(map(len, ownership.PARTS.values())), len(ownership.PARTS)) == (9, 5)
     for name in ownership.PARTS:
         assert f"`{name}`" in agents, name
     assert "`# zizmor: ignore[<audit>]` and the reason" in agents
@@ -36488,7 +36578,13 @@ def unpack_what_the_release_ships(
 
 
 @pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
-@pytest.mark.parametrize("publish_to", [*PACKAGES, "github-action", "ghcr", "none", ""])
+@pytest.mark.parametrize(
+    "publish_to",
+    [
+        *PACKAGES,
+        *("github-action", "ghcr", "installers", "cloudflare-workers", "none", ""),
+    ],
+)
 def test_the_sboms_describe_what_a_release_ships(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, publish_to: str
 ) -> None:
@@ -36496,9 +36592,9 @@ def test_the_sboms_describe_what_a_release_ships(
 
     assert result.returncode == 0, result.stdout + result.stderr
     package = tmp_path / "temp/package"
-    # Only what its users install; an action, an image or a project without a package
-    # ships the sources of its tag, without the tools of its checks, its website and
-    # its workflows.
+    # Only what its users install; an action, an image, an Electron app, a Worker or a
+    # project without a package ships the sources of its tag, without the tools of its
+    # checks, its website and its workflows.
     assert sorted(files_of(package)) == SHIPPED.get(
         publish_to, ["action.yml", "demo.py", "requirements.txt"]
     )
@@ -36643,6 +36739,8 @@ def describe_the_release(
         ("chrome-web-store", "image"),
         ("github-action", "directory"),
         ("ghcr", "directory"),
+        ("installers", "directory"),
+        ("cloudflare-workers", "directory"),
         ("none", "directory"),
     ],
 )
@@ -39758,6 +39856,10 @@ def test_the_dependabot_alert_bot_asks_for_the_alerts_alone(
     # The blueprint's owner, whose apps have the permission, fails the check.
     lacks = workflow_steps.step_in(job, DEPENDABOT_LACKS)
     assert lacks["env"]["STRICT"] == "true"
+    # It names the app whose token GitHub refused, which the owner then opens.
+    assert lacks["env"]["APP"] == (
+        "${{ steps.settings-token.outcome == 'failure' && 'settings' || 'release' }}"
+    )
     run = workflow_steps.step_in(job, "Close the alerts that osv-scanner.toml accepts")
     assert "advisories --dependabot >" in run["run"]
     assert "DRY_RUN" not in run["env"]
