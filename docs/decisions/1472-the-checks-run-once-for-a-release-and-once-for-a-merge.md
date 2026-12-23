@@ -1,6 +1,6 @@
 # The checks run once for a release and once for a merge
 
-- Status: accepted, amends [0009](0009-run-a-check-only-where-it-can-change-a-result.md), [0100](0100-a-pull-request-runs-only-the-variants-whose-project-it-changes.md), [0175](0175-the-release-pull-request-is-rebuilt-once-before-it-merges.md) and [1336](1336-only-the-release-pull-request-builds-the-installers.md)
+- Status: accepted, amends [0009](0009-run-a-check-only-where-it-can-change-a-result.md), [0100](0100-a-pull-request-runs-only-the-variants-whose-project-it-changes.md), [0175](0175-the-release-pull-request-is-rebuilt-once-before-it-merges.md) and [1336](1336-only-the-release-pull-request-builds-the-installers.md), amended by [1482](1482-a-release-merges-as-one-commit-of-the-bot.md), with which the release pull request is one commit of the bot when it merges
 - Date: 2026-12-23
 
 ## Context

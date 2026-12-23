@@ -71,9 +71,6 @@ class FakeGitHub:
             REF: {"object": {"sha": HEAD}},
             STATUS: {"statuses": []},
             STATUSES: {},
-            "graphql": {
-                "data": {"repository": {"squashMergeCommitMessage": "PR_BODY"}}
-            },
         } | changes
         self.posted: list[tuple[str, Any]] = []
 
@@ -81,7 +78,7 @@ class FakeGitHub:
         self, arguments: Sequence[str], body: str | None
     ) -> subprocess.CompletedProcess[str]:
         path = arguments[4]
-        if body is not None and path != "graphql":
+        if body is not None:
             self.posted.append((path, json.loads(body)))
         data = self.answers[path]
         code = data if isinstance(data, int) else 200
@@ -230,22 +227,6 @@ def test_the_checks_run_when_github_does_not_say_whether_they_are_required() -> 
     assert "simulated" in text
 
 
-def test_the_words_that_start_no_run_must_not_reach_main() -> None:
-    # They would start no workflow for the merge of the release, not even Release.
-    setting = {"repository": {"squashMergeCommitMessage": "COMMIT_MESSAGES"}}
-    github = FakeGitHub(graphql={"data": setting})
-    for merges in (True, False):
-        verdict = decide(Api(github), REPO, "push", APP, "", merges)
-        assert verdict.run is merges
-        assert "Set it to PR_BODY" in verdict.warning
-    # Without an answer, the settings as code count, which set PR_BODY.
-    for answer in ({"data": {"repository": None}}, 403):
-        verdict = decide(Api(FakeGitHub(graphql=answer)), REPO, "push", APP, "", False)
-        assert not verdict.run
-        assert not verdict.warning
-    assert not decide(Api(FakeGitHub()), REPO, "push", APP, "", False).warning
-
-
 def test_only_the_pull_request_of_the_release_bot_counts() -> None:
     other = a_pull(head={"ref": "fix/x", "sha": HEAD, "repo": {"full_name": REPO}})
     fork = a_pull()
@@ -322,12 +303,11 @@ def test_the_command_writes_the_answer_for_the_steps_after_it(
     assert output.read_text(encoding="utf-8") == "before=1\nrun=false\n"
     assert capsys.readouterr().out.startswith("The checks of #21 wait")
 
-    setting = {"repository": {"squashMergeCommitMessage": "COMMIT_MESSAGES"}}
     command[command.index("--merges") + 1] = "true"
-    github = FakeGitHub(graphql={"data": setting})
+    github = FakeGitHub()
     assert cli.main(command, Api(github), tmp_path) == 0
     assert output.read_text(encoding="utf-8") == "before=1\nrun=false\nrun=true\n"
-    assert capsys.readouterr().out.startswith("::warning title=Release::The setting")
+    assert "as the release merges once they pass" in capsys.readouterr().out
 
     assert cli.main(["--repo", REPO, "release", "waiting"], Api(github)) == 0
     assert "says why its checks wait" in capsys.readouterr().out
@@ -357,9 +337,9 @@ def test_the_checks_that_always_report_are_those_of_pull_request_target() -> Non
     "path", ["release-please-config.json", "template/release-please-config.json.jinja"]
 )
 def test_the_commit_of_release_please_starts_no_check(path: str) -> None:
-    # The commit of the changelog follows it within seconds, and starts them or not. Its
-    # sign-off is the one text of its message that the config sets beside the title,
-    # which would bring the words to main with the squash commit.
+    # The bot puts its own commit in its place within seconds, which starts them or not.
+    # Its sign-off is the one text of its message that the config sets beside the title,
+    # and the squash would bring either to main (decision 1482).
     text = (ROOT / path).read_text(encoding="utf-8")
     [signoff] = re.findall(r'^  "signoff": "(.+)",$', text, re.M)
     assert checks_wait(f"chore: release 1.1.0\n\nSigned-off-by: {signoff}")

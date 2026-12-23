@@ -43,6 +43,8 @@ NOW = datetime(2026, 10, 17, 12, tzinfo=UTC)
 # The account of the release app, a contributor, and commits of a pull request from a
 # fork: its parent and the newest commit of the contributor, and one of main.
 ACCOUNT = "demo-release[bot]"
+# The last commit of main.
+MAIN = "6a" * 20
 CONTRIBUTOR = "a-contributor"
 PARENT = f"{0x60:040x}"
 OWN = f"{0x70:040x}"
@@ -241,6 +243,10 @@ class FakeGitHub:
         self.dispatched: list[Any] = []
         # The workflows of other bots that the bot started, with what it sent.
         self.started: list[tuple[str, Any]] = []
+        # When the last commit of main merged, and how many runs of the release bot
+        # GitHub has for it, or None in a repository without the workflow.
+        self.merged_at = "2026-10-17T07:00:00Z"
+        self.runs_of_main: int | None = 1
         # The heads whose message says that no check runs for them.
         self.waiting: set[str] = set()
         # The runs of the release bot, each with the time that GitHub created it.
@@ -378,6 +384,13 @@ class FakeGitHub:
             since = since.removeprefix(">=")
             runs = [run for run in self.release_runs if run["created_at"] >= since]
             return 200, {"total_count": len(runs), "workflow_runs": runs}
+        if (method, path) == (
+            "GET",
+            f"{own}/actions/workflows/release.yml/runs?head_sha={MAIN}&per_page=1",
+        ):
+            if self.runs_of_main is None:
+                return 404, {"message": "Not Found"}
+            return 200, {"total_count": self.runs_of_main}
         found = re.fullmatch(rf"{own}/actions/runs/(\d+)/approve", path)
         if method == "POST" and found:
             assert self.by_job
@@ -403,6 +416,9 @@ class FakeGitHub:
             return self.actions(method, path, body)
         if (method, path) == ("GET", own):
             return 200, {"default_branch": "main"}
+        if (method, path) == ("GET", f"{own}/commits/main"):
+            committer = {"date": self.merged_at}
+            return 200, {"sha": MAIN, "commit": {"committer": committer}}
         found = re.fullmatch(rf"{own}/git/commits/([0-9a-f]{{40}})", path)
         if method == "GET" and found:
             waits = found[1] in self.waiting
@@ -680,7 +696,7 @@ def test_a_pull_request_whose_required_checks_all_passed_asks_nothing_about_runs
     with_job(github)
 
     assert [number for number, _ in github.updated] == [2]
-    assert not any("/actions/" in path for _, path in github.calls)
+    assert not any("/actions/" in path and MAIN not in path for _, path in github.calls)
 
 
 def test_a_pull_request_whose_checks_run_while_it_is_behind_is_brought_up_to_date() -> (
@@ -1066,7 +1082,7 @@ def test_a_dependency_release_that_the_release_bot_set_to_merge_is_up_to_date() 
         "once its checks pass."
     )
     # Nothing about the runs of the release bot needs asking.
-    assert not any("/actions/" in path for _, path in github.calls)
+    assert not any("/actions/" in path and MAIN not in path for _, path in github.calls)
 
 
 @pytest.mark.parametrize("behind", [0, 2])
@@ -1165,6 +1181,48 @@ def test_a_release_whose_checks_ended_holds_up_nothing(
     with_job(github)
 
     assert [number for number, _ in github.updated] == [4]
+
+
+MERGED = "2026-12-23T11:52:33Z"
+
+
+def after_a_merge(minutes: int, runs: int | None) -> tuple[FakeGitHub, str]:
+    """The branch bot some minutes after the merge of a release for whose commit GitHub
+    has so many runs of Release, or no such workflow."""
+    github = FakeGitHub()
+    github.merged_at, github.runs_of_main = MERGED, runs
+    now = datetime.fromisoformat(MERGED) + timedelta(minutes=minutes)
+    job = Job(Api(github.as_job), ACCOUNT)
+    outcome = next_branch(Api(github), REPO, job, now=now)
+    assert [*outcome.warnings, *outcome.notices] == []
+    return github, outcome.summary
+
+
+def test_a_merge_for_which_github_started_nothing_gets_its_release() -> None:
+    # #1477, the release 1.36.0: no workflow ran for its merge, so nothing published it.
+    github, summary = after_a_merge(14, 0)
+    assert github.started == [("release.yml", {"ref": "main"})]
+    assert "GitHub started no run of `release.yml` for the last commit" in summary
+    # Its own start is a run of that commit, so no later run of the bot starts another.
+    github, summary = after_a_merge(30, 1)
+    assert github.started == []
+    assert "started no run" not in summary
+
+
+@pytest.mark.parametrize(("minutes", "runs"), [(9, 0), (30, None)])
+def test_a_fresh_merge_and_a_repository_without_a_release_bot_start_nothing(
+    minutes: int, runs: int | None
+) -> None:
+    github, _ = after_a_merge(minutes, runs)
+    assert github.started == []
+
+
+def test_a_look_for_a_missed_release_that_github_refuses_is_a_notice() -> None:
+    github = FakeGitHub()
+    github.fail[("GET", f"repos/{REPO}/commits/main")] = 403
+    _, said = with_job(github)
+    assert len(said) == 1
+    assert said[0].startswith("No look for a release that was missed")
 
 
 def test_a_release_that_conflicts_is_rebuilt_and_gets_no_label() -> None:
@@ -2945,6 +3003,9 @@ def test_a_pull_request_of_this_repository_asks_nothing_about_runs() -> None:
         f"repos/{REPO}/rules/branches/main?per_page=100",
         f"repos/{REPO}/compare/main...{head_of(1)}",
         f"repos/{REPO}/pulls/1/update-branch",
+        # Whether the last merge of main had a run of the release bot.
+        f"repos/{REPO}/commits/main",
+        f"repos/{REPO}/actions/workflows/release.yml/runs?head_sha={MAIN}&per_page=1",
     ]
 
 

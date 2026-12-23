@@ -124,6 +124,9 @@ WORKFLOWS_AFTER = " its checks then run, and auto-merge merges it once they pass
 # other one, which the bot starts when auto-merge is turned on (decision 0175).
 RELEASE_BRANCH = "release-please--"
 RELEASE_WORKFLOW = "release.yml"
+# How long after a merge the release bot must have a run for it: GitHub makes the run of
+# a push at once, or never.
+MISSED = timedelta(minutes=10)
 # The words at which GitHub starts no run of the events push and pull_request for a
 # commit. The release bot ends the last commit of its pull request with them until the
 # release is about to merge, so that its checks run once (decision 1472).
@@ -1048,6 +1051,33 @@ class Line:
             for run in (data or {}).get("workflow_runs") or []
         )
 
+    def missed_push(self, now: datetime) -> str:
+        """Starts the release bot for the last commit of base when it never had a run
+        for it, and says so. GitHub starts no workflow for the push of a commit whose
+        message holds certain words, as for the release 1.36.0, and now and then it
+        loses one: a release then stays unpublished, and nobody hears of it (decision
+        1482). The bot looks in each of its runs, which start anyway: at the latest with
+        the next one of its schedule, every six hours."""
+        if self.job is None:
+            return ""
+        path = f"repos/{self.repo}/actions/workflows/{RELEASE_WORKFLOW}"
+        try:
+            last = self.api.get(f"repos/{self.repo}/commits/{quoted(self.base)}")
+            merged = datetime.fromisoformat(last["commit"]["committer"]["date"])
+            if now - merged < MISSED:
+                return ""
+            runs = self.actions.get(f"{path}/runs?head_sha={last['sha']}&per_page=1")
+            if runs is None or runs["total_count"]:
+                return ""
+            self.job.api.post(f"{path}/dispatches", {"ref": self.base})
+        except GitHubError as error:
+            self.notices.append(f"No look for a release that was missed: {error}")
+            return ""
+        return (
+            f"\nGitHub started no run of {code(RELEASE_WORKFLOW)} for the last commit of "
+            f"{code(self.base)}, {last['sha'][:7]}, so the bot started it.\n"
+        )
+
     def sort_out(self, pulls: list[Pull]) -> list[Pull]:
         """The labels of the pull requests that conflict, or no longer do; the release
         pull request, which its own bot builds; the others are in the line."""
@@ -1629,10 +1659,11 @@ def next_branch(
     base = default_branch(api, repo)
     rules = rules_of(api, repo, base)
     line = Line(api, repo, base, rules.checks, rules.threads, rules.signatures, job)
-    pulls = waiting(api, repo, base, now or datetime.now(UTC))
+    now = now or datetime.now(UTC)
+    pulls = waiting(api, repo, base, now)
     line.move_on(line.sort_out(pulls))
     line.look_again()
-    summary = line.summary(pulls)
+    summary = line.summary(pulls) + line.missed_push(now)
     if job is None or root is None:
         return Outcome(summary, line.warnings, line.notices)
     stale = cancel_stale_runs(job.api, repo, root)
