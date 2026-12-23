@@ -17,7 +17,7 @@ python3 -m venv .venv
 On Windows, run them in Git Bash, with `py -3` in place of `python3` and `.venv/Scripts/` in place of `.venv/bin/`. While you work, the quicker steps of the checks:
 
 - `pytest -n logical --maxprocesses=8 --cov`: the tests on every core, with every line and branch covered, as `scripts/check.sh` runs them.
-- `pytest tests/test_template.py -k name`: one test; the tests of the template render every kind of project, which takes a while.
+- `pytest tests/test_template -k name`: one test; the tests of the template render every kind of project, which takes a while.
 - `ruff format . && ruff check --fix .`: the format of the code, and the fixes that Ruff can make.
 - `bash scripts/markdownlint.sh --fix`: the Markdown of every document, with the version and the rules of the check *lint*, and the fixes that markdownlint can make, with Node 22 or newer or with Docker.
 - `python3 blueprint.py fix run`: every fix that a command makes for a step of `scripts/check.sh`, such as those of the text files, the pages and Ruff, as the fix bot makes them in a pull request.
@@ -29,7 +29,7 @@ With the tools of the website in `.venv-docs`, as CONTRIBUTING.md sets them up, 
 
 ## Changes
 
-- **Tests come with every change of behavior,** in the same pull request, and a bug fix comes with a test that fails without the fix. `scripts/check.sh` fails when a line or a branch of the code runs in no test. A change of the template comes with a test in `tests/test_template.py` that renders it, for every kind of project that it touches.
+- **Tests come with every change of behavior,** in the same pull request, and a bug fix comes with a test that fails without the fix. `scripts/check.sh` fails when a line or a branch of the code runs in no test. A change of the template comes with a test in `tests/test_template/` that renders it, for every kind of project that it touches.
 - **No test sees the variables that point Git at a repository,** such as `GIT_DIR`, which Git sets for the hook before a push in a worktree and an agent sets for a worktree in a container: `tests/conftest.py` takes them away, so that `git init` and the commits of a test's own repository can't land in the blueprint's, and git in the blueprint's own checkout gets them back from `git_environment` of `tests/shared.py`. A shell script that makes a repository of its own clears them with `unset $(git rev-parse --local-env-vars)`.
 - **A test reads YAML with `load_yaml()` of `tests/shared.py`,** which takes the parser of libyaml; a test fails on a `yaml.safe_load` in the tests.
 - **A test loads a file of the blueprint by its path under the name of its module** of `source_pkgs` in `pyproject.toml`, such as `mkdocs_blueprint` for `.github/mkdocs_blueprint.py`: coverage decides by that name, the first time that a process runs the file, whether it measures it there, and `tests/test_shared.py` fails on another name.

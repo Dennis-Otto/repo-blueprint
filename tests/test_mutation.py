@@ -129,7 +129,7 @@ def test_the_tool_follows_the_kind_of_project(
 def test_without_a_configuration_the_plan_mutates_what_the_workflow_does(
     tmp_path: Path, names: list[str], paths: list[str]
 ) -> None:
-    # tests/test_template.py runs the step of the workflow on the same folders.
+    # tests/test_template/ runs the step of the workflow on the same folders.
     assert default_paths(files(tmp_path, dict.fromkeys(names, ""))) == paths
 
 

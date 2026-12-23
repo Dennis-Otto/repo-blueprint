@@ -4,7 +4,7 @@ real release is verified. Its step runs in bash, as GitHub runs it, with the one
 tests/fake_gh.py, against a table of releases: a complete one, one that lacks an asset,
 one with a wrong checksum or signature, and one that is still a draft. Each case checks
 the exit code, the annotation and the job summary. The delivery to HACS has its own
-table in tests/test_template.py, next to the build of its zip."""
+table in tests/test_template/, next to the build of its zip."""
 
 from __future__ import annotations
 
@@ -963,7 +963,7 @@ def test_every_delivery_of_the_step_has_a_case_that_passes_and_one_that_fails() 
     assert "pypi" in deliveries
     for table in (PASSES, PROBLEMS):
         tested = {change.get("publish_to") for change, _ in table.values()}
-        # HACS has its cases in tests/test_template.py, with the build of its zip.
+        # HACS has its cases in tests/test_template/, with the build of its zip.
         assert tested - {None} == deliveries - {"hacs"}
 
 

@@ -1418,7 +1418,7 @@ def left_to_project(path: str, patterns: Iterable[str]) -> bool:
     with a library that the Issue assistant sync doesn't have, as it runs this script on
     the Python of the runner. Every pattern of the blueprint has a slash, so it counts
     from the root, its * stays within a name, and a folder holds all that is below it;
-    tests/test_template.py compares the result with that library for each kind."""
+    tests/test_template/ compares the result with that library for each kind."""
     parts = path.split("/")
     for pattern in patterns:
         wanted = pattern.removeprefix("/").split("/")

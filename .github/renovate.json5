@@ -214,7 +214,7 @@
     {
       // The tools of a Node package, the types of Chrome, which a new extension starts
       // from, and Electron with its builder, which a new Electron app starts from;
-      // tests/test_template.py keeps the tools that they share equal.
+      // tests/test_template/ keeps the tools that they share equal.
       matchFileNames: ["stacks/node/**", "stacks/extension/**", "stacks/electron/**"],
       matchUpdateTypes: ["minor", "patch"],
       groupName: "the tools of the Node packages",
@@ -249,7 +249,7 @@
     },
     {
       // The Nextcloud of the pictures of a new app stays within the max-version of
-      // its appinfo/info.xml, which tests/test_template.py checks: a new major
+      // its appinfo/info.xml, which tests/test_template/ checks: a new major
       // version moves with that by hand.
       matchFileNames: ["template/scripts/**"],
       matchDepNames: ["docker.io/library/nextcloud"],
@@ -260,7 +260,7 @@
       // The ShellCheck of the blueprint's own checks, in requirements-dev.txt, and the
       // one that the dev container of every repository installs, from
       // stacks/devcontainer/requirements.txt, move together, as a fix that reaches every
-      // repository: tests/test_template.py keeps their versions equal.
+      // repository: tests/test_template/ keeps their versions equal.
       matchPackageNames: ["shellcheck-py"],
       semanticCommitType: "fix",
       groupName: "ShellCheck",
@@ -269,7 +269,7 @@
       // The browser of the screenshots and the Playwright that drives it move
       // together: the image of .github/social-preview/Dockerfile holds the browsers of
       // one version of Playwright, stacks/screenshots/requirements-browser.txt the
-      // package of the same version, which tests/test_template.py keeps equal.
+      // package of the same version, which tests/test_template/ keeps equal.
       matchDepNames: ["mcr.microsoft.com/playwright/python", "playwright"],
       groupName: "Playwright",
     },

@@ -444,9 +444,17 @@ TESTED = {
         "publish-store.yml",
         "status",
         "Check the set-up of the environment",
-    ): "test_template.py",
-    ("publish-store.yml", "store", "Submit the release for review"): "test_template.py",
-    ("after-checks.yml", "rerun", "Run the failed jobs once more"): "test_template.py",
+    ): "test_template/test_apps.py",
+    (
+        "publish-store.yml",
+        "store",
+        "Submit the release for review",
+    ): "test_template/test_apps.py",
+    (
+        "after-checks.yml",
+        "rerun",
+        "Run the failed jobs once more",
+    ): "test_template/test_reruns.py",
     ("after-checks.yml", "branches", "Start the branch bot"): "test_workflow_steps.py",
     (
         "after-checks.yml",
@@ -481,12 +489,12 @@ TESTED = {
         "after-checks.yml",
         "stopped",
         "Run the jobs again that failed outside the code",
-    ): "test_template.py",
+    ): "test_template/test_reruns.py",
     (
         "after-checks.yml",
         "report",
         "Add the jobs that failed at first to the issue of flaky tests",
-    ): "test_template.py",
+    ): "test_template/test_report.py",
     (
         "after-checks.yml",
         "release",
@@ -496,7 +504,7 @@ TESTED = {
         "after-checks.yml",
         "cancelled",
         "Run the checks of the head of a pull request or of main again",
-    ): "test_template.py",
+    ): "test_template/test_bots.py",
     (
         "after-checks.yml",
         "fixes",
@@ -581,22 +589,22 @@ TESTED = {
         "newest-node.yml",
         "report",
         "Keep the issue of the newest Node current",
-    ): "test_template.py",
+    ): "test_template/test_runs.py",
     (
         "newest-php.yml",
         "report",
         "Keep the issue of the newest and the oldest PHP current",
-    ): "test_template.py",
+    ): "test_template/test_runs.py",
     (
         "newest-python.yml",
         "report",
         "Keep the issue of the newest Python current",
-    ): "test_template.py",
+    ): "test_template/test_runs.py",
     (
         "next-runner.yml",
         "report",
         "Keep the issue of the next runner current",
-    ): "test_template.py",
+    ): "test_template/test_settings.py",
     (
         "pull-request-title.yml",
         "title",
@@ -611,7 +619,7 @@ TESTED = {
         "release.yml",
         "release-please",
         "Write the text of Unreleased and of the fragments into the release pull request",
-    ): "test_template.py",
+    ): "test_template/test_changelog.py",
     (
         "release.yml",
         "release-please",
