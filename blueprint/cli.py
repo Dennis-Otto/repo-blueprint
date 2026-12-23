@@ -134,6 +134,7 @@ from blueprint.migrate import (
 )
 from blueprint.notices import third_party_notices
 from blueprint.outage import (
+    catches_up,
     check_unavailable,
     couldnt_start,
     failed_unstarted,
@@ -4122,7 +4123,8 @@ def standalone_command(
 
 def waits_out_an_outage(arguments: argparse.Namespace) -> bool:
     """Whether the command is a bot that ends with a notice, not a failure, when GitHub
-    keeps failing: its next event or run does what it couldn't (decision 0136). A
+    keeps failing, or when a run of the schedule has used up its rate limit: its next
+    event or run does what it couldn't (decisions 0136 and 1471). A
     check, such as that of the signatures, still fails, as it must not pass unseen.
     So does the fix bot after the checks, but not its command on a comment, whose
     failure tells the person who asked (decision 0155)."""
@@ -4265,7 +4267,7 @@ def main(
     ) as error:
         if (
             isinstance(error, GitHubError)
-            and error.unavailable
+            and catches_up(error)
             and waits_out_an_outage(arguments)
         ):
             print(unreachable(error), file=sys.stderr)

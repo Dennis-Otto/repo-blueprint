@@ -187,6 +187,7 @@ class FakeGitHub:
         self.others: dict[str, dict[str, Any] | list[Any] | int] = {}
         # A status that answers a request instead of the simulation.
         self.fail: dict[tuple[str, str], int] = {}
+        self.refusal = "simulated failure"
         # What a refused second try finds: the run as another bot left it.
         self.rerun_by_another: dict[str, Any] | None = None
         # The social preview, as GraphQL names it, and the commits of its picture.
@@ -225,7 +226,7 @@ class FakeGitHub:
         self.calls.append((method, path))
         payload = json.loads(body) if body else None
         status: int = self.fail.get((method, path), 0)
-        data: Any = {"message": "simulated failure"} if status else None
+        data: Any = {"message": self.refusal} if status else None
         if not status:
             status, data = self.route(method, path, payload)
         if paged:
@@ -5138,6 +5139,46 @@ def test_the_bot_ends_with_a_notice_when_github_keeps_failing(
     out, err = capsys.readouterr()
     assert "| `First` | couldn't look: `GitHub answered 502" in out
     assert err.startswith("::notice title=GitHub is unavailable::GitHub kept failing")
+
+
+@pytest.mark.parametrize(
+    ("event", "code"), [("schedule", 0), ("workflow_dispatch", 1), (None, 1)]
+)
+def test_only_a_run_of_the_schedule_leaves_a_used_up_rate_limit_to_the_next_one(
+    github: FakeGitHub,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    event: str | None,
+    code: int,
+) -> None:
+    # The schedule starts the next look by itself, and nobody that of another event.
+    monkeypatch.delenv("GITHUB_EVENT_NAME", raising=False)
+    if event:
+        monkeypatch.setenv("GITHUB_EVENT_NAME", event)
+    github.workflows = [workflow(1, "First")]
+    github.refusal = "API rate limit exceeded for installation ID 1."
+    github.fail[
+        (
+            "GET",
+            f"repos/{REPO}/actions/workflows/1/runs"
+            "?branch=main&exclude_pull_requests=true&per_page=50",
+        )
+    ] = 403
+
+    done = cli.main(["--repo", REPO, "bot-health", "sweep"], Api(github), tmp_path)
+
+    out, err = capsys.readouterr()
+    assert done == code
+    assert "| `First` | couldn't look: `GitHub answered 403: API rate limit" in out
+    assert err == (
+        "::notice title=The rate limit is used up::GitHub takes no more requests of "
+        "the bot for now (GitHub answered 403: API rate limit exceeded for "
+        "installation ID 1.), so it did nothing more this time; its next run on the "
+        "schedule catches up. Nothing to do for a person.\n"
+        if event == "schedule"
+        else ""
+    )
 
 
 def test_the_command_line_runs_a_bot_again_that_harden_runner_stopped(

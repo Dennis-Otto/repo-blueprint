@@ -71,7 +71,7 @@ from zoneinfo import ZoneInfo
 from blueprint import github, lock_age
 from blueprint.coach import PREFIX as COACH_PREFIX
 from blueprint.github import Api, GitHubError, Json
-from blueprint.outage import couldnt_start, never_started, unreachable
+from blueprint.outage import catches_up, couldnt_start, never_started, unreachable
 from blueprint.social_preview import (
     PICTURE,
     PRIVATE,
@@ -2075,8 +2075,8 @@ def sweep(
         stopped += stopped_bots(api, repo, workflows, now)
     except GitHubError as error:
         stops = [f"Couldn't look: {code(str(error))}"]
-        healthy = error.unavailable
-        if error.unavailable and notices is not None:
+        healthy = catches_up(error)
+        if catches_up(error) and notices is not None:
             notices.append(unreachable(error))
     for workflow in workflows:
         name = str(workflow["name"])
@@ -2106,7 +2106,7 @@ def sweep(
             )
         except GitHubError as error:
             state, started = f"couldn't look: {code(str(error))}", False
-            if not error.unavailable:
+            if not catches_up(error):
                 healthy = False
             elif notices is not None and not notices:
                 notices.append(unreachable(error))
@@ -2120,8 +2120,8 @@ def sweep(
         try:
             again, tried = again_after_stops(api, repo, stopped)
         except GitHubError as error:
-            again, tried = [f"Couldn't look: {code(str(error))}"], error.unavailable
-            if error.unavailable and notices is not None and not notices:
+            again, tried = [f"Couldn't look: {code(str(error))}"], catches_up(error)
+            if catches_up(error) and notices is not None and not notices:
                 notices.append(unreachable(error))
         stops += again
         healthy = healthy and tried
@@ -2136,7 +2136,7 @@ def sweep(
             )
         except GitHubError as error:
             news, started = f"Couldn't look: {code(str(error))}", False
-            if not error.unavailable:
+            if not catches_up(error):
                 healthy = False
             elif notices is not None and not notices:
                 notices.append(unreachable(error))
@@ -2147,7 +2147,7 @@ def sweep(
         uploaded = preview_report(api, repo, root, branch, issues.get(PREVIEW), opener)
     except (GitHubError, Unreadable) as error:
         uploaded = f"Couldn't compare it: {code(str(error))}"
-        if isinstance(error, GitHubError) and error.unavailable:
+        if isinstance(error, GitHubError) and catches_up(error):
             # As for the workflows: the next look compares it (decision 0136).
             if notices is not None and not notices:
                 notices.append(unreachable(error))
@@ -2159,7 +2159,7 @@ def sweep(
         parked = parked_report(api, repo, issues.get(PARKED), now)
     except GitHubError as error:
         parked = f"Couldn't look: {code(str(error))}"
-        if not error.unavailable:
+        if not catches_up(error):
             healthy = False
         elif notices is not None and not notices:
             notices.append(unreachable(error))

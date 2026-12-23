@@ -114,8 +114,10 @@ def status_name(status: int) -> str:
 
 
 def rate_limited(status: int, message: str) -> bool:
-    """Whether GitHub refused a request for its rate limit, not for a permission."""
-    return status in (403, 429) and "rate limit" in message.lower()
+    """Whether GitHub refused a request for its rate limit, not for a permission. A
+    query of GraphQL and a command such as gh pr list name no status then, only
+    "API rate limit exceeded"."""
+    return status in (0, 403, 429) and "rate limit" in message.lower()
 
 
 @dataclass(frozen=True)
