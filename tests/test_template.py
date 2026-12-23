@@ -13138,19 +13138,40 @@ def test_the_answer_changes_nothing_of_a_kind_that_it_doesnt_ask(
     )
 
 
+class Repositories(Projects):
+    """Each repository of the Rollout as its answers in tests/answers/ render it, by its
+    name, rendered once for the whole run as the project of each kind is; the tests
+    only read them."""
+
+    def __getitem__(self, name: str) -> Path:
+        return once(
+            self.folder / name, lambda project: render(project, **ANSWERS[name])
+        )
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(ANSWERS)
+
+    def __len__(self) -> int:
+        return len(ANSWERS)
+
+
+@pytest.fixture(scope="session")
+def repositories(tmp_path_factory: pytest.TempPathFactory) -> Mapping[str, Path]:
+    return Repositories(run_folder(tmp_path_factory) / "repositories")
+
+
 @pytest.mark.parametrize(
-    "answers",
-    sorted((ROOT / "tests/answers").glob("*.yml")),
-    ids=lambda path: path.stem,
+    "name", sorted(path.stem for path in (ROOT / "tests/answers").glob("*.yml"))
 )
 def test_the_downstream_repositories_propose_their_answers(
-    tmp_path: Path, answers: Path
+    repositories: Mapping[str, Path], name: str
 ) -> None:
     # The answers of the real repositories, which the Rollout brings the file to:
     # every file and heading that their .bestpractices.json names is there.
-    data = load_yaml(answers.read_text(encoding="utf-8"))
-    project = render(tmp_path, **data)
-    criteria = proposed_criteria(project, f"{data['owner']}/{data['project_slug']}")
+    data = ANSWERS[name]
+    criteria = proposed_criteria(
+        repositories[name], f"{data['owner']}/{data['project_slug']}"
+    )
 
     assert criteria >= GUARANTEED
 
@@ -13485,7 +13506,7 @@ def schedules(root: Path) -> dict[str, list[str]]:
 
 
 def test_each_repository_of_the_rollout_runs_its_schedules_at_times_of_its_own(
-    tmp_path: Path,
+    repositories: Mapping[str, Path],
 ) -> None:
     # The repositories of an owner share the 20 runners of GitHub Free: with the times
     # of the blueprint in each, the weekly jobs of all of them started within minutes,
@@ -13498,7 +13519,7 @@ def test_each_repository_of_the_rollout_runs_its_schedules_at_times_of_its_own(
     crons = {"repo-blueprint": own}
     days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday"]
     for name, answers in ANSWERS.items():
-        project = render(tmp_path / name, **answers)
+        project = repositories[name]
         crons[name] = schedules(project)
         # The guide of a project in Python names the day of its mutation tests.
         contributing = (project / "CONTRIBUTING.md").read_text(encoding="utf-8")
