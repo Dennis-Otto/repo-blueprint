@@ -48,15 +48,23 @@ Ein Override, `Release-As:` und `BREAKING CHANGE:` zählen nur im Pull Request e
 
 Wann der Release-Pull-Request neu auf `main` gebaut wird ([Entscheidung 0175](../decisions/0175-the-release-pull-request-is-rebuilt-once-before-it-merges.md), englisch):
 
-- **Sofort,** nach einem Merge, der seine Notes ändert, etwa einem `feat`, einem `fix` oder einem `perf`.
+- **Sofort,** nach einem Merge, der seine Notes ändert, etwa einem `feat`, einem `fix` oder einem `perf`. Seine Prüfungen warten trotzdem, siehe unten.
 - **Später,** nach einem Merge, der nichts an dem ändert, was er veröffentlicht, etwa `docs`, `chore`, `ci` oder `test`. Der Pull Request bleibt dann hinter `main` zurück, was nichts aufhält: Sein Changelog nimmt weiter in jedem Lauf die Fragmente aus `main` auf, und die Zusammenfassung des Branch-Bots zeigt ihn als einen, der auf seinen Neubau wartet.
 - **Einmal, bevor er gemergt wird:** wenn Auto-Merge für ihn an ist, im täglichen Lauf und in einem Lauf von Hand. Schaltest du Auto-Merge an, während er zurückliegt, startet der Branch-Bot binnen Minuten den Release-Bot. Gemergt wird er eine Runde Prüfungen später, etwa 15 bis 25 Minuten.
 
 Ohne das startete jeder Merge eines Tages jede seiner Prüfungen neu, für ein Release, das gleich blieb. *Update branch* auf ihm kann nur Änderungen bringen, die keine Notes nennen.
 
+### Die Prüfungen laufen einmal, vor dem Merge
+
+Der Release-Pull-Request sammelt die Merges eines Tages und wird einmal gemergt, darum laufen auch seine Prüfungen einmal ([Entscheidung 1472](../decisions/1472-the-checks-run-once-for-a-release-and-once-for-a-merge.md), englisch). Bis dahin startet sein letzter Commit keine, und die Zeile *checks of the release* an ihm sagt, warum.
+
+- **Was sie startet:** Auto-Merge, das du für ihn anschaltest, der tägliche Lauf und ein Lauf des Workflows *Release*, den du von Hand startest. Mit Auto-Merge starten sie binnen Minuten, und das Release wird gemergt, sobald sie bestehen.
+- **Nichts mergt ihn ohne sie:** Bis dahin fehlen die Pflichtprüfungen, und GitHub lehnt den Merge ab, ob er von einer Person, von Auto-Merge oder über die API kommt. Wo keine Regel von `main` eine Prüfung verlangt, wie in einem privaten Repository im kostenlosen Tarif, laufen die Prüfungen sofort.
+- **Wo du die Releases selbst mergst,** mit `RELEASE_MERGE = "maintainer"`, startet der tägliche Lauf sie einmal am Tag, damit du ein Release findest, das bereit zum Merge ist.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/diagrams/when-the-release-pull-request-is-rebuilt.de.dark.svg">
-  <img src="../images/diagrams/when-the-release-pull-request-is-rebuilt.de.svg" alt="Wann der Release-Pull-Request neu gebaut wird: Ein Merge in main startet den Release-Bot. Ein Merge, der die Notes des Release-Pull-Requests ändert, etwa ein feat, ein fix oder ein perf, lässt release-please ihn sofort neu auf main bauen. Ein Merge, der nichts an dem ändert, was er veröffentlicht, etwa docs, chore, ci oder test, baut ihn nur neu, wenn Auto-Merge für ihn an ist; sonst bleibt er hinter main zurück, was nichts aufhält. Sobald du Auto-Merge anschaltest, startet der Branch-Bot den Release-Bot, außer ein Lauf von ihm, der seitdem kam, läuft noch. Auch der tägliche Lauf, der für ein Release von Abhängigkeits-Updates Auto-Merge anschaltet, und ein Lauf von Hand bauen ihn neu. Neu auf main gebaut, laufen seine Prüfungen, und er mergt, sobald sie grün sind. Der Branch-Bot aktualisiert seinen Branch nie.">
+  <img src="../images/diagrams/when-the-release-pull-request-is-rebuilt.de.svg" alt="Wann der Release-Pull-Request neu gebaut wird: Ein Merge in main startet den Release-Bot. Solange Auto-Merge für den Release-Pull-Request aus ist, lässt ein Merge, der seine Notes ändert, etwa ein feat, ein fix oder ein perf, release-please ihn neu auf main bauen, und seine Prüfungen warten. Ein Merge, der nichts an dem ändert, was er veröffentlicht, etwa docs, chore, ci oder test, lässt ihn, wie er ist, hinter main, was nichts aufhält. Sobald du Auto-Merge anschaltest, startet der Branch-Bot den Release-Bot, außer ein Lauf von ihm, der seitdem kam, läuft noch. Auch der tägliche Lauf und ein Lauf, den du von Hand startest, starten die Prüfungen. Neu auf main gebaut, laufen seine Prüfungen einmal, und er mergt, sobald sie grün sind. Solange Auto-Merge an ist, baut ihn jeder Merge sofort neu. Der Branch-Bot aktualisiert seinen Branch nie.">
 </picture>
 
 ### Einmal am Tag

@@ -688,3 +688,123 @@ def test_the_template_of_the_blueprint_shows_a_lock_file_in_one_kind(
     assert variants.changed_in(before[renders[2]], after[renders[2]]) == [
         "requirements-test.txt"
     ]
+
+
+# The updates that would only check the project of a new repository once more.
+
+SAME_UPDATE = (
+    "its update from v1.0.0 gives the project of `variant (home-assistant)` to the byte, "
+    "which that leg checks"
+)
+# The tool of a project, whose migration the leg of an update runs, and which writes
+# down what it was asked.
+TOOL = """\
+import sys
+from pathlib import Path
+
+assert sys.argv[1] == "migrate"
+if sys.argv[2] == "--since":
+    assert Path(sys.argv[3]).read_text() == ".github/blueprint.py\\n"
+"""
+
+
+@pytest.fixture
+def released(blueprint: Path) -> Path:
+    """The template of a blueprint with a release, whose projects have its tool and a
+    file that belongs to them."""
+    commit(
+        blueprint,
+        {
+            "copier.yml": COPIER + "_skip_if_exists:\n  - notes.md\n",
+            "template/.github/blueprint.py": TOOL,
+            "template/.github/blueprint/owned.txt": ".github/blueprint.py\n",
+            "template/notes.md": "The notes of the project.\n",
+        },
+    )
+    git(blueprint, "tag", "v0.9.0")
+    commit(blueprint, {"docs/images/picture.svg": "<svg/>\n\n"})
+    git(blueprint, "tag", "v1.0.0")
+    # A beta is no release that a repository updates from.
+    commit(blueprint, {"docs/images/picture.svg": "<svg/>\n"})
+    git(blueprint, "tag", "v1.1.0-beta.1")
+    return blueprint
+
+
+def test_an_update_that_gives_a_new_repository_leaves_its_checks_to_that_leg(
+    released: Path, tmp_path: Path
+) -> None:
+    commit(released, {"blueprint/tool.py": "print('A better tool')\n"})
+    decisions = plan(released, tmp_path / "work")
+    skipped = decisions["update (home-assistant)"]
+    assert not skipped.runs
+    assert skipped.why == SAME_UPDATE
+    # The new repository of the kind generic has another owner and no AI, so its leg
+    # doesn't check the project of the update; no leg does that of an adopted one.
+    assert running(decisions) == [name for name in EVERY if name != skipped.leg.name]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        # A file of the project, which an update keeps as it is.
+        {"template/notes.md": "Better notes of the project.\n"},
+        # A migration that fails, whose error the leg shows.
+        {"template/.github/blueprint.py": f"{TOOL}sys.exit('no entry in MOVED')\n"},
+    ],
+)
+def test_an_update_that_differs_or_fails_is_left_to_its_leg(
+    released: Path,
+    tmp_path: Path,
+    change: dict[str, str],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    commit(released, change)
+    decisions = plan(released, tmp_path / "work")
+    assert decisions["update (home-assistant)"].runs
+    said = capsys.readouterr().err
+    failed = "sys.exit" in next(iter(change.values()))
+    assert ("The update of home-assistant is left to its leg" in said) is failed
+    assert ("no entry in MOVED" in said) is failed
+
+
+def test_an_update_without_a_leg_for_its_new_repository_is_not_tried(
+    released: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def no_update(*_: object) -> variants.Files:
+        raise AssertionError("an update was tried")
+
+    monkeypatch.setattr(variants, "update", no_update)
+    generic = [leg for leg in variants.legs_of(released) if leg.kind == "generic"]
+    assert variants.same_as_new(released, "HEAD", generic, {}, tmp_path / "work") == {}
+
+
+def test_without_a_release_every_update_runs(
+    blueprint: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    commit(blueprint, {"blueprint/tool.py": "print('A better tool')\n"})
+    assert running(plan(blueprint, tmp_path / "work")) == list(EVERY)
+    assert "Every update runs, without a release" in capsys.readouterr().err
+
+
+def test_the_plan_updates_a_project_as_the_leg_does() -> None:
+    # What the plan leaves out, no leg checks: it has to try the same commands.
+    job = workflow_steps.job("variants.yml", "variant")
+    leg = workflow_steps.step_in(
+        job, "Render the project from the latest release and update it to this commit"
+    )["run"]
+    for command in (
+        "git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude '*-*' HEAD^",
+        'copier copy --defaults --vcs-ref "$latest" "${data[@]}"',
+        'copier update --defaults --conflict inline --vcs-ref "$commit"',
+        'migrate --since "$RUNNER_TEMP/owned.txt"',
+        "migrate --fix",
+    ):
+        assert command in leg
+    # The release that it starts from is a tag, which a shallow checkout lacks.
+    plan_job = workflow_steps.job("variants.yml", "plan")
+    [checkout] = [
+        step
+        for step in plan_job["steps"]
+        if str(step.get("uses")).startswith("actions/checkout@")
+    ]
+    assert checkout["with"]["fetch-depth"] == 0

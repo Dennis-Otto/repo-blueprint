@@ -36,7 +36,9 @@ from blueprint import (
     mutation,
     npm_overrides,
     npm_refresh,
+    release_checks,
     renovate_fix,
+    same_files,
     screenshots,
     translations,
     versions,
@@ -1512,12 +1514,54 @@ def dependabot_command(
     return 0
 
 
+def same_files_command(
+    api: Api, repo: str, arguments: argparse.Namespace, _root: Path
+) -> int:
+    """Whether the pull request of a commit of main passed a check for the very same
+    files, and the artifacts of its run that others read, into the folder."""
+    proof = same_files.look(
+        api,
+        repo,
+        arguments.sha,
+        arguments.workflow,
+        arguments.check,
+        arguments.branch,
+        arguments.artifacts.split(),
+        Path(arguments.folder),
+        downloader(api, repo),
+    )
+    with Path(arguments.output).open("a", encoding="utf-8") as output:
+        output.write(same_files.outputs(proof))
+    print(proof.text)
+    return 0
+
+
 def release_command(
     api: Api, repo: str, arguments: argparse.Namespace, root: Path
 ) -> int:
     """Whether the release pull request merges itself in this run of the release bot,
-    into the file of the step, with the notice of the daily release (decision 0180); or
-    whether its version is one that a release may have, before anything else happens."""
+    into the file of the step, with the notice of the daily release (decision 0180);
+    whether its checks run in it, or why they wait, as a commit status on its head
+    (decision 1472); or whether its version is one that a release may have, before
+    anything else happens."""
+    if arguments.action == "waiting":
+        print(release_checks.explain(api, repo))
+        return 0
+    if arguments.action == "checks":
+        verdict = release_checks.decide(
+            api,
+            repo,
+            arguments.event,
+            arguments.actor,
+            arguments.merge,
+            arguments.merges == "true",
+        )
+        with Path(arguments.output).open("a", encoding="utf-8") as output:
+            output.write(f"run={'true' if verdict.run else 'false'}\n")
+        if verdict.warning:
+            print(f"::warning title=Release::{escape_data(verdict.warning)}")
+        print(verdict.text)
+        return 0
     if arguments.action == "version":
         pull, problem = unexpected_version(api, repo, root)
         if pull is None:
@@ -1532,7 +1576,7 @@ def release_command(
     time = schedule_time(
         workflow.read_text(encoding="utf-8") if workflow.is_file() else ""
     )
-    verdict = dependency_release(
+    decision = dependency_release(
         api,
         repo,
         arguments.event,
@@ -1541,14 +1585,14 @@ def release_command(
         time=time,
     )
     Path(arguments.output).write_text(
-        f"merge={'true' if verdict.merge else 'false'}\n", encoding="utf-8"
+        f"merge={'true' if decision.merge else 'false'}\n", encoding="utf-8"
     )
     if arguments.notice:
         daily = arguments.merge.strip() == DAILY
         Path(arguments.notice).write_text(
             f"{release_notice(time)}\n" if daily else "", encoding="utf-8"
         )
-    print(verdict.text)
+    print(decision.text)
     return 0
 
 
@@ -2601,6 +2645,41 @@ def add_settings_parsers(
     )
 
 
+def add_same_files_parser(
+    commands: argparse._SubParsersAction[argparse.ArgumentParser],
+) -> None:
+    """What the checks that run on main ask after a merge."""
+    parser = commands.add_parser(
+        "same-files",
+        help="whether the pull request of a commit of main passed a check for the very "
+        "same files, so that nothing has to repeat it",
+    )
+    parser.add_argument("--sha", required=True, help="the commit of main")
+    parser.add_argument("--branch", required=True, help="the default branch")
+    parser.add_argument(
+        "--workflow",
+        required=True,
+        help="the workflow of the check, GITHUB_WORKFLOW_REF",
+    )
+    parser.add_argument(
+        "--check", required=True, help="the name of the check, such as check (python)"
+    )
+    parser.add_argument(
+        "--artifacts",
+        default="",
+        help="the artifacts of its run that others read, apart by blanks",
+    )
+    parser.add_argument(
+        "--folder", required=True, help="the folder to download the artifacts into"
+    )
+    parser.add_argument(
+        "--output",
+        required=True,
+        help="the file to add passed=true or passed=false to, and a line for each "
+        "artifact",
+    )
+
+
 def add_release_parsers(
     commands: argparse._SubParsersAction[argparse.ArgumentParser],
 ) -> None:
@@ -2640,6 +2719,33 @@ def add_release_parsers(
         "--notice",
         help="the file to write the comment into that says in the release pull "
         "request when it goes, with RELEASE_MERGE daily; empty otherwise",
+    )
+    checks_parser = release_actions.add_parser(
+        "checks",
+        help="whether the checks of the release pull request run in this run, or wait "
+        "until it is about to merge",
+    )
+    checks_parser.add_argument(
+        "--event", required=True, help="the event of the run of the release bot"
+    )
+    checks_parser.add_argument(
+        "--actor", default="", help="who started the run, GITHUB_TRIGGERING_ACTOR"
+    )
+    checks_parser.add_argument(
+        "--merge", default="", help="the variable RELEASE_MERGE, such as daily"
+    )
+    checks_parser.add_argument(
+        "--merges", default="", help="true when this run merges the release"
+    )
+    checks_parser.add_argument(
+        "--output",
+        required=True,
+        help="the file to add run=true or run=false to",
+    )
+    release_actions.add_parser(
+        "waiting",
+        help="say on the head of a release pull request whose checks wait, as a commit "
+        "status, what starts them",
     )
     release_actions.add_parser(
         "version",
@@ -3855,6 +3961,7 @@ def parser() -> argparse.ArgumentParser:
         add_settings_parsers,
         add_changelog_parsers,
         add_release_parsers,
+        add_same_files_parser,
         add_update_parsers,
         add_coach_parsers,
         add_ownership_parser,
@@ -4142,6 +4249,7 @@ REPOSITORY_COMMANDS: dict[str, Callable[[Api, str, argparse.Namespace, Path], in
     "bot-health": bot_health_command,
     "fix": fix_bot_command,
     "release": release_command,
+    "same-files": same_files_command,
     "renovate-fix": renovate_fix_command,
 }
 

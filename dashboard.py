@@ -459,6 +459,17 @@ def main_runs(api: Api, repo: str, workflow: str) -> list[dict[str, Any]]:
     ]
 
 
+def pull_runs(api: Api, repo: str, workflow: str) -> list[dict[str, Any]]:
+    """The last successful runs of workflow in pull requests, newest first, which say how
+    long somebody waits for it: a push to main mostly repeats nothing and ends in
+    seconds (decision 1472)."""
+    runs = api.get(
+        f"repos/{repo}/actions/workflows/{workflow}/runs"
+        f"?event=pull_request&status=success&per_page={RECENT}"
+    )
+    return list((runs or {}).get("workflow_runs") or [])
+
+
 def artifact(
     api: Api, download: Downloader, repo: str, workflow: str, name: str
 ) -> dict[str, bytes]:
@@ -684,7 +695,7 @@ def health(
         mutation=report(mutation, api, download, repo, "mutation.yml", "mutation"),
         releases=sum(1 for release in found if when(release.published) >= since),
         answer_hours=answer_hours(api, repo, since),
-        ci_minutes=median_minutes(main_runs(api, repo, ci)),
+        ci_minutes=median_minutes(pull_runs(api, repo, ci)),
         schedule_minutes=schedule_minutes(api, repo, now),
     )
 
@@ -1227,7 +1238,7 @@ def health_table(rows: list[Row], previous: dict[str, Any]) -> str:
         "reports of the last successful runs on main, or ✘ where none has one and the "
         "last run failed; the stable releases and the median time to the first answer "
         "by a person, not a bot, to a new issue of someone else over 90 days; the median time of the "
-        "CI on main; the median delay with which GitHub started the scheduled runs "
+        "CI in pull requests; the median delay with which GitHub started the scheduled runs "
         "over 7 days, after the time of their cron, of the schedules that come round "
         "12 hours apart or more, whose runs are clear. An arrow shows a change since a "
         "week ago.</p>\n"

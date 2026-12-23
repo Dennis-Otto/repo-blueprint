@@ -206,7 +206,9 @@ Unter Windows legst du die Umgebung mit `py -3 -m venv %USERPROFILE%\.venvs\copi
 
 ## Der Release-Pull-Request hat keine Prüfungen
 
-**Was du siehst:** Der Pull Request `chore: release x.y.z` zeigt keine Prüfungen, und die Zusammenfassung des Release-Workflows sagt, dass das Repository keine Release-App nennt.
+**Wenn alles in Ordnung ist:** Der Pull Request zeigt die Zeile *checks of the release*, die sagt, dass sie einmal laufen, vor dem Merge. Schalte Auto-Merge an, und sie starten binnen Minuten, siehe [Die Prüfungen laufen einmal, vor dem Merge](features/releases.md#die-prüfungen-laufen-einmal-vor-dem-merge).
+
+**Was du siehst:** Der Pull Request `chore: release x.y.z` zeigt keine Prüfungen und keine solche Zeile, und die Zusammenfassung des Release-Workflows sagt, dass das Repository keine Release-App nennt.
 
 **Warum:** Ohne die Release-App hält release-please den Release-Pull-Request mit dem Token des Jobs, das keinen Workflow startet, und nur die Release-App darf einen Release-Tag anlegen und signieren, sodass kein Release veröffentlicht werden kann.
 
@@ -216,7 +218,7 @@ Unter Windows legst du die Umgebung mit `py -3 -m venv %USERPROFILE%\.venvs\copi
 2. Installiere die App im Repository und merge den Pull Request.
 3. Starte den Release-Workflow unter *Actions → Release → Run workflow*, oder merge den nächsten Pull Request. Er aktualisiert den Release-Pull-Request als die App, und seine Prüfungen starten.
 
-Scheitert das Token der App, etwa bei einer App, die im Repository nicht installiert ist, oder einem Schlüssel, der nicht zu ihr gehört, scheitert der Schritt, der das Token anfordert, und der Bot-Health-Bot hält ein Issue offen, bis ein Lauf besteht. Ein Pull Request, dessen Prüfungen aus einem anderen Grund nicht gestartet sind, startet sie, wenn eine Person ihn schließt und wieder öffnet.
+Scheitert das Token der App, etwa bei einer App, die im Repository nicht installiert ist, oder einem Schlüssel, der nicht zu ihr gehört, scheitert der Schritt, der das Token anfordert, und der Bot-Health-Bot hält ein Issue offen, bis ein Lauf besteht. Ein anderer Pull Request, dessen Prüfungen nicht gestartet sind, startet sie, wenn eine Person ihn schließt und wieder öffnet; der Release-Pull-Request startet sie mit Auto-Merge.
 
 ## app register geht nicht weiter
 

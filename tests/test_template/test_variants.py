@@ -390,11 +390,13 @@ MAY_FAIL = {
 def test_no_check_and_no_verification_hides_its_failure() -> None:
     # continue-on-error at a step that checks something, such as the signature of the
     # tag before a build, turns the job green whatever the step finds, and nothing else
-    # would say so. The installers of a system alone may be missing, as a job.
+    # would say so. The installers of a system alone may be missing, as a job, and the
+    # look whether main has to repeat a check checks nothing: without its answer, the
+    # check runs (decision 1472).
     found = set()
     for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
         for job_id, job in workflow_steps.workflow(path.name)["jobs"].items():
-            if "continue-on-error" in job:
+            if "continue-on-error" in job and path.name != "same-files.yml":
                 assert path.name in ("build-release.yml", "installers.yml"), job_id
                 assert "matrix.system" in job["continue-on-error"]
             for step in job.get("steps") or []:
@@ -437,7 +439,8 @@ def test_the_report_of_the_taint_analysis_counts_from_either_try() -> None:
     )
     # It writes to code scanning, which the token of a pull request of a fork may not.
     assert condition_of(workflow_steps.job("ci-php.yml", "taint-report")) == (
-        "!cancelled() && needs.check.outputs.taint == 'success' && "
+        "!cancelled() && (needs.check.outputs.taint == 'success' || "
+        "needs.same-files.outputs.psalm-taint == 'true') && "
         "(github.event_name != 'pull_request' || "
         "github.event.pull_request.head.repo.full_name == github.repository)"
     )
@@ -762,6 +765,9 @@ def test_every_step_that_installs_builds_or_downloads_has_a_time_limit(
 ) -> None:
     bounded = 0
     for job_name, job in workflow_steps.workflow(name)["jobs"].items():
+        if "uses" in job:
+            # The jobs of the workflow that it calls have their own.
+            continue
         limit = job.get("timeout-minutes")
         assert limit, f"{name}: {job_name}"
         if (name, job_name) in JOB_LIMITS:

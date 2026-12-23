@@ -1,7 +1,7 @@
 [%- from "includes/replace.jinja" import by_hand, replaced with context -%]
 [#- The checks of each stack, without the jobs that only the blueprint skips; those of
     Python are the blueprint's own CI, which runs every job. -#]
-[%- set guard = "    # Not in the blueprint itself; generated repositories don't have this line.\n    if: github.repository != 'Dennis-Otto/repo-blueprint'\n" -%]
+[%- set guard = " && github.repository != 'Dennis-Otto/repo-blueprint'" -%]
 [#- The triggers of a repository, the same as those of CI (python); the blueprint starts
     the checks of the other stacks only by hand. -#]
 [%- set triggers -%]
@@ -28,8 +28,4 @@ on:
     - cron: "30 4 * * 3"
 [% endset -%]
 [%- set pairs = [[by_hand, home_assistant if ci_workflow == 'home-assistant' else triggers], [guard, ""]] -%]
-[#- The job home-assistant has a condition of its own, which stays without the blueprint. -#]
-[%- if ci_workflow == 'home-assistant' -%]
-[%- set pairs = pairs + [[" && github.repository != 'Dennis-Otto/repo-blueprint'", ""]] -%]
-[%- endif -%]
 {= replaced(".github/workflows/ci-" ~ ci_workflow ~ ".yml", [] if ci_workflow == 'python' else pairs) -=}

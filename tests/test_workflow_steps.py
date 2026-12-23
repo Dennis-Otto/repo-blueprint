@@ -623,6 +623,11 @@ TESTED = {
     (
         "release.yml",
         "release-please",
+        "Decide whether the release merges itself",
+    ): "test_workflow_steps.py",
+    (
+        "release.yml",
+        "release-please",
         "Merge a release of dependency updates once its checks pass",
     ): "test_workflow_steps.py",
     (
@@ -1737,6 +1742,9 @@ def test_a_dependabot_update_merges_only_the_commit_that_was_checked(
     assert len(done.calls) == 1
 
 
+DECIDES = "Decide whether the release merges itself"
+CHECKS = "Decide whether the checks of the release pull request run"
+WAITS = "Say on the release pull request why its checks wait"
 MERGE_STEP = "Merge a release of dependency updates once its checks pass"
 RELEASE_PR = json.dumps({"number": 21, "headBranchName": "release-please--x"})
 
@@ -1758,7 +1766,7 @@ def decides(verdict: str, notice: str = "") -> str:
     )
 
 
-def run_the_merge_of_dependency_updates(
+def decide_on_the_merge(
     tmp_path: Path,
     *answers: Answer,
     verdict: str = "true",
@@ -1773,8 +1781,8 @@ def run_the_merge_of_dependency_updates(
         tmp_path,
         "release.yml",
         "release-please",
-        MERGE_STEP,
-        answers=[*answers, Answer(r"pr merge --repo o/r --auto --squash 21")],
+        DECIDES,
+        answers=answers,
         env={
             "GH_TOKEN": "app-token",
             "COMMENT_TOKEN": "job-token",
@@ -1791,13 +1799,99 @@ def run_the_merge_of_dependency_updates(
 
 
 def test_the_merge_runs_in_every_run_without_a_new_release() -> None:
-    merge = step("release.yml", "release-please", MERGE_STEP)
+    decision = step("release.yml", "release-please", DECIDES)
 
     # Also in the run of the schedule, where release-please changed nothing.
-    assert merge["if"] == (
+    assert decision["if"] == (
         "steps.app.outputs.token != '' && "
         "steps.release.outputs.release_created != 'true'"
     )
+    merge = step("release.yml", "release-please", MERGE_STEP)
+    assert merge["if"] == (
+        "steps.app.outputs.token != '' && steps.merge.outputs.merge == 'true'"
+    )
+    assert decision["id"] == "merge"
+    assert merge["env"]["NUMBER"] == "${{ steps.merge.outputs.number }}"
+
+
+def test_the_checks_are_decided_before_the_commit_that_starts_them() -> None:
+    # The commit of the changelog starts the checks or not, and the auto-merge comes
+    # after it: on the commit before, whose checks wait, it would find none to wait for.
+    names = [each.get("name") for each in job("release.yml", "release-please")["steps"]]
+    places = [
+        names.index(name)
+        for name in (
+            "Update the release pull request, or create the release",
+            DECIDES,
+            CHECKS,
+            "Write the text of Unreleased and of the fragments into the release pull"
+            " request",
+            WAITS,
+            MERGE_STEP,
+        )
+    ]
+    assert places == sorted(places)
+    changelog = step("release.yml", "release-please", str(names[places[3]]))
+    assert changelog["env"]["CHECKS"] == "${{ steps.checks.outputs.run }}"
+    checks = step("release.yml", "release-please", CHECKS)
+    assert checks["id"] == "checks"
+    # Also in the run that makes a release, which may open the next pull request.
+    assert checks["if"] == "steps.app.outputs.token != ''"
+    waits = step("release.yml", "release-please", WAITS)
+    assert waits["if"] == "steps.checks.outputs.run == 'false'"
+    # A status of the release app would start the workflows that listen to statuses.
+    assert waits["env"] == {"GH_TOKEN": "${{ secrets.GITHUB_TOKEN }}"}
+
+
+@pytest.mark.parametrize("script", [".github/blueprint.py", "blueprint.py"])
+def test_blueprint_py_decides_whether_the_checks_of_the_release_run(
+    tmp_path: Path, script: str
+) -> None:
+    done = run_step(
+        tmp_path,
+        "release.yml",
+        "release-please",
+        CHECKS,
+        env={
+            "GH_TOKEN": "app-token",
+            "MERGES": "true",
+            "RELEASE_MERGE": "daily",
+            "GITHUB_EVENT_NAME": "schedule",
+            "GITHUB_TRIGGERING_ACTOR": "octocat",
+        },
+        stubs={"python3": recording("python3", 'echo "The reason."')},
+        files={script: ""},
+    )
+    assert done.returncode == 0, done.stderr
+    [call] = done.stubbed
+    assert call.startswith(
+        f"python3 {script} --repo o/r release checks --event schedule --actor octocat "
+        "--merge daily --merges true --output "
+    )
+    assert done.summary == "The reason.\n"
+
+
+@pytest.mark.parametrize("name", [CHECKS, WAITS])
+def test_a_failure_of_the_decision_about_the_checks_fails_the_run(
+    tmp_path: Path, name: str
+) -> None:
+    done = run_step(
+        tmp_path,
+        "release.yml",
+        "release-please",
+        name,
+        env={
+            "GH_TOKEN": "a-token",
+            "MERGES": "",
+            "RELEASE_MERGE": "",
+            "GITHUB_EVENT_NAME": "push",
+            "GITHUB_TRIGGERING_ACTOR": "octocat",
+        },
+        stubs={"python3": recording("python3", "exit 1")},
+        files={"blueprint.py": ""},
+    )
+    assert done.returncode == 1
+    assert len(done.stubbed) == 1
 
 
 @WITH_JQ
@@ -1809,9 +1903,7 @@ def test_blueprint_py_decides_whether_the_release_merges_itself(
 ) -> None:
     # tests/test_dependency_release.py tests the decision, by the commits since the
     # last release and the event of the run.
-    done = run_the_merge_of_dependency_updates(
-        tmp_path, verdict=verdict, event=event, script=script
-    )
+    done = decide_on_the_merge(tmp_path, verdict=verdict, event=event, script=script)
 
     runner = (tmp_path / "runner").as_posix()
     assert done.stubbed == [
@@ -1823,9 +1915,7 @@ def test_blueprint_py_decides_whether_the_release_merges_itself(
     # Without RELEASE_MERGE daily, no notice: the pull request gets no comment.
     assert done.called("api") == []
     assert done.called("pr comment") == []
-    assert done.called("pr merge") == (
-        ["pr merge --repo o/r --auto --squash 21"] if verdict == "true" else []
-    )
+    assert done.outputs == {"merge": verdict, "number": "21"}
     # The reason stays in the log and in the summary of the run.
     assert done.stdout.startswith("The reason.\n")
     assert done.summary == "The reason.\n"
@@ -1840,7 +1930,7 @@ COMMENTS = "api --paginate repos/o/r/issues/21/comments --jq .[].body"
 def test_the_daily_release_says_when_it_goes_once_in_each_pull_request(
     tmp_path: Path, verdict: str
 ) -> None:
-    done = run_the_merge_of_dependency_updates(
+    done = decide_on_the_merge(
         tmp_path,
         Answer(re.escape(COMMENTS), json=[{"body": "Another comment."}]),
         Answer(r"pr comment --repo o/r 21 --body-file .*"),
@@ -1855,11 +1945,9 @@ def test_the_daily_release_says_when_it_goes_once_in_each_pull_request(
     assert done.read_by("pr comment", "--body-file") == [NOTICE]
     # It says so whether the release merges now, with the fix of a vulnerability,
     # or waits for the daily run.
-    assert done.called("pr merge") == (
-        ["pr merge --repo o/r --auto --squash 21"] if verdict == "true" else []
-    )
+    assert done.outputs == {"merge": verdict, "number": "21"}
 
-    again = run_the_merge_of_dependency_updates(
+    again = decide_on_the_merge(
         tmp_path / "again",
         Answer(
             re.escape(COMMENTS),
@@ -1880,7 +1968,7 @@ def test_comments_that_can_not_be_read_fail_the_step_without_a_second_notice(
     tmp_path: Path,
 ) -> None:
     # Taken for "no notice yet", a failed read would post the notice once more.
-    done = run_the_merge_of_dependency_updates(
+    done = decide_on_the_merge(
         tmp_path,
         Answer(re.escape(COMMENTS), err="HTTP 502", code=1),
         Answer(r"pr comment --repo o/r 21 --body-file .*"),
@@ -1891,7 +1979,7 @@ def test_comments_that_can_not_be_read_fail_the_step_without_a_second_notice(
     )
 
     assert done.called("pr comment") == []
-    assert done.called("pr merge") == []
+    assert done.outputs == {}
 
 
 @WITH_JQ
@@ -1901,7 +1989,7 @@ def test_a_notice_found_among_many_comments_is_not_posted_again(
     # grep finds the marker before the last comment, which grep -q in a pipe could
     # cut off with SIGPIPE and take for none.
     many = [{"body": NOTICE}, *({"body": f"Comment {n}."} for n in range(5000))]
-    done = run_the_merge_of_dependency_updates(
+    done = decide_on_the_merge(
         tmp_path,
         Answer(re.escape(COMMENTS), json=many),
         Answer(r"pr comment --repo o/r 21 --body-file .*"),
@@ -1925,7 +2013,7 @@ def test_a_look_at_the_release_that_fails_merges_nothing_and_fails_the_step(
         tmp_path,
         "release.yml",
         "release-please",
-        MERGE_STEP,
+        DECIDES,
         answers=[
             Answer(listed, page=502)
             if failing == "the list"
@@ -1939,7 +2027,6 @@ def test_a_look_at_the_release_that_fails_merges_nothing_and_fails_the_step(
                     }
                 ],
             ),
-            Answer(r"pr merge .*"),
         ],
         env={
             "GH_TOKEN": "app-token",
@@ -1954,19 +2041,19 @@ def test_a_look_at_the_release_that_fails_merges_nothing_and_fails_the_step(
     )
 
     assert done.returncode == 1
-    assert done.called("pr merge") == []
+    assert done.outputs == {}
     assert bool(done.stubbed) == (failing == "the tool")
 
 
 def test_the_release_bot_learns_who_started_its_run() -> None:
-    merge = step("release.yml", "release-please", MERGE_STEP)
+    merge = step("release.yml", "release-please", DECIDES)
 
     # A run that a bot started by hand keeps to the day (decision 0180).
     assert '--actor "$GITHUB_TRIGGERING_ACTOR"' in merge["run"]
 
 
 def test_the_comment_of_the_daily_release_starts_no_workflow() -> None:
-    merge = step("release.yml", "release-please", MERGE_STEP)
+    merge = step("release.yml", "release-please", DECIDES)
 
     # A comment of the release app would start the workflows of issue_comment; one
     # of the job's token starts none.
@@ -1984,7 +2071,7 @@ def pulls_entry(number: int, branch: str, fork: bool = False) -> dict[str, Any]:
 def test_the_daily_run_finds_the_release_pull_request_that_stayed_the_same(
     tmp_path: Path,
 ) -> None:
-    done = run_the_merge_of_dependency_updates(
+    done = decide_on_the_merge(
         tmp_path,
         Answer(
             r"pr list --repo o/r --state open --label autorelease: pending "
@@ -2000,23 +2087,22 @@ def test_the_daily_run_finds_the_release_pull_request_that_stayed_the_same(
         pr="",
     )
 
-    assert done.called("pr merge") == ["pr merge --repo o/r --auto --squash 21"]
+    assert done.outputs == {"merge": "true", "number": "21"}
 
 
 @WITH_JQ
 def test_without_a_release_pull_request_nothing_merges(tmp_path: Path) -> None:
-    done = run_the_merge_of_dependency_updates(
+    done = decide_on_the_merge(
         tmp_path,
         Answer(r"pr list --repo o/r --state open .*", json=[]),
         pr="",
     )
 
-    assert done.called("pr merge") == []
+    assert done.outputs == {}
     assert done.stubbed == []
     assert done.stdout == "No release pull request is open.\n"
 
 
-@WITH_JQ
 @pytest.mark.parametrize("passes", [True, False])
 def test_a_release_whose_checks_passed_already_merges_at_once(
     tmp_path: Path, passes: bool
@@ -2040,14 +2126,8 @@ def test_a_release_whose_checks_passed_already_merges_at_once(
         ],
         env={
             "GH_TOKEN": "app-token",
-            "COMMENT_TOKEN": "job-token",
-            "PR": RELEASE_PR,
-            "GITHUB_EVENT_NAME": "schedule",
-            "GITHUB_TRIGGERING_ACTOR": "github-actions[bot]",
-            "RELEASE_MERGE": "",
+            "NUMBER": "21",
         },
-        stubs={"python3": decides("true")},
-        files={".github/blueprint.py": ""},
     )
 
     # Without --auto, the rules of main still decide, and a refusal fails the run.

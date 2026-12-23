@@ -57,7 +57,7 @@ The branch bot keeps the pull requests that wait for auto-merge in a line, Renov
 - **What GitHub refuses** is a warning about that pull request, and the bot goes on with the next one; the run then fails, so that the bot-health bot hears of it. A run for auto-merge turned on or off shows as a check of that pull request, so it passes with the warnings, and the next run reports them again. An error of GitHub itself, a 5xx or no answer after three more tries, is a notice, and the line stays as it is ([decision 0136](../decisions/0136-an-outage-of-github-starts-no-bot-failure.md)).
 - **The release pull request** takes no place in the line, and the bot never updates its branch, which only the release bot builds, on `main`.
   - While its checks run on the current `main` with auto-merge on, the bot brings no other pull request up to date, as a merge before the release would have it built anew ([decision 1444](../decisions/1444-the-branch-bot-waits-for-a-gate-that-hasnt-reported-and-for-the-release.md)).
-  - When auto-merge is turned on for it while it is behind `main`, the bot starts the release bot, which rebuilds it ([decision 0175](../decisions/0175-the-release-pull-request-is-rebuilt-once-before-it-merges.md)).
+  - When auto-merge is turned on for it, the bot starts the release bot, which rebuilds it where it is behind `main` ([decision 0175](../decisions/0175-the-release-pull-request-is-rebuilt-once-before-it-merges.md)) and starts its checks, which waited for that ([decision 1472](../decisions/1472-the-checks-run-once-for-a-release-and-once-for-a-merge.md)).
 
 ### What Renovate merges itself
 

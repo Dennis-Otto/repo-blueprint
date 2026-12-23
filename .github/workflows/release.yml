@@ -1,32 +1,34 @@
 name: Release
 
-# The release bot. release-please keeps a pull request for the next release, rebuilt
-# on main with every merge that changes its notes, and once more when auto-merge is
-# turned on for it or in the daily run, for the merges that change nothing that it
-# releases, such as docs and chore (decision 0175). Its version follows from the Conventional Commit titles merged
-# since the last release (fix: a patch, feat: a minor, ! or BREAKING CHANGE: a major
-# version) and is decided anew with every merge. What the pull requests wrote in the
-# fragments of changelog.d/ and under "## Unreleased" of CHANGELOG.md becomes the
-# section of the release, and the fragments leave with it; without such text, the
-# section lists the pull requests. Merging the pull request creates the release
-# as a draft, on a tag that this workflow signs first, and the build checks the tag
-# before anything else. The jobs below attach the package, its SBOMs (SPDX and
-# CycloneDX), the licenses of its third-party components, the advisories that don't
-# affect it (OpenVEX) and its signed provenance, write the notes, make the
-# release public, announce it in the discussions, and then deliver it where the
+# The release bot. release-please keeps a pull request for the next release, rebuilt on
+# main with every merge that changes its notes, and once more when auto-merge is turned
+# on for it or in the daily run, for the merges that change nothing that it releases,
+# such as docs and chore (decision 0175). Its checks run once, when it is about to
+# merge; until then the required ones are missing (decision 1472). Its version follows
+# from the Conventional Commit titles merged since the last release (fix: a patch, feat:
+# a minor, ! or BREAKING CHANGE: a major version) and is decided anew with every merge.
+# What the pull requests wrote in the fragments of changelog.d/ and under "##
+# Unreleased" of CHANGELOG.md becomes the section of the release, and the fragments
+# leave with it; without such text, the section lists the pull requests. Merging the
+# pull request creates the release as a draft, on a tag that this workflow signs first,
+# and the build checks the tag before anything else. The jobs below attach the package,
+# its SBOMs (SPDX and CycloneDX), the licenses of its third-party components, the
+# advisories that don't affect it (OpenVEX) and its signed provenance, write the notes,
+# make the release public, announce it in the discussions, and then deliver it where the
 # repository variable PUBLISH_TO says: pypi, npm, ghcr, hacs, nextcloud-appstore,
-# github-action, chrome-web-store, which publish-store.yml takes over once this
-# workflow has passed, cloudflare-workers, which Workers Builds deploys outside
-# GitHub, installers, the installers of an Electron app that the release itself
-# carries and from which an installed app updates, or none. Then verify-release.yml checks the release as its users can, and
-# once the run passed, it starts the bots that follow a release, Issue lifecycle and
-# Screenshots. A release that only updates dependencies merges itself once its checks
-# pass, once a day, or at once with a fix of a vulnerability; where the variable
-# RELEASE_MERGE is daily, as in the blueprint, every release does, at most one a day,
-# and at once when the workflow is started by hand (decision 0180). Beside the release bot, the
-# Dependabot alert bot closes each Dependabot alert that an osv-scanner.toml accepts,
-# with its reason and its end, opens again each one that it closed once the acceptance
-# is gone, and warns of each acceptance that ends within two weeks.
+# github-action, chrome-web-store, which publish-store.yml takes over once this workflow
+# has passed, cloudflare-workers, which Workers Builds deploys outside GitHub,
+# installers, the installers of an Electron app that the release itself carries and from
+# which an installed app updates, or none. Then verify-release.yml checks the release as
+# its users can, and once the run passed, it starts the bots that follow a release,
+# Issue lifecycle and Screenshots. A release that only updates dependencies merges
+# itself once its checks pass, once a day, or at once with a fix of a vulnerability;
+# where the variable RELEASE_MERGE is daily, as in the blueprint, every release does, at
+# most one a day, and at once when the workflow is started by hand (decision 0180).
+# Beside the release bot, the Dependabot alert bot closes each Dependabot alert that an
+# osv-scanner.toml accepts, with its reason and its end, opens again each one that it
+# closed once the acceptance is gone, and warns of each acceptance that ends within two
+# weeks.
 # https://github.com/Dennis-Otto/repo-blueprint
 
 on:
@@ -87,6 +89,8 @@ jobs:
       id-token: write
       issues: write
       pull-requests: write
+      # Why the checks of the release pull request wait, on its head.
+      statuses: write
     # A release, or a beta of the next one; the jobs below handle both alike.
     outputs:
       created: ${{ steps.release.outputs.release_created == 'true' || steps.beta.outputs.tag != '' || steps.resume.outputs.tag != '' }}
@@ -426,6 +430,85 @@ jobs:
           script=.github/blueprint.py
           [[ -f "$script" ]] || script=blueprint.py
           python3 "$script" --repo "$GITHUB_REPOSITORY" release version | tee -a "$GITHUB_STEP_SUMMARY"
+      # A release of nothing but dependency updates merges itself, bundled: the daily
+      # run of the schedule, or a run started by hand, sets its auto-merge, so that the
+      # updates of a day make one release and not one each, which the Rollout of the
+      # blueprint would bring to every repository (decision 0087). A release with the
+      # fix of a vulnerability, which Renovate marks with [security], merges at once. A
+      # commit of a bot that release-please makes nothing of, such as new pictures,
+      # doesn't hold it back; a change of a person waits for the maintainer. Where the
+      # variable RELEASE_MERGE is daily, as in the blueprint, every release merges in
+      # the daily run, at most one a day, and at once in a run started by hand or with
+      # the fix of a vulnerability; the pull request says so in a comment (decision 0180).
+      - name: Decide whether the release merges itself
+        id: merge
+        if: steps.app.outputs.token != '' && steps.release.outputs.release_created != 'true'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          # The comment comes from the job's token, whose events start no workflow.
+          COMMENT_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR: ${{ steps.release.outputs.pr }}
+          RELEASE_MERGE: ${{ vars.RELEASE_MERGE }}
+        run: |
+          set -euo pipefail
+          # The pull request that release-please has just updated, or else the open one,
+          # which a run of the schedule finds unchanged.
+          number="$(jq -r '.number // empty' <<<"${PR:-null}")"
+          if [[ -z "$number" ]]; then
+            number="$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --label "autorelease: pending" \
+              --json number,headRefName,isCrossRepository --jq "$RELEASE_PULLS"' | .[0].number // ""')"
+          fi
+          if [[ -z "$number" ]]; then
+            echo "No release pull request is open."
+            exit 0
+          fi
+          # blueprint.py decides by the commits since the last release: every one that
+          # release-please puts into the release is a dependency update, and every other
+          # one a bot made, such as `docs: renew the pictures`; the first release waits.
+          # With RELEASE_MERGE daily, by the event of the run, who started it and the
+          # day of the last release: a run that a bot started by hand, such as bot
+          # health, keeps to the day as the daily run does; one of a person goes at once.
+          script=.github/blueprint.py
+          [[ -f "$script" ]] || script=blueprint.py
+          python3 "$script" --repo "$GITHUB_REPOSITORY" release dependency-only \
+            --event "$GITHUB_EVENT_NAME" --actor "$GITHUB_TRIGGERING_ACTOR" \
+            --merge "$RELEASE_MERGE" --output "$RUNNER_TEMP/dependency-only" \
+            --notice "$RUNNER_TEMP/notice.md" | tee -a "$GITHUB_STEP_SUMMARY"
+          # The comment that says when the release goes, once in each pull request. The
+          # comments are read first, so that a failure to read them fails the step
+          # rather than posting the comment a second time.
+          if [[ -s "$RUNNER_TEMP/notice.md" ]]; then
+            marker="$(head -n 1 "$RUNNER_TEMP/notice.md")"
+            bodies="$(GH_TOKEN="$COMMENT_TOKEN" gh api --header "$API_VERSION_HEADER" --paginate \
+              "repos/$GITHUB_REPOSITORY/issues/$number/comments" --jq '.[].body')"
+            if ! grep -qF "$marker" <<<"$bodies"; then
+              GH_TOKEN="$COMMENT_TOKEN" gh pr comment --repo "$GITHUB_REPOSITORY" "$number" --body-file "$RUNNER_TEMP/notice.md"
+            fi
+          fi
+          {
+            cat "$RUNNER_TEMP/dependency-only"
+            echo "number=$number"
+          } >> "$GITHUB_OUTPUT"
+      # The checks of the release pull request run once, when it is about to merge: in the
+      # run that merges it, once auto-merge is on for it, in the daily run and in one that
+      # a person starts. Until then, its last commit starts none, so that the required
+      # checks are missing and nothing merges it without them; where no rule of main asks
+      # for them, they run at once (decision 1472).
+      - name: Decide whether the checks of the release pull request run
+        id: checks
+        if: steps.app.outputs.token != ''
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          MERGES: ${{ steps.merge.outputs.merge }}
+          RELEASE_MERGE: ${{ vars.RELEASE_MERGE }}
+        run: |
+          set -o pipefail
+          script=.github/blueprint.py
+          [[ -f "$script" ]] || script=blueprint.py
+          python3 "$script" --repo "$GITHUB_REPOSITORY" release checks \
+            --event "$GITHUB_EVENT_NAME" --actor "$GITHUB_TRIGGERING_ACTOR" \
+            --merge "$RELEASE_MERGE" --merges "$MERGES" --output "$GITHUB_OUTPUT" |
+            tee -a "$GITHUB_STEP_SUMMARY"
       - name: Write the text of Unreleased and of the fragments into the release pull request
         if: steps.app.outputs.token != ''
         env:
@@ -434,6 +517,7 @@ jobs:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           GH_REPO: ${{ github.repository }}
           PR: ${{ steps.release.outputs.pr }}
+          CHECKS: ${{ steps.checks.outputs.run }}
         run: |
           set -euo pipefail
           script=.github/blueprint.py
@@ -492,18 +576,38 @@ jobs:
                   indexed=true
                 fi
               fi
+              headline="chore: write the changelog of $version"
+              written=true
               if cmp -s "$RUNNER_TEMP/release.md" "$RUNNER_TEMP/branch.md" && [[ "$deletions" == '[]' && "$indexed" == false ]]; then
                 echo "The changelog of $version is up to date."
-                continue
+                # The last commit may start no check, as the one of release-please never
+                # does (signoff in release-please-config.json): an empty one starts them.
+                waits=false
+                if [[ "$CHECKS" != false ]]; then
+                  waits="$(gh api --header "$API_VERSION_HEADER" "repos/$GH_REPO/git/commits/$head" --jq '.message | contains("[skip ci]")')"
+                fi
+                if [[ "$waits" != true ]]; then
+                  continue
+                fi
+                echo "An empty commit starts the checks of $version on $branch."
+                headline="chore: run the checks of $version"
+                written=false
+              else
+                echo "Writing the changelog of $version into $branch."
               fi
-              echo "Writing the changelog of $version into $branch."
+              # The words at which GitHub starts no run of the events push and
+              # pull_request for this commit (decision 1472).
+              body=""
+              if [[ "$CHECKS" == false ]]; then
+                body="The checks run once the release is about to merge. [skip ci]"
+              fi
               # The contents of the files go from file to file and never through an
               # argument of a command: Linux takes none longer than 128 KiB, which a
               # long changelog in Base64 exceeds. Files, not process substitutions,
               # which the jq.exe of Git Bash can't open.
               base64 --wrap=0 "$RUNNER_TEMP/release.md" > "$RUNNER_TEMP/release.b64"
-              jq --null-input -c --rawfile contents "$RUNNER_TEMP/release.b64" \
-                '[{path: "CHANGELOG.md", contents: $contents}]' > "$RUNNER_TEMP/additions.json"
+              jq --null-input -c --rawfile contents "$RUNNER_TEMP/release.b64" --argjson written "$written" \
+                'if $written then [{path: "CHANGELOG.md", contents: $contents}] else [] end' > "$RUNNER_TEMP/additions.json"
               if [[ "$indexed" == true ]]; then
                 echo "The same commit writes the rows of the records of decisions into $index."
                 base64 --wrap=0 "$RUNNER_TEMP/index.md" > "$RUNNER_TEMP/index.b64"
@@ -512,80 +616,39 @@ jobs:
                 mv "$RUNNER_TEMP/both.json" "$RUNNER_TEMP/additions.json"
               fi
               jq --null-input --arg repo "$GH_REPO" --arg branch "$branch" --arg head "$head" \
-                --arg headline "chore: write the changelog of $version" \
+                --arg headline "$headline" --arg body "$body" \
                 --slurpfile additions "$RUNNER_TEMP/additions.json" \
                 --argjson deletions "$deletions" \
                 '{query: "mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid } } }",
                   variables: {input: {
                     branch: {repositoryNameWithOwner: $repo, branchName: $branch},
                     expectedHeadOid: $head,
-                    message: {headline: $headline},
+                    message: ({headline: $headline} + if $body == "" then {} else {body: $body} end),
                     fileChanges: ({additions: $additions[0]}
                       + if $deletions == [] then {} else {deletions: $deletions} end)}}}' |
                 gh api --header "$API_VERSION_HEADER" graphql --input - --jq .data.createCommitOnBranch.commit.oid
             done
-      # A release of nothing but dependency updates merges itself, bundled: the daily
-      # run of the schedule, or a run started by hand, sets its auto-merge, so that the
-      # updates of a day make one release and not one each, which the Rollout of the
-      # blueprint would bring to every repository (decision 0087). A release with the
-      # fix of a vulnerability, which Renovate marks with [security], merges at once. A
-      # commit of a bot that release-please makes nothing of, such as new pictures,
-      # doesn't hold it back; a change of a person waits for the maintainer. Where the
-      # variable RELEASE_MERGE is daily, as in the blueprint, every release merges in
-      # the daily run, at most one a day, and at once in a run started by hand or with
-      # the fix of a vulnerability; the pull request says so in a comment (decision 0180).
+      # The token of the job sets the status, whose events start no workflow.
+      - name: Say on the release pull request why its checks wait
+        if: steps.checks.outputs.run == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -o pipefail
+          script=.github/blueprint.py
+          [[ -f "$script" ]] || script=blueprint.py
+          python3 "$script" --repo "$GITHUB_REPOSITORY" release waiting | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Merge a release of dependency updates once its checks pass
-        if: steps.app.outputs.token != '' && steps.release.outputs.release_created != 'true'
+        if: steps.app.outputs.token != '' && steps.merge.outputs.merge == 'true'
         env:
           # Merged by the app, the release starts this workflow again and is created.
           GH_TOKEN: ${{ steps.app.outputs.token }}
-          # The comment comes from the job's token, whose events start no workflow.
-          COMMENT_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR: ${{ steps.release.outputs.pr }}
-          RELEASE_MERGE: ${{ vars.RELEASE_MERGE }}
+          NUMBER: ${{ steps.merge.outputs.number }}
         run: |
-          set -euo pipefail
-          # The pull request that release-please has just updated, or else the open one,
-          # which a run of the schedule finds unchanged.
-          number="$(jq -r '.number // empty' <<<"${PR:-null}")"
-          if [[ -z "$number" ]]; then
-            number="$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --label "autorelease: pending" \
-              --json number,headRefName,isCrossRepository --jq "$RELEASE_PULLS"' | .[0].number // ""')"
-          fi
-          if [[ -z "$number" ]]; then
-            echo "No release pull request is open."
-            exit 0
-          fi
-          # blueprint.py decides by the commits since the last release: every one that
-          # release-please puts into the release is a dependency update, and every other
-          # one a bot made, such as `docs: renew the pictures`; the first release waits.
-          # With RELEASE_MERGE daily, by the event of the run, who started it and the
-          # day of the last release: a run that a bot started by hand, such as bot
-          # health, keeps to the day as the daily run does; one of a person goes at once.
-          script=.github/blueprint.py
-          [[ -f "$script" ]] || script=blueprint.py
-          python3 "$script" --repo "$GITHUB_REPOSITORY" release dependency-only \
-            --event "$GITHUB_EVENT_NAME" --actor "$GITHUB_TRIGGERING_ACTOR" \
-            --merge "$RELEASE_MERGE" --output "$RUNNER_TEMP/dependency-only" \
-            --notice "$RUNNER_TEMP/notice.md" | tee -a "$GITHUB_STEP_SUMMARY"
-          # The comment that says when the release goes, once in each pull request. The
-          # comments are read first, so that a failure to read them fails the step
-          # rather than posting the comment a second time.
-          if [[ -s "$RUNNER_TEMP/notice.md" ]]; then
-            marker="$(head -n 1 "$RUNNER_TEMP/notice.md")"
-            bodies="$(GH_TOKEN="$COMMENT_TOKEN" gh api --header "$API_VERSION_HEADER" --paginate \
-              "repos/$GITHUB_REPOSITORY/issues/$number/comments" --jq '.[].body')"
-            if ! grep -qF "$marker" <<<"$bodies"; then
-              GH_TOKEN="$COMMENT_TOKEN" gh pr comment --repo "$GITHUB_REPOSITORY" "$number" --body-file "$RUNNER_TEMP/notice.md"
-            fi
-          fi
-          if [[ "$(cat "$RUNNER_TEMP/dependency-only")" != merge=true ]]; then
-            exit 0
-          fi
           # GitHub sets no auto-merge on a pull request whose checks have all passed
           # already; that one merges now. The rules of main still hold for the merge.
-          gh pr merge --repo "$GITHUB_REPOSITORY" --auto --squash "$number" ||
-            gh pr merge --repo "$GITHUB_REPOSITORY" --squash "$number"
+          gh pr merge --repo "$GITHUB_REPOSITORY" --auto --squash "$NUMBER" ||
+            gh pr merge --repo "$GITHUB_REPOSITORY" --squash "$NUMBER"
       - name: Publish a beta of the next release
         id: beta
         # Where the repository variable BETA_CHANNEL is true, every change for users

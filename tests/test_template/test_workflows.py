@@ -255,6 +255,45 @@ def triggers_of(text: str) -> dict[str, Any]:
     return dict(workflow.get("on", workflow.get(True)) or {})
 
 
+def test_every_job_ends_after_a_limit_of_its_own(projects: Mapping[str, Path]) -> None:
+    # Without timeout-minutes, GitHub gives a job that hangs six hours, in which it
+    # keeps one of the 20 runners of the account (decision 1132). On 23 December 2026,
+    # each of the 860 jobs of ten repositories had one.
+    texts = {
+        f"the blueprint: {path.name}": path.read_text(encoding="utf-8")
+        for path in (ROOT / ".github/workflows").glob("*.yml")
+    }
+    for kind, project in projects.items():
+        for name, text in workflows(project).items():
+            texts[f"{kind}: {name}"] = text
+    endless = [
+        f"{name}: {job_id}"
+        for name, text in texts.items()
+        for job_id, job in load_yaml(text)["jobs"].items()
+        # A job that calls a workflow can't have one; the jobs of that workflow do.
+        if "uses" not in job and not job.get("timeout-minutes")
+    ]
+    assert endless == []
+
+
+@pytest.mark.parametrize("project", ["blueprint", *KINDS])
+def test_zizmor_accepts_every_workflow_that_calls_one_with_dot_slash(
+    projects: Mapping[str, Path], project: str
+) -> None:
+    # Its audit self-repository asks for $/, which actionlint doesn't know yet. Only the
+    # Variants run zizmor on a project, so without this a new call failed there alone.
+    root = ROOT if project == "blueprint" else projects[project]
+    rules = load_yaml((root / ".github/zizmor.yml").read_text(encoding="utf-8"))
+    calling = {
+        name
+        for name, text in workflows(root).items()
+        for job in load_yaml(text)["jobs"].values()
+        if str(job.get("uses", "")).startswith("./")
+    }
+    assert calling
+    assert calling <= set(rules["rules"]["self-repository"]["ignore"])
+
+
 def test_a_workflow_of_which_no_job_runs_here_starts_only_by_hand() -> None:
     # GitHub makes a run for every trigger of a workflow, also when each of its jobs
     # skips: about 3,800 runs a week in the blueprint that did nothing (issue 1003).

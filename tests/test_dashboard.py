@@ -583,7 +583,26 @@ def successful(workflow: str) -> str:
     )
 
 
+def in_pulls(workflow: str) -> str:
+    return (
+        f"repos/Dennis-Otto/demo/actions/workflows/{workflow}/runs"
+        "?event=pull_request&status=success&per_page=10"
+    )
+
+
 HEALTH: dict[str, tuple[int, Any]] = {
+    # How long a pull request waits for the CI, which a push to main mostly skips.
+    in_pulls("ci.yml"): (
+        200,
+        {
+            "workflow_runs": [
+                {
+                    "run_started_at": "2026-10-06T10:00:00Z",
+                    "updated_at": "2026-10-06T10:07:00Z",
+                }
+            ]
+        },
+    ),
     # A pull request from the main of a fork runs on a branch of that name too; it
     # tells nothing about main.
     successful("ci.yml"): (
@@ -761,14 +780,14 @@ def test_the_health_of_a_repository() -> None:
         mutation=75.0,
         releases=1,
         answer_hours=4.0,
-        ci_minutes=4.0,
+        ci_minutes=7.0,
         schedule_minutes=11.0,
     )
 
 
 def test_the_health_of_a_repository_with_its_own_ci() -> None:
     routes = {
-        successful("ci-python.yml") if key == successful("ci.yml") else key: value
+        key.replace("/workflows/ci.yml/", "/workflows/ci-python.yml/"): value
         for key, value in HEALTH.items()
     }
 
@@ -776,7 +795,7 @@ def test_the_health_of_a_repository_with_its_own_ci() -> None:
         simulated(routes), downloader, "Dennis-Otto/demo", NOW, "ci-python.yml"
     )
 
-    assert (health.coverage, health.ci_minutes) == (50.0, 4.0)
+    assert (health.coverage, health.ci_minutes) == (50.0, 7.0)
 
 
 def test_a_repository_without_reports_has_no_health_values() -> None:
@@ -952,7 +971,7 @@ def test_a_broken_report_leaves_out_its_value_alone(
         mutation=75.0,
         releases=1,
         answer_hours=4.0,
-        ci_minutes=4.0,
+        ci_minutes=7.0,
         schedule_minutes=11.0,
     )
     assert (

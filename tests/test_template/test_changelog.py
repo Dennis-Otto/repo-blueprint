@@ -33,6 +33,7 @@ from workflow_steps import (
 from blueprint.bot_health import (
     Cron,
 )
+from blueprint.branches import NO_RUNS, checks_wait
 from blueprint.changelog import Fragment, release_changelog
 from blueprint.mutation import NOTHING_MATCHES, default_paths
 from test_template.rendering import (
@@ -514,6 +515,7 @@ def release_please_answers(branch: str, listed: list[str] | None) -> dict[str, o
         f"repos/o/r/git/ref/heads/{RELEASE_BRANCH}": {"object": {"sha": "abc123"}},
         "repos/o/r/contents/.release-please-manifest.json?ref=abc123": {".": "1.3.0"},
         "repos/o/r/contents/CHANGELOG.md?ref=abc123": branch,
+        "repos/o/r/git/commits/abc123": {"message": "chore: write the changelog"},
         "graphql": {"data": {"createCommitOnBranch": {"commit": {"oid": "def456"}}}},
     }
     folder = "repos/o/r/contents/changelog.d?ref=abc123"
@@ -565,6 +567,7 @@ def test_the_release_bot_writes_the_fragments_into_the_release_and_deletes_them(
         RELEASE_CHANGELOG,
         release_please_answers(branch, listed),
         PR="",
+        CHECKS="true",
     )
 
     assert step.result.returncode == 0, step.result.stderr
@@ -612,10 +615,93 @@ def test_the_release_bot_leaves_a_release_that_is_written_already(
         RELEASE_CHANGELOG,
         release_please_answers(written, [".gitkeep"]),
         PR="",
+        CHECKS="true",
     )
     assert done.result.returncode == 0, done.result.stderr
     assert "The changelog of 1.3.0 is up to date." in done.result.stdout
     assert "input" not in done.written
+
+
+# In the copy of the mutation tests, the tool is the code with the mutants, which the
+# variables of mutmut switch in the process that this test starts.
+@pytest.mark.mutation_unsafe
+@WITH_JQ
+@pytest.mark.parametrize("checks", ["false", "true", ""])
+def test_the_commit_of_the_changelog_starts_the_checks_or_not(
+    tmp_path: Path, checks: str
+) -> None:
+    # An empty answer is that of a decision that failed to come: the checks run.
+    a_checkout_with_the_tool(tmp_path)
+    step = run_a_step_with_the_fake_gh(
+        tmp_path,
+        RELEASE_CHANGELOG,
+        release_please_answers(release_branch_changelog(MAIN_CHANGELOG), []),
+        PR="",
+        CHECKS=checks,
+    )
+    assert step.result.returncode == 0, step.result.stderr
+    message = json.loads(step.written["input"])["variables"]["input"]["message"]
+    assert message["headline"] == "chore: write the changelog of 1.3.0"
+    assert checks_wait(message.get("body", "")) is (checks == "false")
+    assert ("body" in message) is (checks == "false")
+
+
+# In the copy of the mutation tests, the tool is the code with the mutants, which the
+# variables of mutmut switch in the process that this test starts.
+@pytest.mark.mutation_unsafe
+@WITH_JQ
+@pytest.mark.parametrize(
+    ("checks", "waits", "starts"),
+    [
+        # Auto-merge was turned on, and nothing of the release changed since.
+        ("true", True, True),
+        ("", True, True),
+        # The checks of this commit ran already, or still wait.
+        ("true", False, False),
+        ("false", True, False),
+        ("false", False, False),
+    ],
+)
+def test_an_empty_commit_starts_the_checks_of_a_release_that_is_written_already(
+    tmp_path: Path, checks: str, waits: bool, starts: bool
+) -> None:
+    a_checkout_with_the_tool(tmp_path)
+    changelog = release_changelog(
+        "1.3.0", MAIN_CHANGELOG, release_branch_changelog(MAIN_CHANGELOG), []
+    )
+    answers = release_please_answers(changelog, [])
+    if waits:
+        message = f"chore: write the changelog of 1.3.0\n\nLater. {NO_RUNS}"
+        answers["repos/o/r/git/commits/abc123"] = {"message": message}
+    step = run_a_step_with_the_fake_gh(
+        tmp_path, RELEASE_CHANGELOG, answers, PR="", CHECKS=checks
+    )
+    assert step.result.returncode == 0, step.result.stderr
+    assert "The changelog of 1.3.0 is up to date." in step.result.stdout
+    assert ("input" in step.written) is starts
+    if starts:
+        made = json.loads(step.written["input"])["variables"]["input"]
+        assert made["message"] == {"headline": "chore: run the checks of 1.3.0"}
+        assert made["expectedHeadOid"] == "abc123"
+        assert made["fileChanges"] == {"additions": []}
+
+
+@WITH_JQ
+def test_a_look_at_the_last_commit_that_fails_leaves_no_release_without_its_checks(
+    tmp_path: Path,
+) -> None:
+    a_checkout_with_the_tool(tmp_path)
+    changelog = release_changelog(
+        "1.3.0", MAIN_CHANGELOG, release_branch_changelog(MAIN_CHANGELOG), []
+    )
+    answers = release_please_answers(changelog, [])
+    del answers["repos/o/r/git/commits/abc123"]
+    answers["repos/o/r/git/commits/abc123.error"] = "gh: Server Error (HTTP 502)\n"
+    step = run_a_step_with_the_fake_gh(
+        tmp_path, RELEASE_CHANGELOG, answers, PR="", CHECKS="true"
+    )
+    # Taken for a commit whose checks ran, it would wait for them for ever.
+    assert step.result.returncode != 0
 
 
 # In the copy of the mutation tests, the tool is the code with the mutants, which the
@@ -637,6 +723,7 @@ def test_the_release_bot_stops_when_it_cannot_see_the_fragments_of_the_branch(
         RELEASE_CHANGELOG,
         answers,
         PR="",
+        CHECKS="true",
     )
 
     # Rather no commit than a release whose fragments stay for the next one as well.
@@ -695,7 +782,9 @@ def test_the_release_writes_the_index_of_the_decisions_with_the_changelog(
     answers = release_please_answers(release_branch_changelog(MAIN_CHANGELOG), [])
     answers["repos/o/r/contents/docs/decisions/README.md?ref=abc123"] = MAIN_INDEX
 
-    step = run_a_step_with_the_fake_gh(tmp_path, RELEASE_CHANGELOG, answers, PR="")
+    step = run_a_step_with_the_fake_gh(
+        tmp_path, RELEASE_CHANGELOG, answers, PR="", CHECKS="true"
+    )
 
     assert step.result.returncode == 0, step.result.stderr
     assert (
@@ -739,7 +828,9 @@ def test_the_release_writes_the_index_of_the_decisions_only_where_it_differs(
     answers = release_please_answers(changelog, [])
     answers[key] = answer
 
-    step = run_a_step_with_the_fake_gh(tmp_path, RELEASE_CHANGELOG, answers, PR="")
+    step = run_a_step_with_the_fake_gh(
+        tmp_path, RELEASE_CHANGELOG, answers, PR="", CHECKS="true"
+    )
 
     assert step.result.returncode == 0, step.result.stderr
     if not key.endswith(".error"):
@@ -769,7 +860,9 @@ def test_the_release_warns_about_records_that_need_a_person_and_goes_on(
     answers = release_please_answers(release_branch_changelog(MAIN_CHANGELOG), [])
     answers["repos/o/r/contents/docs/decisions/README.md?ref=abc123"] = MAIN_INDEX
 
-    step = run_a_step_with_the_fake_gh(tmp_path, RELEASE_CHANGELOG, answers, PR="")
+    step = run_a_step_with_the_fake_gh(
+        tmp_path, RELEASE_CHANGELOG, answers, PR="", CHECKS="true"
+    )
 
     assert step.result.returncode == 0, step.result.stderr
     assert "1040 is the number of 2 records" in step.result.stdout
@@ -811,7 +904,9 @@ def test_the_release_writes_a_changelog_and_an_index_longer_than_an_argument(
     answers = release_please_answers(release_branch_changelog(main), [])
     answers["repos/o/r/contents/docs/decisions/README.md?ref=abc123"] = MAIN_INDEX
 
-    step = run_a_step_with_the_fake_gh(tmp_path, RELEASE_CHANGELOG, answers, PR="")
+    step = run_a_step_with_the_fake_gh(
+        tmp_path, RELEASE_CHANGELOG, answers, PR="", CHECKS="true"
+    )
 
     assert step.result.returncode == 0, step.result.stderr
     mutation = json.loads(step.written["input"])["variables"]["input"]
