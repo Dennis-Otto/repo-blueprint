@@ -310,6 +310,16 @@ def test_the_release_of_a_tag_fails_with_one_of_two_errors(
 BRANCHES = [{"name": f"b{number}"} for number in range(5)]
 JOBS = {"total_count": 5, "jobs": BRANCHES}
 MANY = [{"name": f"b{number}"} for number in range(PAGE + 1)]
+# A string, null, a truth, numbers, and a list and an object with each of them, with
+# characters that JSON or HTML may escape, and what gh prints of them.
+OF_EACH_KIND = [
+    ["ü <b>\n", None, True, 1.0, 0.12345, 2.5, 1e20],
+    [["ü <b>\u2028\t", None, True, 1.0, 2.5], {"b": 1, "a": [{"d": 1, "c": 2}]}],
+]
+PRINTED = (
+    "ü <b>\n\n\ntrue\n1\n0.12\n2.50\n100000000000000000000\n"
+    '["ü \\u003cb\\u003e\\u2028\\t",null,true,1,2.5]\n{"a":[{"c":2,"d":1}],"b":1}\n'
+)
 
 
 @WITH_GH
@@ -325,12 +335,7 @@ MANY = [{"name": f"b{number}"} for number in range(PAGE + 1)]
         pytest.param(BRANCHES, ["--paginate", "--jq", "length"], marks=WITH_JQ),
         pytest.param(JOBS, ["--paginate", "--jq", "[.jobs[].name]"], marks=WITH_JQ),
         pytest.param([], ["--paginate", "--jq", "length"], marks=WITH_JQ),
-        # A string raw, null as an empty line, and anything else as compact JSON.
-        pytest.param(
-            [{"a": None, "b": [1, {"c": "ü\u2028\t"}], "d": "ü\n", "e": 1.0}],
-            ["--jq", ".[] | .a, .b, .d, .e, true"],
-            marks=WITH_JQ,
-        ),
+        pytest.param(OF_EACH_KIND, ["--jq", ".[] | .[]"], marks=WITH_JQ),
     ],
 )
 def test_a_list_comes_in_the_pages_of_the_api_as_from_gh(
@@ -350,6 +355,25 @@ def test_a_list_comes_in_the_pages_of_the_api_as_from_gh(
         assert planned.out == said.out
     else:
         assert json.loads(planned.out) == json.loads(said.out)
+
+
+@pytest.mark.parametrize("by", [pytest.param("jq", marks=WITH_JQ), "gh"])
+def test_what_a_filter_finds_is_printed_as_by_gh(
+    tmp_path: Path, github: GitHub, by: str
+) -> None:
+    # On a machine with only one of jq and gh as well.
+    if by == "gh" and version_of(GH) < GUARDED_SINCE:
+        pytest.skip("needs a GitHub CLI as current as that of the runners")
+    github.data = OF_EACH_KIND
+    call = api("x", "--jq", ".[] | .[]")
+
+    said = (
+        real(tmp_path, github, call)
+        if by == "gh"
+        else fake(tmp_path, call, Answer(r"api .*", json=OF_EACH_KIND))
+    )
+
+    assert said == Said(PRINTED, "", 0)
 
 
 @WITH_JQ

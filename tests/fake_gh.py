@@ -259,12 +259,32 @@ def filtered(answer: Any, arguments: list[str]) -> tuple[str, str, int]:
 
 
 def shown(value: Any) -> str:
-    """One result of --jq as gh prints it."""
+    """One result of --jq as gh, which is a program of Go, prints it: a string raw, null
+    as nothing, a number without decimals or with two, and anything else as compact JSON
+    with its keys in order and the characters of HTML escaped."""
     if isinstance(value, str):
         return value
     if value is None:
         return ""
-    return json.dumps(value, separators=(",", ":"))
+    if isinstance(value, int | float) and not isinstance(value, bool):
+        return f"{value:.0f}" if value == int(value) else f"{value:.2f}"
+    text = json.dumps(
+        whole(value), ensure_ascii=False, separators=(",", ":"), sort_keys=True
+    )
+    for character in "<>&\u2028\u2029":
+        text = text.replace(character, f"\\u{ord(character):04x}")
+    return text
+
+
+def whole(value: Any) -> Any:
+    """The value with each whole number without its decimals, as Go writes 1.0."""
+    if isinstance(value, dict):
+        return {name: whole(each) for name, each in value.items()}
+    if isinstance(value, list):
+        return [whole(each) for each in value]
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    return value
 
 
 def main(arguments: list[str]) -> int:
