@@ -7,6 +7,25 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.36.0](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.35.0...v1.36.0) (2026-12-23)
+
+
+### Features
+
+* a first month without a dead end, and one command that changes an answer ([#1474](https://github.com/Dennis-Otto/repo-blueprint/issues/1474)) ([4ebd3b0](https://github.com/Dennis-Otto/repo-blueprint/commit/4ebd3b0fafdfbcc0b71c853a2d1f1c0c846168ea))
+* new pictures give way to a merge, and auto-merge that you turn off stays off ([4ebd3b0](https://github.com/Dennis-Otto/repo-blueprint/commit/4ebd3b0fafdfbcc0b71c853a2d1f1c0c846168ea))
+
+
+### Bug fixes
+
+* **release:** the row that says why the checks wait stands on the last commit ([#1479](https://github.com/Dennis-Otto/repo-blueprint/issues/1479)) ([66ba5da](https://github.com/Dennis-Otto/repo-blueprint/commit/66ba5da290a4abf5a6a05faac7e3c6b75fa4b94a))
+
+
+### Performance
+
+* the checks run once for a release and once for a merge ([#1472](https://github.com/Dennis-Otto/repo-blueprint/issues/1472)) ([ac8e41c](https://github.com/Dennis-Otto/repo-blueprint/commit/ac8e41c082e829f94a33f1b1dc952092c20fc706))
+* **website:** a page loads first what its reader sees, and its search finds the guide first ([#1475](https://github.com/Dennis-Otto/repo-blueprint/issues/1475)) ([4ebd3b0](https://github.com/Dennis-Otto/repo-blueprint/commit/4ebd3b0fafdfbcc0b71c853a2d1f1c0c846168ea))
+
 ## [1.35.0](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.34.0...v1.35.0) (2026-12-23)
 
 ### Features
