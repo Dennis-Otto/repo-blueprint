@@ -10,7 +10,7 @@ Die meisten Probleme erklären sich dort, wo sie auftreten: Eine Prüfung, die s
 
 **Was du siehst:** `python3 .github/blueprint.py create` zeigt *The preflight of OWNER/NAME* mit einer Zeile mit ✘ und darunter dem Befehl, der sie behebt, und endet mit *the preflight found 1 problem that would stop create, which made nothing*.
 
-**Warum:** Vor seinem ersten Schritt prüft `create`, was seine Schritte brauchen, damit ein fehlendes Werkzeug oder Recht kein halb fertiges Repository hinterlässt. Die Vorabprüfung fragt git und gh nur, und `create` macht nichts, solange ein Befund ein ✘ trägt. Ein Befund mit · ist einer, auf den GitHub nicht geantwortet hat, den die Vorabprüfung nicht erkennen kann oder der nur warnt, etwa ein Git, das keinen Commit signiert, und er hält nichts an. `python3 .github/blueprint.py doctor` führt die Vorabprüfung allein aus, und `create --dry-run` zeigt sie mit den Befehlen.
+**Warum:** Vor seinem ersten Schritt prüft `create`, was seine Schritte brauchen, damit ein fehlendes Werkzeug oder Recht kein halb fertiges Repository hinterlässt. Die Vorabprüfung fragt git, gh und die Registry eines Pakets nur, und `create` macht nichts, solange ein Befund ein ✘ trägt. Ein Befund mit · ist einer, auf den GitHub nicht geantwortet hat, den die Vorabprüfung nicht erkennen kann oder der nur warnt, etwa ein Git, das keinen Commit signiert, und er hält nichts an. `python3 .github/blueprint.py doctor` führt die Vorabprüfung allein aus, und `create --dry-run` zeigt sie mit den Befehlen.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/diagrams/how-create-checks-first-and-goes-on-where-it-stopped.de.dark.svg">
@@ -31,6 +31,7 @@ Die meisten Probleme erklären sich dort, wo sie auftreten: Eine Prüfung, die s
 - **Kein Mitglied der Organisation, oder eingeladen:** Ein Owner der Organisation nimmt dich auf, oder du nimmst die Einladung unter `https://github.com/orgs/OWNER/invitation` an.
 - **Ein Mitglied der Organisation, kein Owner (·):** `gh repo create` klappt, wo die Organisation ihren Mitgliedern erlaubt, Repositorys anzulegen, und dann bist du Administrator des Repositorys, das du angelegt hast, was `settings apply` braucht. Sonst startet ein Owner `create`.
 - **Der Name ist vergeben:** Wähle einen anderen mit `--repo OWNER/NAME`. Ist es das Repository, das ein früherer Lauf von `create` angelegt hat, verbinde den Ordner mit `git remote add origin https://github.com/OWNER/NAME.git` damit und starte `create` noch einmal, das dort weitermacht.
+- **Der Name des Pakets ist auf PyPI oder npm vergeben (·):** `create` macht weiter, aber das erste Release würde dort scheitern, und bis dahin führt die Installation in der README zum Paket eines anderen. Ist es nicht dein Paket, gib diesem einen anderen Namen, als `name` in `pyproject.toml` oder `package.json` und in `README.md`; das Repository behält seinen.
 - **origin pusht zu einem Repository, das GitHub nicht hat:** Es wurde gelöscht, oder die Adresse ist falsch. `git remote remove origin`, dann noch einmal `create`.
 
 ## create hat mittendrin aufgehört

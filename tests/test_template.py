@@ -11,6 +11,7 @@ import difflib
 import fnmatch
 import glob
 import hashlib
+import html
 import importlib.util
 import io
 import itertools
@@ -35,6 +36,7 @@ from typing import Any, NamedTuple, cast
 from unittest import mock
 from xml.etree import ElementTree
 
+import markdown
 import pathspec
 import preflight
 import pytest
@@ -3072,6 +3074,202 @@ def test_the_forms_promise_no_analysis_without_the_ai(
         assert "The maintainer reads every issue ([" in text["attributes"]["value"]
 
 
+# What the form of a bug asks for besides the release, by the kind of project, with
+# whether the reporter has to say it: what SUPPORT.md asks for, or the first question
+# that the maintainer would write back.
+ENVIRONMENT = {
+    "home-assistant": {"Home Assistant version": True},
+    "nextcloud-app": {"Nextcloud version": True, "PHP version": False},
+    "github-action": {"Runner": False},
+    "python-package": {"Python version and system": False},
+    "node-package": {"Node version and system": False},
+    "chrome-extension": {"Browser": True},
+    "electron-app": {"System": True},
+    "cloudflare-worker": {},
+    "container": {"Container engine": False},
+    "generic": {},
+}
+
+
+def fields_of(form: Path) -> dict[str, dict[str, Any]]:
+    """The fields of an issue form, by their labels, in their order."""
+    body = load_yaml(form.read_text(encoding="utf-8"))["body"]
+    # GitHub refuses a form in which two fields have one id.
+    ids = [field["id"] for field in body if "id" in field]
+    assert len(ids) == len(set(ids))
+    return {
+        field["attributes"]["label"]: field
+        for field in body
+        if field["type"] != "markdown"
+    }
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_the_form_of_a_bug_asks_for_what_the_project_runs_on(
+    projects: dict[str, Path], kind: str
+) -> None:
+    fields = fields_of(projects[kind] / ".github/ISSUE_TEMPLATE/bug_report.yml")
+    labels = list(fields)
+    # Right after the release that the reporter uses.
+    asked = labels[labels.index("Version") + 1 : labels.index("Steps to reproduce")]
+    assert {
+        label: fields[label].get("validations", {}).get("required", False)
+        for label in asked
+    } == ENVIRONMENT[kind]
+    for label in asked:
+        settings = fields[label]["attributes"]
+        assert settings.get("placeholder") or settings.get("options"), label
+
+
+@pytest.mark.parametrize("form", ["bug_report.yml", "feature_request.yml"])
+def test_the_area_of_a_new_form_offers_more_than_other(
+    projects: dict[str, Path], form: str
+) -> None:
+    # A bug needs an area: with Other alone, everybody had to choose the one option.
+    for project in projects.values():
+        area = fields_of(project / ".github/ISSUE_TEMPLATE" / form)["Area"]
+        assert area["attributes"]["options"] == ["Documentation", "Other"]
+
+
+# The answers of somebody who wants little and types what comes to mind: a name that
+# ends with a punctuation mark, a description that Markdown would read as its own, no
+# website, no discussions.
+PLAIN_NAME = "Ahoy *Team* & Co!"
+PLAIN_DESCRIPTION = (
+    "Converts <xml> files, finds *.log and *.tmp, reads __init__ and [a](b), with"
+    " `rm *.old`"
+)
+
+
+@pytest.fixture(scope="session")
+def plain(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    return once(
+        run_folder(tmp_path_factory) / "plain",
+        lambda project: render(
+            project,
+            project_name=PLAIN_NAME,
+            project_slug="ahoy",
+            description=PLAIN_DESCRIPTION,
+            project_type="generic",
+            discussions=False,
+            homepage="",
+        ),
+    )
+
+
+def test_a_repository_without_discussions_has_a_form_for_questions(
+    projects: dict[str, Path], plain: Path
+) -> None:
+    # The issues take no blank one, so without this form nobody could ask a question.
+    form = plain / ".github/ISSUE_TEMPLATE/question.yml"
+    question = load_yaml(form.read_text(encoding="utf-8"))
+    assert question["labels"] == ["question", "needs-triage"]
+    assert fields_of(form)["Your question"]["validations"] == {"required": True}
+    labels = tomllib.loads((plain / ".github/labels.toml").read_text(encoding="utf-8"))
+    assert set(question["labels"]) <= {label["name"] for label in labels["label"]}
+    address = "https://github.com/Dennis-Otto/ahoy/issues/new?template=question.yml"
+    assert f"| Ask a question | the form for [questions]({address}) |\n" in (
+        plain / "SUPPORT.md"
+    ).read_text(encoding="utf-8")
+    # With the discussions, a question goes there.
+    generic = projects["generic"]
+    assert not (generic / ".github/ISSUE_TEMPLATE/question.yml").exists()
+    support = (generic / "SUPPORT.md").read_text(encoding="utf-8")
+    assert "| Ask a question or share an idea | the [discussions](" in support
+    assert "question.yml" not in support
+
+
+def test_a_repository_without_the_address_of_a_website_publishes_none(
+    projects: dict[str, Path], plain: Path
+) -> None:
+    # The answer homepage is empty for none, and GitHub Pages published the first page
+    # of the website, which nothing linked, all the same.
+    generic = projects["generic"]
+    path = Path(".github/repository.toml")
+    assert Settings.load(generic / path).pages == {"build_type": "workflow"}
+    assert Settings.load(plain / path).pages == {}
+    # And no document says that it does.
+    published = "Every change of `main` publishes it on GitHub Pages"
+    for name, words in {
+        "CONTRIBUTING.md": published,
+        "SECURITY.md": "## Verify the website",
+        ".bestpractices.json": "GitHub Pages",
+    }.items():
+        assert words in (generic / name).read_text(encoding="utf-8"), name
+        assert words not in (plain / name).read_text(encoding="utf-8"), name
+    assert "the answer `homepage` of `.copier-answers.yml` is empty" in (
+        plain / "CONTRIBUTING.md"
+    ).read_text(encoding="utf-8")
+    json.loads((plain / ".bestpractices.json").read_text(encoding="utf-8"))
+
+
+def text_of_markdown(source: str) -> list[str]:
+    """The text of each heading and paragraph of a Markdown document, as a reader sees
+    it: without the tags, which a browser leaves out."""
+    page = markdown.markdown(source, extensions=["fenced_code", "tables"])
+    return [
+        html.unescape(re.sub(r"<[^>]+>", "", block))
+        for block in re.findall(r"<(?:h1|p)>(.*?)</(?:h1|p)>", page, re.DOTALL)
+    ]
+
+
+def test_a_name_and_a_description_show_in_markdown_as_they_were_typed(
+    plain: Path,
+) -> None:
+    shown_code = PLAIN_DESCRIPTION.replace("`", "")
+    for name in ("README.md", "docs/index.md"):
+        shown_text = text_of_markdown((plain / name).read_text(encoding="utf-8"))
+        assert shown_text[0] == PLAIN_NAME, name
+        assert shown_code in shown_text, name
+    agents = text_of_markdown((plain / "AGENTS.md").read_text(encoding="utf-8"))
+    assert agents[1] == f"{PLAIN_NAME}: {shown_code}"
+    # Whoever types nothing that Markdown reads gets it back without a backslash.
+    readme = blueprint_environment().from_string(
+        '[%- from "includes/markdown.jinja" import in_markdown -%]{= in_markdown(text) =}'
+    )
+    ordinary = 'Müllers MY_VAR (R&D): 3 < 4, 100 % of `a_b *c*`, and it\'s "done"'
+    assert readme.render(text=ordinary) == ordinary
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "one ` tick and *stars*",
+        "&copy; and &#169; stay",
+        "a <!-- comment --> and </b>",
+        "_one_ two_ _three",
+    ],
+)
+def test_markdown_shows_every_text_of_an_answer_as_it_is(text: str) -> None:
+    source = blueprint_environment().from_string(
+        '[%- from "includes/markdown.jinja" import in_markdown -%]{= in_markdown(text) =}'
+    )
+    assert text_of_markdown(source.render(text=text)) == [text]
+
+
+@pytest.mark.parametrize(
+    ("name", "off"), [("Demo", False), ("Demo & Co.", True), ("Ahoy!", True)]
+)
+def test_the_markdown_lint_takes_a_name_that_ends_with_a_punctuation_mark(
+    tmp_path: Path, name: str, off: bool
+) -> None:
+    # The heading of the README is the name, and MD026 of markdownlint, which wants no
+    # punctuation mark at the end of a heading, failed the first run of the check lint.
+    project = render(
+        tmp_path,
+        only=[".markdownlint.jsonc"],
+        project_name=name,
+        description="A demo.",
+        project_type="generic",
+    )
+    text = (project / ".markdownlint.jsonc").read_text(encoding="utf-8")
+    rules = json.loads(re.sub(r"^\s*//.*\n", "", text, flags=re.MULTILINE))
+    assert rules == {
+        "extends": ".github/markdownlint.jsonc",
+        **({"MD026": False} if off else {}),
+    }
+
+
 def test_someone_sets_every_label(projects: dict[str, Path]) -> None:
     for project in (ROOT, *projects.values()):
         text = (project / ".github/labels.toml").read_text(encoding="utf-8")
@@ -3482,16 +3680,12 @@ def test_the_blueprint_follows_its_own_template(tmp_path: Path) -> None:
         if name == ".github/ISSUE_TEMPLATE/feature_request.yml":
             # A project adds its areas to both forms, so that an idea gets the label of
             # its area as a bug does.
-            bug = load_yaml(
-                (ROOT / name).with_name("bug_report.yml").read_text("utf-8")
-            )
-            (areas,) = (
-                field["attributes"]["options"]
-                for field in bug["body"]
-                if field.get("id") == "area"
-            )
+            areas = fields_of((ROOT / name).with_name("bug_report.yml"))["Area"]
+            options = areas["attributes"]["options"]
+            assert options[-2:] == ["Documentation", "Other"]
             rendered = rendered.replace(
-                "        - Other\n", "".join(f"        - {area}\n" for area in areas)
+                "        - Documentation\n        - Other\n",
+                "".join(f"        - {area}\n" for area in options),
             )
         assert own == rendered, name
 
@@ -4972,6 +5166,79 @@ chmod +x "$3/node_modules/.bin/biome"
         f"Biome {version}, with which the blueprint checks its files, finds nothing"
         " in them.\n"
     )
+
+
+@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+@pytest.mark.parametrize(
+    ("docker", "ci", "code", "calls", "said"),
+    [
+        (
+            "",
+            False,
+            0,
+            [
+                "info",
+                "build --tag demo-project:check .",
+                "run --rm demo-project:check --self-test",
+            ],
+            "\n== Self-test of the image\n",
+        ),
+        ('[[ "$1" != build ]] || exit 1', False, 1, ["info", "build"], "== Image\n"),
+        ('[[ "$1" != run ]] || exit 3', True, 3, ["info", "build", "run"], ""),
+        # No engine that runs, such as a Docker Desktop that nobody has started.
+        (
+            "exit 1",
+            False,
+            0,
+            ["info"],
+            "Docker is not installed or doesn't run here; the CI builds the image and"
+            " runs its self-test.\n",
+        ),
+        (
+            "exit 1",
+            True,
+            1,
+            ["info"],
+            "Building the image needs Docker, which doesn't run on this runner.\n",
+        ),
+    ],
+    ids=["passes", "no build", "self-test fails", "no Docker", "no Docker in the CI"],
+)
+def test_a_container_builds_its_image_and_runs_its_self_test(
+    projects: dict[str, Path],
+    tmp_path: Path,
+    docker: str,
+    ci: bool,
+    code: int,
+    calls: list[str],
+    said: str,
+) -> None:
+    check = (projects["container"] / "scripts/check.sh").read_text(encoding="utf-8")
+    start = check.index('step "Image"')
+    end = check.index("\n# The tests of the accessibility check", start)
+    script = check[: check.index('step "Text files"')] + check[start:end]
+    repository = tmp_path / "repository"
+    subprocess.run(["git", "init", "--quiet", str(repository)], check=True)
+    stubs = tmp_path / "stubs"
+    stubs.mkdir()
+    log = tmp_path / "calls"
+    (stubs / "docker").write_text(
+        f"#!/usr/bin/env bash\necho \"$*\" >> '{log.as_posix()}'\n{docker}\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    (stubs / "docker").chmod(0o755)
+
+    done = run_the_steps(
+        repository, script, path=f"{stubs}{os.pathsep}{os.environ['PATH']}", ci=ci
+    )
+
+    assert done.returncode == code, done.stdout + done.stderr
+    ran = log.read_text(encoding="utf-8").splitlines()
+    assert len(ran) == len(calls), ran
+    for call, start_of_it in zip(ran, calls, strict=True):
+        assert call.startswith(start_of_it), ran
+    assert said in done.stdout
 
 
 @pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
@@ -8427,6 +8694,8 @@ def test_a_nextcloud_app_packages_only_what_it_needs(
         "demo",
         "lychee.toml",
         "mkdocs.yml",
+        # The advisories that a project accepts, once it accepts one.
+        "osv-scanner.toml",
         "screenshots",
         # LICENSE carries the license text; LICENSES/ serves REUSE in the repository.
         "LICENSES",

@@ -22,6 +22,9 @@ body:
     attributes:
       label: Area
       options:
+        # One for each part of the project, as form_options of its area label in
+        # .github/labels.toml names it.
+        - Documentation
         - Other
     validations:
       required: true
@@ -33,6 +36,80 @@ body:
       placeholder: "1.0.0"
     validations:
       required: true
+[%- if project_type == 'home-assistant' %]
+  - type: input
+    id: home-assistant-version
+    attributes:
+      label: Home Assistant version
+      description: '*Settings → About* shows it.'
+      placeholder: "2026.12.1"
+    validations:
+      required: true
+[%- elif project_type == 'nextcloud-app' %]
+  - type: input
+    id: nextcloud-version
+    attributes:
+      label: Nextcloud version
+      description: '*Administration settings → Overview* shows it.'
+      placeholder: "34.0.4"
+    validations:
+      required: true
+  - type: input
+    id: php-version
+    attributes:
+      label: PHP version
+      description: '*Administration settings → System* shows it.'
+      placeholder: "8.3"
+[%- elif project_type == 'github-action' %]
+  - type: input
+    id: runner
+    attributes:
+      label: Runner
+      description: The system that the job runs on, as `runs-on` names it.
+      placeholder: ubuntu-24.04
+[%- elif project_type == 'python-package' %]
+  - type: input
+    id: python-version
+    attributes:
+      label: Python version and system
+      description: '`python --version` says the version.'
+      placeholder: "3.14.2 on Windows 11"
+[%- elif project_type == 'node-package' %]
+  - type: input
+    id: node-version
+    attributes:
+      label: Node version and system
+      description: '`node --version` says the version.'
+      placeholder: "24.12.0 on Windows 11"
+[%- elif project_type == 'chrome-extension' %]
+  - type: input
+    id: browser
+    attributes:
+      label: Browser
+      description: The browser and its version, as `chrome://version` shows it.
+      placeholder: "Google Chrome 143 on Windows 11"
+    validations:
+      required: true
+[%- elif project_type == 'electron-app' %]
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options:
+        - Windows
+        - macOS on Apple silicon
+        - macOS on Intel
+        - Linux
+    validations:
+      required: true
+[%- elif project_type == 'container' %]
+  - type: input
+    id: engine
+    attributes:
+      label: Container engine
+      description: Docker, Podman or another, with its version, and the system that it runs on.
+      placeholder: "Docker 29.1 on Debian 13, amd64"
+[%- endif %]
   - type: textarea
     id: reproduce
     attributes:

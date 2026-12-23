@@ -813,10 +813,19 @@ else
 fi
 
 step "Image"
-docker build --tag {= project_slug =}:check .
+# docker info fails without Docker, and while its engine doesn't run, such as that of a
+# Docker Desktop that nobody has started.
+if docker info >/dev/null 2>&1; then
+  docker build --tag {= project_slug =}:check .
 
-step "Self-test of the image"
-docker run --rm {= project_slug =}:check --self-test
+  step "Self-test of the image"
+  docker run --rm {= project_slug =}:check --self-test
+elif [[ -n "${CI:-}" ]]; then
+  echo "Building the image needs Docker, which doesn't run on this runner."
+  exit 1
+else
+  echo "Docker is not installed or doesn't run here; the CI builds the image and runs its self-test."
+fi
 [%- endif %]
 
 # The tests of the accessibility check of the website, which the blueprint alone keeps:

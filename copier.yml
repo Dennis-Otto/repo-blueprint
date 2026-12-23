@@ -45,6 +45,7 @@ _skip_if_exists:
   - /docs/decisions
   - .github/ISSUE_TEMPLATE/bug_report.yml
   - .github/ISSUE_TEMPLATE/feature_request.yml
+  - .github/ISSUE_TEMPLATE/question.yml
   - .github/ISSUE_TEMPLATE/config.yml
   - .github/DISCUSSION_TEMPLATE/q-a.yml
   - .github/DISCUSSION_TEMPLATE/ideas.yml
@@ -314,7 +315,7 @@ successor:
 # the manifest of an integration or an app link it.
 homepage:
   type: str
-  help: The website of the project; by default the one that the Docs workflow publishes on GitHub Pages, empty for none
+  help: The website of the project; by default the one that the Docs workflow publishes on GitHub Pages; empty for none, which leaves GitHub Pages off
   default: "https://{= owner | lower =}.github.io/[% if project_slug != (owner | lower) ~ '.github.io' %]{= project_slug =}/[% endif %]"
   validator: >-
     [% if homepage and not (homepage | regex_search('^https?://[A-Za-z0-9._~:/?#@!$&*+,;=%-]+$')) %]Name the address of the website, such as https://octo-org.github.io/demo/, or leave it empty.[% endif %]

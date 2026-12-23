@@ -1,7 +1,8 @@
+[%- from "includes/markdown.jinja" import in_markdown -%]
 [%- set repo = owner ~ '/' ~ project_slug -%]
 [#- HACS shows the README outside GitHub, where only absolute links work. -#]
 [%- set base = 'https://github.com/' ~ repo ~ '/blob/main/' if project_type == 'home-assistant' else '' -%]
-# {= project_name =}
+# {= in_markdown(project_name) =}
 
 [![CI](https://github.com/{= repo =}/actions/workflows/ci.yml/badge.svg)](https://github.com/{= repo =}/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/{= repo =}/actions/workflows/codeql.yml/badge.svg)](https://github.com/{= repo =}/actions/workflows/codeql.yml)
@@ -20,14 +21,14 @@
 [![Sponsor](https://img.shields.io/badge/sponsor-%E2%99%A5-db61a2?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/{= sponsor =})
 [%- endif %]
 
-{= description =}
+{= in_markdown(description) =}
 [%- if homepage %]
 
 The documentation is on the [website]({= homepage =}).
 [%- endif %]
 [%- if sponsor %]
 
-<sub>💛 If {= project_name =} is useful to you, you can [support its development](https://github.com/sponsors/{= sponsor =}).</sub>
+<sub>💛 If {= in_markdown(project_name) =} is useful to you, you can [support its development](https://github.com/sponsors/{= sponsor =}).</sub>
 [%- endif %]
 
 ## Installation

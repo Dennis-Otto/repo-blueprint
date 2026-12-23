@@ -24,7 +24,7 @@ Copier asks these 27 questions when it copies the blueprint, in this order, and 
 - [`languages`](#languages): The languages of the code, which CodeQL analyzes (it has no PHP)
 - [`discussions`](#discussions): Use GitHub Discussions for questions, ideas and the announcements of releases
 - [`successor`](#successor): The owner has designated a successor through GitHub's account successor setting, who can take over the repository
-- [`homepage`](#homepage): The website of the project; by default the one that the Docs workflow publishes on GitHub Pages, empty for none
+- [`homepage`](#homepage): The website of the project; by default the one that the Docs workflow publishes on GitHub Pages; empty for none, which leaves GitHub Pages off
 - [`topics`](#topics): The topics of the repository, separated by commas; up to 20, each of lowercase letters, digits and hyphens
 - [`sponsor`](#sponsor): The GitHub Sponsors account of the sponsor button; empty for none
 - [`release_app`](#release_app): The GitHub App of the owner that opens the release and update pull requests, by the name in its address (github.com/apps/NAME); empty to register one after the copy, as the checklist shows
@@ -260,7 +260,7 @@ The owner has designated a successor through GitHub's account successor setting,
 
 ### `homepage`
 
-The website of the project; by default the one that the Docs workflow publishes on GitHub Pages, empty for none.
+The website of the project; by default the one that the Docs workflow publishes on GitHub Pages; empty for none, which leaves GitHub Pages off.
 
 The website that the Docs workflow publishes on GitHub Pages, at the address that mkdocs.yml names: the README, the About box of the repository, the issue forms and the manifest of an integration or an app link it.
 
@@ -587,7 +587,7 @@ The slot of the schedules of this repository, so that the scheduled workflows of
 After the first copy, these belong to the project: an update never overwrites them. Renovate keeps the dependency manifests of the project current. The patterns follow .gitignore: those without a slash would match at any depth, so the files of the root start with one. template/AGENTS.md.jinja lists them for coding agents, and a test keeps both lists equal.
 
 <details markdown>
-<summary>The 64 patterns of the files of a project</summary>
+<summary>The 65 patterns of the files of a project</summary>
 
 - `/README.md`
 - `/CHANGELOG.md`
@@ -603,6 +603,7 @@ After the first copy, these belong to the project: an update never overwrites th
 - `/docs/decisions`
 - `.github/ISSUE_TEMPLATE/bug_report.yml`
 - `.github/ISSUE_TEMPLATE/feature_request.yml`
+- `.github/ISSUE_TEMPLATE/question.yml`
 - `.github/ISSUE_TEMPLATE/config.yml`
 - `.github/DISCUSSION_TEMPLATE/q-a.yml`
 - `.github/DISCUSSION_TEMPLATE/ideas.yml`
