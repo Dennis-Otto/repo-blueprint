@@ -7874,6 +7874,15 @@ def choose_the_documents_to_check(
     link check, in a repository whose pull request makes the changes, as GitHub does,
     with tmp_path as its RUNNER_TEMP; returns its outputs and its summary."""
     source = (ROOT / ".github/workflows" / workflow).read_text(encoding="utf-8")
+    # The step gets the variables of its env: alone, each with the value of the event.
+    values = {
+        "EVENT": ("${{ github.event_name }}", event),
+        "BASE_REF": ("${{ github.event.pull_request.base.ref }}", "main"),
+    }
+    variables = {}
+    for name, expression in step_named(source, step)["env"].items():
+        expected, variables[name] = values[name]
+        assert expression == expected, name
     repository = a_pull_request_on_a_newer_main(tmp_path, changes, True).repository
     output = tmp_path / "output"
     summary = tmp_path / "summary"
@@ -7890,8 +7899,7 @@ def choose_the_documents_to_check(
         cwd=repository,
         env={
             **os.environ,
-            "EVENT": event,
-            "BASE_REF": "main",
+            **variables,
             "GITHUB_OUTPUT": str(output),
             "GITHUB_STEP_SUMMARY": str(summary),
             "RUNNER_TEMP": tmp_path.as_posix(),
@@ -8055,14 +8063,18 @@ def check_the_sign_offs(
     opened and whose commits by the author each have a sign-off or not, on a newer main
     than the base that its event names."""
     lint = (ROOT / ".github/workflows/lint.yml").read_text(encoding="utf-8")
+    step = step_in(job_in(lint, "lint"), "Check the sign-off of every commit")
+    # The author of the pull request is who opened it, never who started the run, such
+    # as a bot that runs the checks of a person's pull request again.
+    assert step["env"] == {
+        "BASE_REF": "${{ github.event.pull_request.base.ref }}",
+        "HEAD_SHA": "${{ github.event.pull_request.head.sha }}",
+        "PR_AUTHOR": "${{ github.event.pull_request.user.login }}",
+    }
     pull_request = a_pull_request_on_a_newer_main(
         tmp_path, {}, *signed_off, author=author
     )
-    (tmp_path / "step.sh").write_text(
-        script_of(job_in(lint, "lint"), "Check the sign-off of every commit"),
-        encoding="utf-8",
-        newline="\n",
-    )
+    (tmp_path / "step.sh").write_text(step["run"], encoding="utf-8", newline="\n")
     assert BASH
     return pull_request, subprocess.run(
         [BASH, "-e", str(tmp_path / "step.sh")],
@@ -8182,20 +8194,31 @@ def test_the_prose_hints_give_vale_the_documents_that_the_pull_request_changes(
     )
     stubs = tmp_path / "stubs"
     stubs.mkdir()
-    # npm installs nothing; docker writes down the documents that Vale gets.
-    for name in ("npm", "docker"):
-        (stubs / name).write_text(
-            f'#!/usr/bin/env bash\necho "{name} $*" >> "$CALLS"\n',
+    # npm installs nothing; docker writes down the documents that Vale gets, and cspell
+    # those that it gets. Both answer as the tools do, each with a hint at a document
+    # that the pull request changes.
+    cspell = tmp_path / "repository/.github/prose/node_modules/.bin/cspell"
+    cspell.parent.mkdir(parents=True)
+    for tool, answer in {
+        stubs / "npm": "",
+        stubs
+        / "docker": "docs/guide.md:3:9:write-good.Weasel:'very' is a weasel word!",
+        cspell: "docs/a new guide.md:1:5 - Unknown word (teh)",
+    }.items():
+        tool.write_text(
+            f'#!/usr/bin/env bash\necho "{tool.name} $*" >> "$CALLS"\n'
+            + (f'echo "{answer}"\n' if answer else ""),
             encoding="utf-8",
             newline="\n",
         )
-        (stubs / name).chmod(0o755)
+        tool.chmod(0o755)
     (tmp_path / "calls").touch()
     (tmp_path / "hints.sh").write_text(
         script_of(lint, "Hint at the spelling and the style of the changed documents"),
         encoding="utf-8",
         newline="\n",
     )
+    annotations = ""
     if outputs.get("changed") == "true":
         result = subprocess.run(
             in_bash("-e", (tmp_path / "hints.sh").as_posix()),
@@ -8213,13 +8236,25 @@ def test_the_prose_hints_give_vale_the_documents_that_the_pull_request_changes(
             check=False,
         )
         assert result.returncode == 0, result.stderr
+        annotations = result.stdout
     summary = (tmp_path / "summary").read_text(encoding="utf-8")
     calls = (tmp_path / "calls").read_text(encoding="utf-8").splitlines()
 
     if documents:
-        [docker] = [call for call in calls if call.startswith("docker ")]
-        assert docker.endswith(" sh " + " ".join(documents)), docker
-        assert f"in {len(documents)} changed document(s)." in summary
+        for name, before in (("docker", " sh "), ("cspell", " --no-must-find-files ")):
+            [call] = [call for call in calls if call.startswith(f"{name} ")]
+            assert call.endswith(before + " ".join(documents)), call
+        # Each hint is an annotation at its line in the files of the pull request.
+        assert annotations.splitlines() == [
+            "::warning file=docs/a new guide.md,line=1,col=5,title=Spelling::"
+            "Unknown word (teh)",
+            "::warning file=docs/guide.md,line=3,col=9,title=write-good.Weasel::"
+            "'very' is a weasel word!",
+        ]
+        assert (
+            "\n1 hints at the spelling and 1 at the style,"
+            f" in {len(documents)} changed document(s).\n"
+        ) in summary
     else:
         assert calls == []
         assert "No document changes." in summary
@@ -8509,10 +8544,9 @@ def test_the_release_signs_a_nextcloud_app_on_a_php_that_its_occ_runs_on() -> No
         f"{runner} ships: move the job to a runner that ships a PHP that it runs on"
     )
     # The last PHP that setup-php sets up is the one that occ runs on.
-    setup = step_named(build, "Set up PHP for the signing of the Nextcloud app")
     sign = names_of(job).index("Sign the Nextcloud app")
-    assert job["steps"].index(setup) < sign
-    assert not steps_using({"steps": job["steps"][sign:]}, "shivammathur/setup-php")
+    setups = steps_using({"steps": job["steps"][:sign]}, "shivammathur/setup-php")
+    assert setups[-1]["name"] == "Set up PHP for the signing of the Nextcloud app"
 
 
 def test_the_release_signs_a_nextcloud_app_on_the_php_of_the_runner() -> None:
@@ -8638,8 +8672,8 @@ def test_every_download_tries_again_after_a_passing_error(
                 if "--request POST" in command:
                     continue
                 # The warm-up after Harden-Runner downloads nothing: it only asks
-                # whether a host answers, and asks again by itself.
-                if "--head" in command:
+                # whether a host answers, and asks again by itself. Not --header.
+                if "--head " in command:
                     continue
                 # A request for a status that is an error, such as the 404 of an
                 # address that leads nowhere, tries again only after an error of the
@@ -10156,6 +10190,32 @@ def test_code_scanning_shows_the_paths_of_the_taint_analysis() -> None:
     explained_under_their_comments(workflow)
 
 
+def test_psalm_checks_a_nextcloud_app_at_its_strictest_level(
+    projects: dict[str, Path],
+) -> None:
+    # CONTRIBUTING.md and the answers for bestpractices.dev promise level 1, and a new
+    # app declares the oldest PHP that Psalm reads its code for, as the canary does.
+    project = projects["nextcloud-app"]
+    config = ElementTree.parse(project / "psalm.xml").getroot()
+    assert config.get("errorLevel") == "1"
+    assert config.get("findUnusedCode") == "true"
+    assert config.get("findUnusedBaselineEntry") == "true"
+    oldest = ElementTree.parse(project / "appinfo/info.xml").find("dependencies/php")
+    assert oldest is not None
+    canary = ElementTree.parse(project / ".github/psalm/canary.xml").getroot()
+    for root in (config, canary):
+        assert root.get("phpVersion") == oldest.get("min-version")
+    # The findings that it leaves out, each with its reason above it, and no baseline
+    # that would hold the ones of today.
+    handlers = config.find("psalm:issueHandlers", PSALM)
+    assert handlers is not None
+    assert {entry.tag.rpartition("}")[2]: entry.attrib for entry in handlers} == {
+        "UnusedClass": {"errorLevel": "suppress"},
+        "MissingOverrideAttribute": {"errorLevel": "suppress"},
+    }
+    assert config.get("errorBaseline") is None
+
+
 def test_psalm_reads_ahead_only_the_packages_that_composer_cannot_load(
     projects: dict[str, Path],
 ) -> None:
@@ -10867,9 +10927,28 @@ def test_a_dry_run_of_the_upstream_bot_shows_its_pull_request_and_changes_nothin
 
 @pytest.mark.parametrize("kind", KINDS)
 def test_secrets_stay_out_of_git(projects: dict[str, Path], kind: str) -> None:
-    ignored = (projects[kind] / ".gitignore").read_text(encoding="utf-8").split("\n")
-    for pattern in (".env", "*.pem", "*.key", "auth.json", "!.env.example"):
-        assert pattern in ignored, pattern
+    # As Git reads the patterns, in their order: the last one that matches decides.
+    ignored = pathspec.PathSpec.from_lines(
+        "gitignore",
+        (projects[kind] / ".gitignore").read_text(encoding="utf-8").splitlines(),
+    )
+    for secret in (
+        ".env",
+        ".env.local",
+        "demo/.env",
+        "signing.key",
+        "signing.pem",
+        "certificates/windows.pfx",
+        "certificates/mac.p12",
+        "auth.json",
+        "credentials.json",
+        "credentials-store.json",
+        "secrets/token.txt",
+    ):
+        assert ignored.match_file(secret), secret
+    # The example names the variables and holds none of their values.
+    for example in (".env.example", "demo/.env.example"):
+        assert not ignored.match_file(example), example
 
 
 @pytest.mark.parametrize("kind", KINDS)
@@ -10888,9 +10967,8 @@ def test_what_coding_agents_keep_on_the_machine_stays_out_of_git(
 def files_of_the_project() -> list[str]:
     """The patterns of _skip_if_exists in copier.yml: the files that belong to a
     project after its first copy, which an update never overwrites."""
-    config = (ROOT / "copier.yml").read_text(encoding="utf-8")
-    block = config.split("_skip_if_exists:", 1)[1].split("\n\n", 1)[0]
-    return re.findall(r'^  - "?([^"\n]+?)"?$', block, re.MULTILINE)
+    config = load_yaml((ROOT / "copier.yml").read_text(encoding="utf-8"))
+    return list(config["_skip_if_exists"])
 
 
 def test_updates_reach_every_file_of_the_blueprint() -> None:
@@ -11661,6 +11739,10 @@ def test_an_existing_repository_takes_no_sample_code(tmp_path: Path, kind: str) 
         "Dockerfile",
         "custom_components",
         "action.yml",
+        "extension",
+        "store",
+        "electron-builder.yml",
+        "wrangler.jsonc",
         "demo.py",
         "scripts/screenshots.sh",
         ".github/screenshots-paths.txt",
@@ -13451,6 +13533,7 @@ def test_each_repository_of_the_rollout_runs_its_schedules_at_times_of_its_own(
     # as long as their slots differ by less than a week: slots 0 to 6, the blueprint
     # and the first six repositories of the registry. From slot 7 on the days repeat
     # 56 minutes later in the same hour (decision 0083).
+    assert set(own) >= HEAVY_WEEKLY, "a workflow has another name now"
     taken: dict[tuple[str, str], str] = {}
     for name, theirs in crons.items():
         hours = {
@@ -14296,7 +14379,12 @@ def test_the_build_of_an_electron_app_accepts_advisories_alone_and_for_a_month()
     lock = json.loads(config.with_name("package-lock.json").read_text("utf-8"))
     preset = (ROOT / ".github/renovate-accepted.json5").read_text(encoding="utf-8")
     for name in ELECTRON_ACCEPTED:
-        assert lock["packages"][f"node_modules/{name}"]["dev"] is True
+        # Every copy of it, wherever npm puts them; an update may leave none.
+        assert all(
+            package.get("dev") is True
+            for path, package in lock["packages"].items()
+            if path.endswith(f"node_modules/{name}")
+        ), name
         assert f'"{name}"' not in preset
 
 
@@ -14825,10 +14913,18 @@ def test_every_update_of_renovate_merges_by_itself_a_major_one_too(
         "automerge": True,
     }
     assert shared["minimumReleaseAge"] == "7 days"
-    # No later rule holds a major update back for a person again.
-    for rule in rules:
-        if "major" in rule.get("matchUpdateTypes", ["major"]):
-            assert rule.get("automerge") is not False or "matchManagers" in rule, rule
+    # No later rule holds an update back for a person again, but the one of the
+    # requirements that a Home Assistant integration asks for: Home Assistant installs
+    # them beside its own packages, which no check of the integration does.
+    waits = [
+        rule
+        for rule in rules
+        if rule.get("automerge") is False
+        and rule.get("matchUpdateTypes") != ["lockFileMaintenance"]
+    ]
+    assert [rule.get("matchManagers") for rule in waits] == (
+        [["homeassistant-manifest"]] if kind == "home-assistant" else []
+    )
     assert "a major update waits" not in text
 
 
@@ -15772,10 +15868,17 @@ def test_the_tests_of_a_nextcloud_app_run_in_a_new_random_order(
     # A new order each time, each test after those that it depends on.
     assert root.get("executionOrder") == "depends,random"
     assert root.get("resolveDependencies") == "true"
-    # A test that prints, or that uses what PHPUnit deprecates, fails.
-    assert root.get("beStrictAboutOutputDuringTests") == "true"
-    assert root.get("failOnRisky") == "true"
-    assert root.get("failOnPhpunitDeprecation") == "true"
+    # A test that prints, that PHP warns of, or that uses what PHP or PHPUnit
+    # deprecates, fails.
+    for strict in (
+        "beStrictAboutOutputDuringTests",
+        "failOnRisky",
+        "failOnWarning",
+        "failOnNotice",
+        "failOnDeprecation",
+        "failOnPhpunitDeprecation",
+    ):
+        assert root.get(strict) == "true", strict
     # No limit of PHP on their memory, as in the CI: its own of 128 MB stops the tests
     # of a larger app with their coverage on the machine of a contributor.
     [limit] = root.findall("php/ini[@name='memory_limit']")
