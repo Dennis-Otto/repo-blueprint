@@ -2788,6 +2788,91 @@ def test_the_settings_read_the_events_of_every_workflow_as_yaml_does(
         assert events == ([on] if isinstance(on, str) else list(on)), path
 
 
+# What the settings bot sets in every repository, by the tables of
+# .github/repository.toml: how pull requests merge, what GitHub watches and what the
+# workflows may do. A change here reaches every repository with the next release.
+REPOSITORY_SETTINGS = {
+    "has_issues": True,
+    "has_projects": False,
+    "has_wiki": False,
+    "allow_squash_merge": True,
+    "allow_merge_commit": False,
+    "allow_rebase_merge": False,
+    "allow_auto_merge": True,
+    "allow_update_branch": True,
+    "delete_branch_on_merge": True,
+    "squash_merge_commit_title": "PR_TITLE",
+    "squash_merge_commit_message": "PR_BODY",
+    "web_commit_signoff_required": True,
+}
+SECURITY_SETTINGS = {
+    "immutable_releases": True,
+    "private_vulnerability_reporting": True,
+    "dependabot_alerts": True,
+    "dependabot_security_updates": False,
+    "secret_scanning": True,
+    "secret_scanning_push_protection": True,
+    "secret_scanning_non_provider_patterns": True,
+}
+ACTIONS_SETTINGS = {
+    "default_workflow_permissions": "read",
+    "can_approve_pull_request_reviews": False,
+    "sha_pinning_required": True,
+    "fork_pr_approval": "all_external_contributors",
+    "allowed_actions": "selected",
+}
+# The checks that main requires in every repository, and those of one kind besides its
+# own check of the code.
+REQUIRED_CHECKS = {
+    "lint",
+    "diagrams",
+    "docs",
+    "conventional title",
+    "codeql",
+    "dependency-review",
+    "gitleaks",
+}
+CHECKS_OF_THE_KIND = {
+    "home-assistant": {"check (home-assistant)", "home-assistant"},
+    "nextcloud-app": {"check (php)"},
+    "github-action": {"check (github-action)", "action", "fuzz"},
+    "python-package": {"check (python)", "fuzz"},
+    "node-package": {"check (node)"},
+    "chrome-extension": {"check (node)"},
+    "electron-app": {"check (node)", "installers"},
+    "cloudflare-worker": {"check (node)"},
+    "container": {"check (container)"},
+    "generic": {"check (generic)"},
+}
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_a_new_repository_gets_the_settings_that_the_documents_promise(
+    projects: dict[str, Path], kind: str
+) -> None:
+    settings = tomllib.loads(
+        (projects[kind] / ".github/repository.toml").read_text(encoding="utf-8")
+    )
+    # The texts and topics are the answers, and the discussions one of them.
+    answered = {"description", "homepage", "topics", "has_discussions"}
+    assert {
+        key: value
+        for key, value in settings["repository"].items()
+        if key not in answered
+    } == REPOSITORY_SETTINGS
+    assert answered <= settings["repository"].keys()
+    assert settings["security"] == SECURITY_SETTINGS
+    assert {
+        key: value
+        for key, value in settings["actions"].items()
+        # The lists, which tests of their own compare with the workflows.
+        if key not in {"selected", "pull_request_target"}
+    } == ACTIONS_SETTINGS
+    required = settings["branch"]["required_checks"]
+    assert set(required) == REQUIRED_CHECKS | CHECKS_OF_THE_KIND[kind]
+    assert len(required) == len(set(required))
+
+
 # The workflow and the job that send the analysis of each tool of code scanning.
 CODE_SCANNING_JOBS = {
     "CodeQL": ("codeql.yml", "codeql"),
@@ -3012,8 +3097,14 @@ def test_dependabot_watches_existing_folders(
 ) -> None:
     project = projects[kind]
     text = (project / ".github/dependabot.yml").read_text(encoding="utf-8")
-    for directory in re.findall(r"directory: (\S+)", text):
-        assert (project / directory.lstrip("/")).is_dir(), directory
+    updates = load_yaml(text)["updates"]
+    # Renovate keeps the rest; two bots would open each update twice.
+    assert [update["package-ecosystem"] for update in updates] == ["devcontainers"]
+    for update in updates:
+        folder = project / update["directory"].lstrip("/")
+        assert (folder / ".devcontainer/devcontainer.json").is_file()
+        # As old as every update of Renovate, which waits a week.
+        assert update["cooldown"] == {"default-days": 7}
 
 
 @pytest.mark.parametrize("kind", KINDS)
@@ -3113,6 +3204,80 @@ def test_adopt_adds_the_labels_that_the_bots_set(
     assert "`python3 .github/blueprint.py adopt`" in step.splitlines()[0]
     for name in ("release", "maintenance", "no-bot-fixes"):
         assert f"`{name}`" in step, name
+
+
+def without_comments(path: Path) -> Any:
+    """A file of JSON whose comments are whole lines, such as tsconfig.json."""
+    text = path.read_text(encoding="utf-8")
+    return json.loads(re.sub(r"^\s*//.*\n", "", text, flags=re.MULTILINE))
+
+
+@pytest.mark.parametrize("kind", ["home-assistant", "github-action", "python-package"])
+def test_a_python_project_starts_with_the_strict_settings(
+    projects: dict[str, Path], kind: str
+) -> None:
+    # What CONTRIBUTING.md and AGENTS.md promise of the types and the coverage, and a
+    # warning, such as one of a function that the next Python takes away, fails.
+    tool = tomllib.loads(
+        (projects[kind] / "pyproject.toml").read_text(encoding="utf-8")
+    )["tool"]
+    assert tool["mypy"]["strict"] is True
+    assert tool["coverage"]["run"]["branch"] is True
+    assert tool["coverage"]["report"]["fail_under"] == 100
+    pytest_settings = tool["pytest"]["ini_options"]
+    # Home Assistant itself warns, so an integration fails on its own warnings alone.
+    domain = answers_of(projects[kind]).get("ha_domain")
+    own = rf"error:::custom_components\.{domain}" if domain else "error"
+    assert pytest_settings["filterwarnings"] == [own]
+    assert pytest_settings["xfail_strict"] is True
+
+
+@pytest.mark.parametrize("kind", NODE)
+def test_a_node_project_starts_with_the_strict_compiler(
+    projects: dict[str, Path], kind: str
+) -> None:
+    options = without_comments(projects[kind] / "tsconfig.json")["compilerOptions"]
+    for strict in (
+        "strict",
+        "exactOptionalPropertyTypes",
+        "noUncheckedIndexedAccess",
+        "noImplicitOverride",
+        "noUnusedLocals",
+        "noUnusedParameters",
+    ):
+        assert options[strict] is True, strict
+
+
+def test_hacs_installs_the_zip_of_the_release(projects: dict[str, Path]) -> None:
+    # Without zip_release, HACS copies the files of the tag, which nothing attests; the
+    # release attaches the zip under the name that hacs.json gives.
+    project = projects["home-assistant"]
+    hacs = json.loads((project / "hacs.json").read_text(encoding="utf-8"))
+    assert hacs["zip_release"] is True
+    assert hacs["filename"] == f"{answers_of(project)['ha_domain']}.zip"
+
+
+def test_a_nextcloud_app_names_the_nextcloud_whose_api_checks_it(
+    projects: dict[str, Path],
+) -> None:
+    # Psalm and the tests read the API of the oldest Nextcloud that the app promises.
+    project = projects["nextcloud-app"]
+    composer = json.loads((project / "composer.json").read_text(encoding="utf-8"))
+    nextcloud = ElementTree.parse(project / "appinfo/info.xml").find(
+        "dependencies/nextcloud"
+    )
+    assert nextcloud is not None
+    oldest, newest = nextcloud.get("min-version"), nextcloud.get("max-version")
+    assert composer["require-dev"]["nextcloud/ocp"] == f"^{oldest}.0"
+    assert int(str(oldest)) <= int(str(newest))
+
+
+def test_the_image_of_a_container_runs_without_root(projects: dict[str, Path]) -> None:
+    text = (projects["container"] / "Dockerfile").read_text(encoding="utf-8")
+    users = re.findall(r"^USER (\S+)$", text, re.MULTILINE)
+    assert users[-1:] == ["65534:65534"]
+    # Nothing after it that would need root again.
+    assert text.index("USER 65534:65534") < text.index("ENTRYPOINT ")
 
 
 def test_the_composer_lock_belongs_to_the_composer_json(
@@ -3631,7 +3796,9 @@ def test_the_settings_tool_runs_in_every_repository(
     persons = result.stdout.partition("\nsteps of the bots")[0]
     for name in ("app", "create", "doctor", "adopt"):
         assert f"\n  {name} " in persons
-    for action in ("register", "connect"):
+    # Its files are the same in every kind, as the test above compares them, so one
+    # kind stands for all with the commands that need a process of their own.
+    for action in ("register", "connect") if kind == "generic" else ():
         command = subprocess.run(
             [sys.executable, ".github/blueprint.py", "app", action, "--help"],
             cwd=project,
@@ -3975,7 +4142,15 @@ def test_the_readme_of_an_integration_works_in_hacs(projects: dict[str, Path]) -
     # HACS shows the README outside GitHub, where relative links lead nowhere.
     readme = (projects["home-assistant"] / "README.md").read_text(encoding="utf-8")
 
-    for target in re.findall(r"\]\(([^)\s]+)\)", readme):
+    targets = [
+        *re.findall(r"\]\(([^)\s]+)\)", readme),
+        # The pictures and links that Markdown can't write, such as one with a width.
+        *re.findall(r"\b(?:src|href|srcset)=\"([^\"]+)\"", readme),
+    ]
+    # The badge of the license leads to a file of the repository.
+    base = "https://github.com/Dennis-Otto/demo-project/blob/main"
+    assert f"{base}/LICENSE" in targets
+    for target in targets:
         assert target.startswith(("https://", "#")), target
 
 
@@ -4665,20 +4840,61 @@ def test_a_node_package_lints_and_formats_its_code_with_biome(
     assert manifest.get("files") == (["dist"] if kind == "node-package" else None)
 
 
+def biome_of(
+    manifest: Path, lock: Path, tmp_path_factory: pytest.TempPathFactory
+) -> Path:
+    """The program of the Biome that a package-lock.json pins, installed with its hash
+    by npm ci, without scripts and without the other packages of the project, once for
+    each version in the whole run: an Electron app locks some 300 packages, which took
+    minutes to install for the one that its test runs."""
+    assert NPM
+    npm = NPM
+    wanted = json.loads(manifest.read_text(encoding="utf-8"))["devDependencies"]
+    only = {"@biomejs/biome": wanted["@biomejs/biome"]}
+    locked = json.loads(lock.read_text(encoding="utf-8"))
+    locked["packages"] = {
+        "": {"name": locked["name"], "devDependencies": only},
+        **{
+            key: entry
+            for key, entry in locked["packages"].items()
+            if key.startswith("node_modules/@biomejs/")
+        },
+    }
+
+    def install(folder: Path) -> None:
+        folder.mkdir(parents=True)
+        for name, data in {
+            "package.json": {"name": locked["name"], "devDependencies": only},
+            "package-lock.json": locked,
+        }.items():
+            (folder / name).write_text(json.dumps(data), encoding="utf-8")
+        npm_ci(npm, folder)
+
+    version = locked["packages"]["node_modules/@biomejs/biome"]["version"]
+    folder = once(run_folder(tmp_path_factory) / f"biome-{version}", install)
+    (program,) = (
+        path
+        for path in folder.glob("node_modules/@biomejs/cli-*/biome*")
+        if path.suffix in {"", ".exe"}
+    )
+    return program
+
+
 @pytest.mark.mutation_unsafe
-@pytest.mark.skipif(
-    NPM is None or NPX is None, reason="Biome installs and runs with the tools of Node"
-)
+@pytest.mark.skipif(NPM is None, reason="Biome installs with npm")
 @pytest.mark.parametrize("kind", NODE)
 def test_biome_passes_what_the_tools_of_a_node_package_write(
-    projects: dict[str, Path], tmp_path: Path, kind: str
+    projects: dict[str, Path],
+    tmp_path: Path,
+    tmp_path_factory: pytest.TempPathFactory,
+    kind: str,
 ) -> None:
     # The real Biome of the lock file, as the step Lint and format runs it, on what
     # nobody can fix by hand because a tool writes it again.
-    assert NPM
-    assert NPX
     project = shutil.copytree(projects[kind], tmp_path / kind)
-    npm_ci(NPM, project)
+    biome = biome_of(
+        project / "package.json", project / "package-lock.json", tmp_path_factory
+    )
     # A picture as scripts/diagrams.sh draws it, whose role and styles Mermaid chooses.
     script = (project / "scripts/diagrams.sh").read_text(encoding="utf-8")
     pictures = re.search(r"^pictures=(.+)$", script, re.MULTILINE)
@@ -4712,7 +4928,7 @@ def test_biome_passes_what_the_tools_of_a_node_package_write(
     stylesheet = project / "style.css"
     stylesheet.write_text("a {\n  color: red;\n}\n", encoding="utf-8", newline="\n")
 
-    lint = [NPX, "--no", "--", "biome", "ci", "--error-on-warnings", "."]
+    lint = [str(biome), "ci", "--error-on-warnings", "."]
     done = subprocess.run(
         lint, cwd=project, capture_output=True, encoding="utf-8", check=False
     )
@@ -4853,18 +5069,12 @@ def blueprint_biome(
 ) -> Path:
     """The program of the Biome of the blueprint, installed as the step Lint the code
     of the blueprint installs it: by npm ci from its lock, without scripts."""
-    assert NPM
-    folder = tmp_path_factory.mktemp("blueprint-biome")
     github = projects["node-package"] / ".github"
-    shutil.copy(github / "biome-package.json", folder / "package.json")
-    shutil.copy(github / "biome-package-lock.json", folder / "package-lock.json")
-    npm_ci(NPM, folder)
-    (program,) = (
-        path
-        for path in folder.glob("node_modules/@biomejs/cli-*/biome*")
-        if path.suffix in {"", ".exe"}
+    return biome_of(
+        github / "biome-package.json",
+        github / "biome-package-lock.json",
+        tmp_path_factory,
     )
-    return program
 
 
 @pytest.mark.mutation_unsafe
@@ -5754,11 +5964,15 @@ TOOL_ANNOTATIONS = {
     ],
     "node-package": ["  npm test 2>&1 | annotate node-test\n"],
     "chrome-extension": ["  npm test 2>&1 | annotate node-test\n"],
+    "electron-app": ["  npm test 2>&1 | annotate node-test\n"],
     # Vitest writes the annotations of a Worker itself.
     "cloudflare-worker": [
         "# the CI, Vitest makes each test that fails an annotation at the line where it"
         " failed.\nnpm test\n"
     ],
+    # Hadolint and the self-test of the image, and nothing.
+    "container": [],
+    "generic": [],
 }
 
 # The tools whose findings CONTRIBUTING.md names, besides the text files and
@@ -5789,11 +6003,11 @@ def test_every_repository_shows_the_findings_of_its_tools_at_their_lines(
         '    shellcheck --format=gcc "${scripts[@]}" 2>&1 | annotate shellcheck\n'
     )
     assert shellcheck in shell_step(check)
-    for line in TOOL_ANNOTATIONS.get(kind, []):
+    for line in TOOL_ANNOTATIONS[kind]:
         assert line in check, (kind, line)
     for line in PYTHON_ANNOTATIONS:
         assert line in own
-        assert (line in check) == (TOOL_ANNOTATIONS.get(kind) == PYTHON_ANNOTATIONS)
+        assert (line in check) == (TOOL_ANNOTATIONS[kind] == PYTHON_ANNOTATIONS)
     # CONTRIBUTING.md names the tools of this kind alone.
     contributing = (project / "CONTRIBUTING.md").read_text(encoding="utf-8")
     assert "the comment lists them: those of the text files and of ShellCheck" in (
@@ -6001,7 +6215,16 @@ def test_the_checks_fail_on_a_step_without_its_explanation(
     )
 
 
+def python_step(check: str) -> str:
+    """The step Pages in one column, which finds the Python and blueprint.py for the
+    steps after it."""
+    start = check.index('step "Pages in one column"')
+    return check[start : check.index('step "Markdown"', start)]
+
+
 def pages_step(check: str) -> str:
+    """The step Pages in one column and those after it that look at the files of the
+    repository: Markdown, Files of the project and Binary files."""
     start = check.index('step "Pages in one column"')
     return check[start : check.index('step "Changelog fragments"', start)]
 
@@ -6049,7 +6272,8 @@ def translations_step(check: str) -> str:
 def test_the_tests_that_lint_the_markdown_wait_for_their_linter() -> None:
     # The step Markdown comes right after the step of the pages, and outside the CI it
     # runs markdownlint-cli2 with npx: without the fixture, two processes of the tests
-    # could install it at once.
+    # could install it at once. A test that only needs the Python of the pages takes
+    # python_step, which stops before the linter: it took most of the time of four tests.
     functions = {
         found.name: ast.unparse(found)
         for found in ast.parse(Path(__file__).read_text(encoding="utf-8")).body
@@ -6061,7 +6285,7 @@ def test_the_tests_that_lint_the_markdown_wait_for_their_linter() -> None:
         for name, code in functions.items()
         if "pages_step(check)" in code and "('CI', 'GITHUB_ACTIONS'" in code
     }
-    assert len(linting) == 5
+    assert list(linting) == ["test_the_checks_fail_on_a_page_with_columns_side_by_side"]
     for name, code in linting.items():
         assert code.startswith("@pytest.mark.usefixtures('markdownlint')\n") or (
             "\n@pytest.mark.usefixtures('markdownlint')\n" in code
@@ -6190,11 +6414,7 @@ def test_the_checks_take_no_python_without_its_standard_library(
     project = shutil.copytree(projects["nextcloud-app"], tmp_path / "repository")
     subprocess.run(["git", "init", "--quiet", str(project)], check=True)
     check = (project / "scripts/check.sh").read_text(encoding="utf-8")
-    start = check.index('step "Pages in one column"')
-    script = (
-        check[: check.index('step "Text files"')]
-        + check[start : check.index('step "Markdown"', start)]
-    )
+    script = check[: check.index('step "Text files"')] + python_step(check)
     minimal = tmp_path / "minimal"
     minimal.mkdir()
     (minimal / "shutil.py").write_text(
@@ -6351,7 +6571,7 @@ def test_the_translations_of_a_new_repository_pass_their_check(
     # Its set-up, the step of the pages, which finds the Python, and the step.
     script = (
         check[: check.index('step "Text files"')]
-        + pages_step(check)
+        + python_step(check)
         + translations_step(check)
     )
 
@@ -6422,7 +6642,6 @@ def test_the_records_of_a_new_repository_pass_their_check(
 # variables of mutmut switch in the process that this test starts.
 @pytest.mark.mutation_unsafe
 @pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
-@pytest.mark.usefixtures("markdownlint")
 def test_the_checks_fail_on_two_records_of_one_number(
     projects: dict[str, Path], tmp_path: Path
 ) -> None:
@@ -6432,7 +6651,7 @@ def test_the_checks_fail_on_two_records_of_one_number(
     # Its set-up, the step of the pages, which finds the Python, and the step.
     script = (
         check[: check.index('step "Text files"')]
-        + pages_step(check)
+        + python_step(check)
         + decisions_step(check)
     )
     (project / "scripts/decisions.sh").write_text(
@@ -6627,7 +6846,6 @@ def test_every_repository_checks_the_rules_of_what_osv_scanner_accepts(
 # variables of mutmut switch in the process that this test starts.
 @pytest.mark.mutation_unsafe
 @pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
-@pytest.mark.usefixtures("markdownlint")
 def test_the_checks_fail_on_rules_that_osv_scanner_toml_does_not_have(
     projects: dict[str, Path], tmp_path: Path
 ) -> None:
@@ -6636,7 +6854,7 @@ def test_the_checks_fail_on_rules_that_osv_scanner_toml_does_not_have(
     check = (project / "scripts/check.sh").read_text(encoding="utf-8")
     script = (
         check[: check.index('step "Text files"')]
-        + pages_step(check)
+        + python_step(check)
         + advisories_step(check)
     )
     (project / "scripts/advisories.sh").write_text(
@@ -6732,7 +6950,6 @@ def test_every_repository_checks_that_renovate_reads_its_lock_files(
 # variables of mutmut switch in the process that this test starts.
 @pytest.mark.mutation_unsafe
 @pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
-@pytest.mark.usefixtures("markdownlint")
 def test_the_checks_fail_on_a_lock_file_that_renovate_skips(
     projects: dict[str, Path], tmp_path: Path
 ) -> None:
@@ -6741,7 +6958,7 @@ def test_the_checks_fail_on_a_lock_file_that_renovate_skips(
     check = (project / "scripts/check.sh").read_text(encoding="utf-8")
     script = (
         check[: check.index('step "Text files"')]
-        + pages_step(check)
+        + python_step(check)
         + locks_step(check)
     )
     (project / "scripts/locks.sh").write_text(script, encoding="utf-8", newline="\n")
@@ -6794,7 +7011,6 @@ def test_the_checks_fail_on_a_lock_file_that_renovate_skips(
 # variables of mutmut switch in the process that this test starts.
 @pytest.mark.mutation_unsafe
 @pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
-@pytest.mark.usefixtures("markdownlint")
 def test_the_checks_fail_on_a_fragment_that_the_release_cannot_take_in(
     projects: dict[str, Path], tmp_path: Path
 ) -> None:
@@ -6804,7 +7020,7 @@ def test_the_checks_fail_on_a_fragment_that_the_release_cannot_take_in(
     # Its set-up, the step of the pages, which finds the Python, and the step.
     script = (
         check[: check.index('step "Text files"')]
-        + pages_step(check)
+        + python_step(check)
         + fragments_step(check)
     )
     (project / "scripts/fragments.sh").write_text(
@@ -7878,6 +8094,15 @@ def choose_the_documents_to_check(
     link check, in a repository whose pull request makes the changes, as GitHub does,
     with tmp_path as its RUNNER_TEMP; returns its outputs and its summary."""
     source = (ROOT / ".github/workflows" / workflow).read_text(encoding="utf-8")
+    # The step gets the variables of its env: alone, each with the value of the event.
+    values = {
+        "EVENT": ("${{ github.event_name }}", event),
+        "BASE_REF": ("${{ github.event.pull_request.base.ref }}", "main"),
+    }
+    variables = {}
+    for name, expression in step_named(source, step)["env"].items():
+        expected, variables[name] = values[name]
+        assert expression == expected, name
     repository = a_pull_request_on_a_newer_main(tmp_path, changes, True).repository
     output = tmp_path / "output"
     summary = tmp_path / "summary"
@@ -7894,8 +8119,7 @@ def choose_the_documents_to_check(
         cwd=repository,
         env={
             **os.environ,
-            "EVENT": event,
-            "BASE_REF": "main",
+            **variables,
             "GITHUB_OUTPUT": str(output),
             "GITHUB_STEP_SUMMARY": str(summary),
             "RUNNER_TEMP": tmp_path.as_posix(),
@@ -8059,14 +8283,18 @@ def check_the_sign_offs(
     opened and whose commits by the author each have a sign-off or not, on a newer main
     than the base that its event names."""
     lint = (ROOT / ".github/workflows/lint.yml").read_text(encoding="utf-8")
+    step = step_in(job_in(lint, "lint"), "Check the sign-off of every commit")
+    # The author of the pull request is who opened it, never who started the run, such
+    # as a bot that runs the checks of a person's pull request again.
+    assert step["env"] == {
+        "BASE_REF": "${{ github.event.pull_request.base.ref }}",
+        "HEAD_SHA": "${{ github.event.pull_request.head.sha }}",
+        "PR_AUTHOR": "${{ github.event.pull_request.user.login }}",
+    }
     pull_request = a_pull_request_on_a_newer_main(
         tmp_path, {}, *signed_off, author=author
     )
-    (tmp_path / "step.sh").write_text(
-        script_of(job_in(lint, "lint"), "Check the sign-off of every commit"),
-        encoding="utf-8",
-        newline="\n",
-    )
+    (tmp_path / "step.sh").write_text(step["run"], encoding="utf-8", newline="\n")
     assert BASH
     return pull_request, subprocess.run(
         [BASH, "-e", str(tmp_path / "step.sh")],
@@ -8186,20 +8414,31 @@ def test_the_prose_hints_give_vale_the_documents_that_the_pull_request_changes(
     )
     stubs = tmp_path / "stubs"
     stubs.mkdir()
-    # npm installs nothing; docker writes down the documents that Vale gets.
-    for name in ("npm", "docker"):
-        (stubs / name).write_text(
-            f'#!/usr/bin/env bash\necho "{name} $*" >> "$CALLS"\n',
+    # npm installs nothing; docker writes down the documents that Vale gets, and cspell
+    # those that it gets. Both answer as the tools do, each with a hint at a document
+    # that the pull request changes.
+    cspell = tmp_path / "repository/.github/prose/node_modules/.bin/cspell"
+    cspell.parent.mkdir(parents=True)
+    for tool, answer in {
+        stubs / "npm": "",
+        stubs
+        / "docker": "docs/guide.md:3:9:write-good.Weasel:'very' is a weasel word!",
+        cspell: "docs/a new guide.md:1:5 - Unknown word (teh)",
+    }.items():
+        tool.write_text(
+            f'#!/usr/bin/env bash\necho "{tool.name} $*" >> "$CALLS"\n'
+            + (f'echo "{answer}"\n' if answer else ""),
             encoding="utf-8",
             newline="\n",
         )
-        (stubs / name).chmod(0o755)
+        tool.chmod(0o755)
     (tmp_path / "calls").touch()
     (tmp_path / "hints.sh").write_text(
         script_of(lint, "Hint at the spelling and the style of the changed documents"),
         encoding="utf-8",
         newline="\n",
     )
+    annotations = ""
     if outputs.get("changed") == "true":
         result = subprocess.run(
             in_bash("-e", (tmp_path / "hints.sh").as_posix()),
@@ -8217,13 +8456,25 @@ def test_the_prose_hints_give_vale_the_documents_that_the_pull_request_changes(
             check=False,
         )
         assert result.returncode == 0, result.stderr
+        annotations = result.stdout
     summary = (tmp_path / "summary").read_text(encoding="utf-8")
     calls = (tmp_path / "calls").read_text(encoding="utf-8").splitlines()
 
     if documents:
-        [docker] = [call for call in calls if call.startswith("docker ")]
-        assert docker.endswith(" sh " + " ".join(documents)), docker
-        assert f"in {len(documents)} changed document(s)." in summary
+        for name, before in (("docker", " sh "), ("cspell", " --no-must-find-files ")):
+            [call] = [call for call in calls if call.startswith(f"{name} ")]
+            assert call.endswith(before + " ".join(documents)), call
+        # Each hint is an annotation at its line in the files of the pull request.
+        assert annotations.splitlines() == [
+            "::warning file=docs/a new guide.md,line=1,col=5,title=Spelling::"
+            "Unknown word (teh)",
+            "::warning file=docs/guide.md,line=3,col=9,title=write-good.Weasel::"
+            "'very' is a weasel word!",
+        ]
+        assert (
+            "\n1 hints at the spelling and 1 at the style,"
+            f" in {len(documents)} changed document(s).\n"
+        ) in summary
     else:
         assert calls == []
         assert "No document changes." in summary
@@ -8347,6 +8598,43 @@ def test_the_link_check_keeps_the_answers_of_the_sites_for_a_day() -> None:
     assert checkout["with"]["fetch-depth"] == (
         "${{ github.event_name == 'pull_request' && '0' || '1' }}"
     )
+
+
+@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+@pytest.mark.parametrize(
+    ("event", "every", "options"),
+    [
+        # A document that a pull request changes may have no link at all.
+        ("pull_request", "", ["--may-find-none"]),
+        # Every document without a single link means that lychee read none of them.
+        ("pull_request", "true", []),
+        ("push", "true", []),
+        ("workflow_dispatch", "true", []),
+        # The weekly run keeps its issue of the broken links and doesn't fail.
+        ("schedule", "true", ["--no-fail"]),
+    ],
+)
+def test_the_link_check_fails_for_a_broken_link_but_in_the_weekly_run(
+    tmp_path: Path, event: str, every: str, options: list[str]
+) -> None:
+    done = workflow_steps.run_step(
+        tmp_path,
+        "links.yml",
+        "links",
+        "Check the links of the documentation",
+        env={
+            "EVENT": event,
+            "EVERY": every,
+            "FILES": EVERY_DOCUMENT["files"] if every else "'./docs/guide.md' ",
+            "BASE_REF": "main" if event == "pull_request" else "",
+        },
+        files={".github/lychee.sh": 'printf "%s\\n" "$@" > "$RUNNER_TEMP/arguments"\n'},
+    )
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    arguments = (done.runner_temp / "arguments").read_text(encoding="utf-8").split()
+    report = arguments.index(f"{done.runner_temp.as_posix()}/links.md")
+    assert arguments[:report] == options
 
 
 @pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
@@ -8513,10 +8801,9 @@ def test_the_release_signs_a_nextcloud_app_on_a_php_that_its_occ_runs_on() -> No
         f"{runner} ships: move the job to a runner that ships a PHP that it runs on"
     )
     # The last PHP that setup-php sets up is the one that occ runs on.
-    setup = step_named(build, "Set up PHP for the signing of the Nextcloud app")
     sign = names_of(job).index("Sign the Nextcloud app")
-    assert job["steps"].index(setup) < sign
-    assert not steps_using({"steps": job["steps"][sign:]}, "shivammathur/setup-php")
+    setups = steps_using({"steps": job["steps"][:sign]}, "shivammathur/setup-php")
+    assert setups[-1]["name"] == "Set up PHP for the signing of the Nextcloud app"
 
 
 def test_the_release_signs_a_nextcloud_app_on_the_php_of_the_runner() -> None:
@@ -8642,8 +8929,8 @@ def test_every_download_tries_again_after_a_passing_error(
                 if "--request POST" in command:
                     continue
                 # The warm-up after Harden-Runner downloads nothing: it only asks
-                # whether a host answers, and asks again by itself.
-                if "--head" in command:
+                # whether a host answers, and asks again by itself. Not --header.
+                if "--head " in command:
                     continue
                 # A request for a status that is an error, such as the 404 of an
                 # address that leads nowhere, tries again only after an error of the
@@ -10160,6 +10447,33 @@ def test_code_scanning_shows_the_paths_of_the_taint_analysis() -> None:
     explained_under_their_comments(workflow)
 
 
+def test_psalm_checks_a_nextcloud_app_at_its_strictest_level(
+    projects: dict[str, Path],
+) -> None:
+    # CONTRIBUTING.md and the answers for bestpractices.dev promise level 1, and a new
+    # app declares the oldest PHP that Psalm reads its code for, as the canary does.
+    project = projects["nextcloud-app"]
+    config = ElementTree.parse(project / "psalm.xml").getroot()
+    assert config.get("errorLevel") == "1"
+    assert config.get("findUnusedCode") == "true"
+    assert config.get("findUnusedBaselineEntry") == "true"
+    oldest = ElementTree.parse(project / "appinfo/info.xml").find("dependencies/php")
+    assert oldest is not None
+    canary = ElementTree.parse(project / ".github/psalm/canary.xml").getroot()
+    assert canary.get("phpVersion") == oldest.get("min-version")
+    # Psalm takes the lowest PHP of composer.json where its configuration names none.
+    assert config.get("phpVersion") in (None, oldest.get("min-version"))
+    # The findings that it leaves out, each with its reason above it, and no baseline
+    # that would hold the ones of today.
+    handlers = config.find("psalm:issueHandlers", PSALM)
+    assert handlers is not None
+    assert {entry.tag.rpartition("}")[2]: entry.attrib for entry in handlers} == {
+        "UnusedClass": {"errorLevel": "suppress"},
+        "MissingOverrideAttribute": {"errorLevel": "suppress"},
+    }
+    assert config.get("errorBaseline") is None
+
+
 def test_psalm_reads_ahead_only_the_packages_that_composer_cannot_load(
     projects: dict[str, Path],
 ) -> None:
@@ -10871,9 +11185,28 @@ def test_a_dry_run_of_the_upstream_bot_shows_its_pull_request_and_changes_nothin
 
 @pytest.mark.parametrize("kind", KINDS)
 def test_secrets_stay_out_of_git(projects: dict[str, Path], kind: str) -> None:
-    ignored = (projects[kind] / ".gitignore").read_text(encoding="utf-8").split("\n")
-    for pattern in (".env", "*.pem", "*.key", "auth.json", "!.env.example"):
-        assert pattern in ignored, pattern
+    # As Git reads the patterns, in their order: the last one that matches decides.
+    ignored = pathspec.PathSpec.from_lines(
+        "gitignore",
+        (projects[kind] / ".gitignore").read_text(encoding="utf-8").splitlines(),
+    )
+    for secret in (
+        ".env",
+        ".env.local",
+        "demo/.env",
+        "signing.key",
+        "signing.pem",
+        "certificates/windows.pfx",
+        "certificates/mac.p12",
+        "auth.json",
+        "credentials.json",
+        "credentials-store.json",
+        "secrets/token.txt",
+    ):
+        assert ignored.match_file(secret), secret
+    # The example names the variables and holds none of their values.
+    for example in (".env.example", "demo/.env.example"):
+        assert not ignored.match_file(example), example
 
 
 @pytest.mark.parametrize("kind", KINDS)
@@ -10892,9 +11225,8 @@ def test_what_coding_agents_keep_on_the_machine_stays_out_of_git(
 def files_of_the_project() -> list[str]:
     """The patterns of _skip_if_exists in copier.yml: the files that belong to a
     project after its first copy, which an update never overwrites."""
-    config = (ROOT / "copier.yml").read_text(encoding="utf-8")
-    block = config.split("_skip_if_exists:", 1)[1].split("\n\n", 1)[0]
-    return re.findall(r'^  - "?([^"\n]+?)"?$', block, re.MULTILINE)
+    config = load_yaml((ROOT / "copier.yml").read_text(encoding="utf-8"))
+    return list(config["_skip_if_exists"])
 
 
 def test_updates_reach_every_file_of_the_blueprint() -> None:
@@ -11665,6 +11997,10 @@ def test_an_existing_repository_takes_no_sample_code(tmp_path: Path, kind: str) 
         "Dockerfile",
         "custom_components",
         "action.yml",
+        "extension",
+        "store",
+        "electron-builder.yml",
+        "wrangler.jsonc",
         "demo.py",
         "scripts/screenshots.sh",
         ".github/screenshots-paths.txt",
@@ -13060,19 +13396,40 @@ def test_the_answer_changes_nothing_of_a_kind_that_it_doesnt_ask(
     )
 
 
+class Repositories(Projects):
+    """Each repository of the Rollout as its answers in tests/answers/ render it, by its
+    name, rendered once for the whole run as the project of each kind is; the tests
+    only read them."""
+
+    def __getitem__(self, name: str) -> Path:
+        return once(
+            self.folder / name, lambda project: render(project, **ANSWERS[name])
+        )
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(ANSWERS)
+
+    def __len__(self) -> int:
+        return len(ANSWERS)
+
+
+@pytest.fixture(scope="session")
+def repositories(tmp_path_factory: pytest.TempPathFactory) -> Mapping[str, Path]:
+    return Repositories(run_folder(tmp_path_factory) / "repositories")
+
+
 @pytest.mark.parametrize(
-    "answers",
-    sorted((ROOT / "tests/answers").glob("*.yml")),
-    ids=lambda path: path.stem,
+    "name", sorted(path.stem for path in (ROOT / "tests/answers").glob("*.yml"))
 )
 def test_the_downstream_repositories_propose_their_answers(
-    tmp_path: Path, answers: Path
+    repositories: Mapping[str, Path], name: str
 ) -> None:
     # The answers of the real repositories, which the Rollout brings the file to:
     # every file and heading that their .bestpractices.json names is there.
-    data = load_yaml(answers.read_text(encoding="utf-8"))
-    project = render(tmp_path, **data)
-    criteria = proposed_criteria(project, f"{data['owner']}/{data['project_slug']}")
+    data = ANSWERS[name]
+    criteria = proposed_criteria(
+        repositories[name], f"{data['owner']}/{data['project_slug']}"
+    )
 
     assert criteria >= GUARANTEED
 
@@ -13435,7 +13792,7 @@ def schedules(root: Path) -> dict[str, list[str]]:
 
 
 def test_each_repository_of_the_rollout_runs_its_schedules_at_times_of_its_own(
-    tmp_path: Path,
+    repositories: Mapping[str, Path],
 ) -> None:
     # The repositories of an owner share the 20 runners of GitHub Free: with the times
     # of the blueprint in each, the weekly jobs of all of them started within minutes,
@@ -13448,7 +13805,7 @@ def test_each_repository_of_the_rollout_runs_its_schedules_at_times_of_its_own(
     crons = {"repo-blueprint": own}
     days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday"]
     for name, answers in ANSWERS.items():
-        project = render(tmp_path / name, **answers)
+        project = repositories[name]
         crons[name] = schedules(project)
         # The guide of a project in Python names the day of its mutation tests.
         contributing = (project / "CONTRIBUTING.md").read_text(encoding="utf-8")
@@ -13483,6 +13840,7 @@ def test_each_repository_of_the_rollout_runs_its_schedules_at_times_of_its_own(
     # as long as their slots differ by less than a week: slots 0 to 6, the blueprint
     # and the first six repositories of the registry. From slot 7 on the days repeat
     # 56 minutes later in the same hour (decision 0083).
+    assert set(own) >= HEAVY_WEEKLY, "a workflow has another name now"
     taken: dict[tuple[str, str], str] = {}
     for name, theirs in crons.items():
         hours = {
@@ -14381,7 +14739,12 @@ def test_the_build_of_an_electron_app_accepts_advisories_alone_and_for_a_month()
     lock = json.loads(config.with_name("package-lock.json").read_text("utf-8"))
     preset = (ROOT / ".github/renovate-accepted.json5").read_text(encoding="utf-8")
     for name in ELECTRON_ACCEPTED:
-        assert lock["packages"][f"node_modules/{name}"]["dev"] is True
+        # Every copy of it, wherever npm puts them; an update may leave none.
+        assert all(
+            package.get("dev") is True
+            for path, package in lock["packages"].items()
+            if path.endswith(f"node_modules/{name}")
+        ), name
         assert f'"{name}"' not in preset
 
 
@@ -14919,6 +15282,18 @@ def test_every_update_of_renovate_merges_by_itself_a_major_one_too(
         if "major" in rule.get("matchUpdateTypes", ["major"]):
             assert rule.get("automerge") is not False or "matchManagers" in rule, rule
     assert "a major update waits" not in text
+    # GitHub merges it once every required check passes, as main takes it, squashed; a
+    # version younger than its week gets no pull request; and the advisories of OSV
+    # bring a fix at once besides those of GitHub.
+    how = {
+        "platformAutomerge": True,
+        "automergeType": "pr",
+        "automergeStrategy": "squash",
+        "internalChecksFilter": "strict",
+        "osvVulnerabilityAlerts": True,
+    }
+    assert {key: shared.get(key) for key in how} == how
+    assert not set(how) & set(own)
 
 
 @pytest.mark.parametrize("kind", [*KINDS, "blueprint"])
@@ -14986,6 +15361,76 @@ def test_renovate_raises_no_constraint_of_its_configuration(
             and "renovate" in " ".join(rule.get("matchFileNames", ["renovate"]))
         ):
             assert rule.get("enabled") is not True, rule
+
+
+def comes(rules: list[dict[str, Any]], **update: str) -> bool:
+    """Whether the rules of Renovate let an update come: the last rule that matches it
+    and says so. The update has its value for each match, such as matchManagers; a rule
+    that asks for a match that it lacks says nothing about it."""
+    enabled = True
+    for rule in rules:
+        asked = {key: rule[key] for key in rule if key.startswith("match")}
+        if all(
+            key in update
+            and any(fnmatch.fnmatchcase(update[key], pattern) for pattern in patterns)
+            for key, patterns in asked.items()
+        ):
+            enabled = rule.get("enabled", enabled)
+    return enabled
+
+
+@pytest.mark.parametrize("kind", [*KINDS, "blueprint"])
+def test_renovate_moves_no_version_that_follows_the_blueprint(
+    projects: dict[str, Path], kind: str
+) -> None:
+    # The Python, Node and PHP that the workflows set up, their runners and the image of
+    # the dev container move with the blueprint: Renovate would move them in each
+    # repository apart, in files that the next update of the blueprint writes.
+    root = ROOT if kind == "blueprint" else projects[kind]
+    shared = renovate_rules(
+        (root / ".github/renovate-blueprint.json5").read_text(encoding="utf-8")
+    )
+    own = renovate_rules((root / ".github/renovate.json5").read_text(encoding="utf-8"))
+    rules = [*shared["packageRules"], *own.get("packageRules", [])]
+    workflow = {
+        "matchManagers": "github-actions",
+        "matchFileNames": ".github/workflows/ci.yml",
+        "matchUpdateTypes": "minor",
+    }
+    for datasource, dep_type, name in (
+        ("python-version", "uses-with", "python"),
+        ("node-version", "uses-with", "node"),
+        ("github-releases", "uses-with", "php"),
+        ("github-runners", "github-runner", "ubuntu"),
+    ):
+        assert not comes(
+            rules,
+            **workflow,
+            matchDatasources=datasource,
+            matchDepTypes=dep_type,
+            matchDepNames=name,
+            matchPackageNames=name,
+        ), name
+    container = {
+        "matchManagers": "dockerfile",
+        "matchDatasources": "docker",
+        "matchDepTypes": "final",
+        "matchDepNames": "mcr.microsoft.com/devcontainers/python",
+        "matchPackageNames": "mcr.microsoft.com/devcontainers/python",
+        "matchFileNames": ".devcontainer/Dockerfile",
+    }
+    for update in ("major", "minor", "patch"):
+        assert not comes(rules, **container, matchUpdateTypes=update), update
+    # The action that sets one of them up moves, and so does the digest of the image.
+    assert comes(
+        rules,
+        **workflow,
+        matchDatasources="github-tags",
+        matchDepTypes="action",
+        matchDepNames="actions/setup-python",
+        matchPackageNames="actions/setup-python",
+    )
+    assert comes(rules, **container, matchUpdateTypes="digest")
 
 
 # The rules of config:recommended that decide the type of Renovate's commits, from
@@ -15861,10 +16306,17 @@ def test_the_tests_of_a_nextcloud_app_run_in_a_new_random_order(
     # A new order each time, each test after those that it depends on.
     assert root.get("executionOrder") == "depends,random"
     assert root.get("resolveDependencies") == "true"
-    # A test that prints, or that uses what PHPUnit deprecates, fails.
-    assert root.get("beStrictAboutOutputDuringTests") == "true"
-    assert root.get("failOnRisky") == "true"
-    assert root.get("failOnPhpunitDeprecation") == "true"
+    # A test that prints, that PHP warns of, or that uses what PHP or PHPUnit
+    # deprecates, fails.
+    for strict in (
+        "beStrictAboutOutputDuringTests",
+        "failOnRisky",
+        "failOnWarning",
+        "failOnNotice",
+        "failOnDeprecation",
+        "failOnPhpunitDeprecation",
+    ):
+        assert root.get(strict) == "true", strict
     # No limit of PHP on their memory, as in the CI: its own of 128 MB stops the tests
     # of a larger app with their coverage on the machine of a contributor.
     [limit] = root.findall("php/ini[@name='memory_limit']")
@@ -15952,19 +16404,20 @@ def test_every_release_of_the_blueprint_rolls_out_one_repository_at_a_time(
 
 
 def test_renovate_runs_one_release_everywhere() -> None:
-    pins = set()
+    pins = {}
     for name in ("renovate.yml", "variants.yml"):
         text = (ROOT / ".github/workflows" / name).read_text(encoding="utf-8")
-        pins |= set(
-            re.findall(
-                r"ghcr\.io/renovatebot/renovate:[\w.]+@sha256:[0-9a-f]{64}", text
-            )
-        )
-        pins |= {
-            f"ghcr.io/renovatebot/renovate:{version}"
-            for version in re.findall(r"renovate-version: (\S+)", text)
+        # Every image of Renovate, so that one without its digest is a pin of its own.
+        pins[name] = {
+            *re.findall(r"ghcr\.io/renovatebot/renovate:\S+", text),
+            *(
+                f"ghcr.io/renovatebot/renovate:{version}"
+                for version in re.findall(r"renovate-version: (\S+)", text)
+            ),
         }
-    assert len(pins) == 1, pins
+    assert all(pins.values()), pins
+    [pin] = set().union(*pins.values())
+    assert re.fullmatch(r"\S+/renovate:[\d.]+@sha256:[0-9a-f]{64}", pin), pin
 
 
 def test_copier_updates_without_the_maintenance_of_git_in_the_background(
@@ -18103,6 +18556,7 @@ def test_the_readme_shows_no_badge_of_the_issue_assistant_without_the_ai(
 ) -> None:
     project = render(
         tmp_path / "project",
+        only=["README.md"],
         project_name="Demo Project",
         description="A project without the AI.",
         project_type=kind,
@@ -18512,20 +18966,13 @@ HOSTILE_DESCRIPTION = (
     "Reads $HOME & <tags> with 'single quotes', `backticks`, {braces} and an"
     ' ending "quote"'
 )
+# A maintainer with the same, a comment of YAML and an escape, and a website with the
+# & of a query, which XML escapes.
+HOSTILE_AUTHOR = 'Ann "Quoted" O\'Brien & <Sons>: Ltd # 1 \\ Co'
+HOSTILE_HOMEPAGE = "https://demo.example/a/?x=1&y=2;z=$HOME#top"
 
 
-@pytest.mark.parametrize(
-    "kind",
-    [
-        "home-assistant",
-        "nextcloud-app",
-        "github-action",
-        "python-package",
-        "node-package",
-        "chrome-extension",
-        "container",
-    ],
-)
+@pytest.mark.parametrize("kind", KINDS)
 def test_names_with_quotes_and_markup_render_files_that_parse(
     tmp_path: Path, kind: str
 ) -> None:
@@ -18534,7 +18981,14 @@ def test_names_with_quotes_and_markup_render_files_that_parse(
         project_name=HOSTILE_NAME,
         description=HOSTILE_DESCRIPTION,
         project_type=kind,
+        author=HOSTILE_AUTHOR,
+        homepage=HOSTILE_HOMEPAGE,
     )
+
+    def parsed(name: str) -> Any:
+        """A file of JSON of the project, without the lines of its comments."""
+        text = (project / name).read_text(encoding="utf-8")
+        return json.loads(re.sub(r"^\s*//.*\n", "", text, flags=re.MULTILINE))
 
     for path in text_files(project):
         text = path.read_text(encoding="utf-8")
@@ -18548,13 +19002,44 @@ def test_names_with_quotes_and_markup_render_files_that_parse(
         elif path.suffix in (".yml", ".yaml"):
             # Its syntax, with the tags of MkDocs, such as !!python/name, as they are.
             list(yaml.compose_all(text, yaml.SafeLoader))
-        elif path.name in ("package.json", "manifest.json", "composer.json"):
-            json.loads(text)
+        elif path.suffix in (".json", ".jsonc"):
+            parsed(name)
     settings = tomllib.loads(
         (project / ".github/repository.toml").read_text(encoding="utf-8")
     )
     assert settings["repository"]["description"] == HOSTILE_DESCRIPTION
+    assert settings["repository"]["homepage"] == HOSTILE_HOMEPAGE
+    website = load_yaml((project / "mkdocs.yml").read_text(encoding="utf-8"))
+    assert website["site_name"] == HOSTILE_NAME
+    assert website["copyright"].endswith(f" {HOSTILE_AUTHOR}")
+    if kind in NODE:
+        package = parsed("package.json")
+        assert package["description"] == HOSTILE_DESCRIPTION
+        assert package["author"] == HOSTILE_AUTHOR
+        assert package["homepage"] == HOSTILE_HOMEPAGE
+    if kind == "electron-app":
+        builder = load_yaml(
+            (project / "electron-builder.yml").read_text(encoding="utf-8")
+        )
+        assert builder["productName"] == HOSTILE_NAME
+        page = (project / "src/renderer/index.html").read_text(encoding="utf-8")
+        shown_name = (
+            "Demo &#34;Quoted&#34; &amp; &lt;Tagged&gt; $USER Project of Paperless"
+            " Documents"
+        )
+        assert f"<title>{shown_name}</title>" in page
+        assert f"<h1>{shown_name}</h1>" in page
+    if kind == "github-action":
+        action = load_yaml((project / "action.yml").read_text(encoding="utf-8"))
+        assert action["name"] == HOSTILE_NAME
+        assert action["description"] == HOSTILE_DESCRIPTION
+        assert action["author"] == HOSTILE_AUTHOR
     if kind == "python-package":
+        pyproject = tomllib.loads(
+            (project / "pyproject.toml").read_text(encoding="utf-8")
+        )
+        assert pyproject["project"]["authors"] == [{"name": HOSTILE_AUTHOR}]
+        assert pyproject["project"]["urls"]["Homepage"] == HOSTILE_HOMEPAGE
         module = project / "src/demo_quoted_tagged_user_project_of_paperless_documents"
         docstring = ast.get_docstring(
             ast.parse((module / "__init__.py").read_text(encoding="utf-8"))
@@ -18596,6 +19081,8 @@ def test_names_with_quotes_and_markup_render_files_that_parse(
         info = ElementTree.parse(project / "appinfo/info.xml").getroot()
         assert info.findtext("name") == HOSTILE_NAME
         assert info.findtext("summary") == HOSTILE_DESCRIPTION
+        assert info.findtext("author") == HOSTILE_AUTHOR
+        assert info.findtext("website") == HOSTILE_HOMEPAGE
         assert (info.findtext("description") or "").strip() == HOSTILE_DESCRIPTION
         # The id of a long name, cut to the 32 characters that the App Store takes.
         assert info.findtext("id") == "demo_quoted_tagged_user_project"
@@ -20030,11 +20517,11 @@ def test_a_pull_request_fails_that_runs_an_action_that_the_list_lacks() -> None:
     assert step["env"] == {"GH_TOKEN": "${{ github.token }}"}
     assert step["run"] == "python3 .github/blueprint.py settings actions"
     names = names_of(variant)
-    for render in (
+    for rendering in (
         "Render the project from this commit",
         "Render the project from the latest release and update it to this commit",
     ):
-        assert names.index(render) < names.index(name)
+        assert names.index(rendering) < names.index(name)
 
 
 @pytest.mark.parametrize("project", ["blueprint", *KINDS])
@@ -21642,6 +22129,7 @@ def test_chrome_for_testing_takes_only_a_version_and_an_address_of_its_list(
     assert not folder.exists()
 
 
+@pytest.mark.skipif(BASH is None, reason="the script runs in bash, Git Bash on Windows")
 @WITH_NODE
 def test_chrome_for_testing_downloads_again_what_a_stopped_run_left_in_part(
     projects: dict[str, Path], tmp_path: Path
@@ -22565,6 +23053,12 @@ def release_as(root: Path, version: str) -> None:
         edit_json(root / name, lambda data: data.update(version=version))
 
 
+def without_languages(root: Path) -> None:
+    """An extension whose manifest has its texts itself, and no listing."""
+    shutil.rmtree(root / "extension/_locales")
+    (root / "store/listing.en.md").unlink()
+
+
 def listing_without(text: str, line: str) -> str:
     assert line in text
     return text.replace(line, "")
@@ -22592,6 +23086,38 @@ MANIFEST_PROBLEMS: list[tuple[str, Callable[[Path], object], str]] = [
         ),
         "asks for https://example.com/*, which host_permissions of"
         " store/permissions.json gives no reason",
+    ),
+    (
+        "an optional permission without its reason",
+        lambda root: edit_json(
+            root / "extension/manifest.json",
+            lambda manifest: manifest.update(optional_permissions=["tabs"]),
+        ),
+        "asks for tabs, which permissions of store/permissions.json gives no reason",
+    ),
+    (
+        "an optional host without its reason",
+        lambda root: edit_json(
+            root / "extension/manifest.json",
+            lambda manifest: manifest.update(
+                optional_host_permissions=["https://example.com/*"]
+            ),
+        ),
+        "asks for https://example.com/*, which host_permissions of"
+        " store/permissions.json gives no reason",
+    ),
+    (
+        "a file that every page may load without its reason",
+        lambda root: edit_json(
+            root / "extension/manifest.json",
+            lambda manifest: manifest.update(
+                web_accessible_resources=[
+                    {"resources": ["page.js"], "matches": ["https://example.com/*"]}
+                ]
+            ),
+        ),
+        "asks for page.js, which web_accessible_resources of store/permissions.json"
+        " gives no reason",
     ),
     (
         "a reason of a permission that the manifest doesn't ask for",
@@ -22639,6 +23165,14 @@ MANIFEST_PROBLEMS: list[tuple[str, Callable[[Path], object], str]] = [
         "has the key key",
     ),
     (
+        "updates from elsewhere than the store",
+        lambda root: edit_json(
+            root / "extension/manifest.json",
+            lambda manifest: manifest.update(update_url="https://example.com/"),
+        ),
+        "has the key update_url",
+    ),
+    (
         "a default language that the extension doesn't speak",
         lambda root: edit_json(
             root / "extension/manifest.json",
@@ -22653,6 +23187,14 @@ MANIFEST_PROBLEMS: list[tuple[str, Callable[[Path], object], str]] = [
             lambda messages: messages["extDescription"].update(message="x" * 133),
         ),
         "has 133 characters in en; the store takes 132 at most",
+    ),
+    (
+        "a name over the limit of the store",
+        lambda root: edit_json(
+            root / "extension/_locales/en/messages.json",
+            lambda messages: messages["extName"].update(message="x" * 76),
+        ),
+        "has 76 characters in en; the store takes 75 at most",
     ),
     (
         "a name without its text",
@@ -22705,6 +23247,18 @@ MANIFEST_PROBLEMS: list[tuple[str, Callable[[Path], object], str]] = [
         "The short description of store/listing.en.md has 133 characters",
     ),
     (
+        "a listing without its short description",
+        lambda root: (root / "store/listing.en.md").write_text(
+            "## Permission justifications\n\n- storage: why.\n", encoding="utf-8"
+        ),
+        'store/listing.en.md has no text under "## Short description"',
+    ),
+    (
+        "an extension without languages and without a listing",
+        without_languages,
+        "store/ has no listing",
+    ),
+    (
         "no allowlist",
         lambda root: (root / "store/permissions.json").unlink(),
         "store/permissions.json is missing",
@@ -22739,6 +23293,53 @@ def test_the_check_of_the_manifest_finds_what_the_store_would_hold_up(
 
     assert found.returncode == 1
     assert problem in found.stdout
+
+
+def rendered_file(name: str, kind: str = "", **answers: str) -> str:
+    """The one template of this name, such as listing.en.md.jinja, or that of a kind
+    where several have one, for the answers that it asks for: without the rest of the
+    project, in no time."""
+    (template,) = [
+        path
+        for path in (ROOT / "template").rglob("*.jinja")
+        if path.name == name or f"%]{name.removesuffix('.jinja')}[%" in path.name
+        if kind in path.name
+    ]
+    return (
+        blueprint_environment()
+        .get_template(template.relative_to(ROOT).as_posix())
+        .render(**answers)
+    )
+
+
+@WITH_NODE
+@pytest.mark.parametrize("over", [0, 1], ids=["at the limits", "over the limits"])
+def test_a_new_extension_fits_the_store_whatever_the_length_of_its_name(
+    projects: dict[str, Path], tmp_path: Path, over: int
+) -> None:
+    # The store takes a name of 75 characters and a description of 132: what fits stays
+    # as it is, and a longer one is cut at a word, so that a new extension passes its
+    # own check.
+    folder = the_extension(projects["chrome-extension"], tmp_path / "extension")
+    name = "a" + " b" * 37 + "c" * over
+    description = "ab" + " c" * 65 + "d" * over
+    for file, template in (
+        ("extension/_locales/en/messages.json", "messages.json.jinja"),
+        ("store/listing.en.md", "listing.en.md.jinja"),
+    ):
+        text = rendered_file(template, project_name=name, description=description)
+        (folder / file).write_text(text, encoding="utf-8")
+
+    found = check_manifest(folder)
+    assert found.returncode == 0, found.stdout
+    messages = json.loads(
+        (folder / "extension/_locales/en/messages.json").read_text(encoding="utf-8")
+    )
+    shown_texts = [messages[key]["message"] for key in ("extName", "extDescription")]
+    if over:
+        assert shown_texts == ["a" + " b" * 36 + "…", "ab" + " c" * 64 + "…"]
+    else:
+        assert shown_texts == [name, description]
 
 
 def package_extension(
@@ -22991,6 +23592,14 @@ STORE_STATES: list[tuple[str, dict[str, Any], dict[str, str], bool, bool, str]] 
         "has taken 9 days, longer than 7",
     ),
     (
+        "a review of seven days",
+        {"submittedItemRevisionStatus": revision("1.2.2", "PENDING_REVIEW")},
+        {"SUBMITTED_AT": days_ago(7), "SUBMITTED_FROM": "release"},
+        False,
+        False,
+        "pending for 7 days, since the release on",
+    ),
+    (
         "the release rejected",
         {"submittedItemRevisionStatus": revision("1.2.3", "REJECTED")},
         {},
@@ -23021,6 +23630,14 @@ STORE_STATES: list[tuple[str, dict[str, Any], dict[str, str], bool, bool, str]] 
         False,
         False,
         "was cancelled in the Developer Dashboard",
+    ),
+    (
+        "the release cancelled, given by hand again",
+        {"submittedItemRevisionStatus": revision("1.2.3", "CANCELLED")},
+        {"EXPLICIT": "true"},
+        True,
+        False,
+        "The release v1.2.3 goes to the Chrome",
     ),
     (
         "the release staged",
@@ -23589,12 +24206,70 @@ def test_the_store_tells_an_outage_from_a_repository_without_a_release(
     assert down.stubbed == ["sleep 10", "sleep 20"]
 
 
+@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+@pytest.mark.parametrize(
+    ("state", "draft", "code", "said"),
+    [
+        ("release", False, 0, ""),
+        # The tag that a person gave: a beta is for its testers alone.
+        ("prerelease", False, 0, "The prerelease v1.2.3 stays off the store."),
+        ("draft", True, 1, "::error::The release v1.2.3 is still a draft."),
+    ],
+)
+def test_the_store_gets_no_prerelease_and_no_draft(
+    tmp_path: Path, state: str, draft: bool, code: int, said: str
+) -> None:
+    call = r"release view v1\.2\.3 --json isDraft,isPrerelease .*"
+    release = {"isDraft": draft, "isPrerelease": state == "prerelease"}
+    # The JSON of GitHub through the filter of the step where there is a jq, as on the
+    # runners of the CI, and what the filter makes of it elsewhere.
+    answer = Answer(call, json=release) if JQ else Answer(call, f"{state}\n")
+
+    done = find_the_latest_release(tmp_path, answer, tag="v1.2.3")
+
+    assert done.returncode == code, done.stderr
+    assert said in done.stdout.splitlines() or not said
+    assert ("tag" in done.outputs) == (state == "release")
+
+
+@pytest.mark.parametrize(
+    ("event", "run", "starts"),
+    [
+        ("schedule", {}, True),
+        ("workflow_dispatch", {}, True),
+        ("workflow_run", {"event": "push", "conclusion": "success"}, True),
+        ("workflow_run", {"event": "workflow_dispatch", "conclusion": "success"}, True),
+        # A failed run published no release, and one of the schedule publishes none.
+        ("workflow_run", {"event": "push", "conclusion": "failure"}, False),
+        ("workflow_run", {"event": "schedule", "conclusion": "success"}, False),
+    ],
+)
+def test_the_store_workflow_starts_after_what_can_have_made_a_release(
+    event: str, run: dict[str, str], starts: bool
+) -> None:
+    condition = condition_of(workflow_steps.job("publish-store.yml", "status"))
+    for target in ("chrome-web-store", "npm"):
+        runs = job_expression(
+            condition.replace("vars.PUBLISH_TO", f"'{target}'").replace(
+                "github.event_name", f"'{event}'"
+            )
+        )
+        assert runs(run) == (starts and target == "chrome-web-store"), target
+
+
 def test_the_store_workflow_signs_in_alike_and_only_where_it_talks_to_the_store() -> (
     None
 ):
     store = workflow_steps.workflow("publish-store.yml")
     jobs = store["jobs"]
     assert list(jobs) == ["status", "package", "store"]
+    # An item that Google warned fails the job status, and the release that may fix it
+    # goes to the store all the same: GitHub skips a job after a failed one, unless its
+    # condition asks for the state of the run.
+    assert [condition_of(jobs[job_id]) for job_id in ("package", "store")] == [
+        "${{ !cancelled() && needs.status.outputs.tag != '' }}",
+        "${{ !cancelled() && needs.package.result == 'success' }}",
+    ]
     # Only in a repository that delivers to the store; never in the blueprint itself
     # or a fork, which have no such variable.
     assert workflow_steps.condition_of(jobs["status"]).startswith(
@@ -23709,6 +24384,7 @@ STORE_SET_UPS: list[tuple[str, dict[str, str], str | None, list[str]]] = [
 ]
 
 
+@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
 @pytest.mark.parametrize(
     ("given", "sign_in", "said"),
     [case[1:] for case in STORE_SET_UPS],
@@ -23864,6 +24540,7 @@ def test_an_upload_that_the_store_refuses_says_why_and_what_fixes_it(
     assert "::error title=Chrome Web Store::" in result.stdout
 
 
+@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
 @pytest.mark.parametrize(
     ("manifest", "zips", "passes"),
     [
@@ -25002,37 +25679,40 @@ OF_THE_PULL_REQUEST = {
 def run_the_bot_for_stopped_checks(
     tmp_path: Path, message: str, state: str = "completed 1"
 ) -> tuple[list[str], str]:
-    done = workflow_steps.run_step(
+    """Runs the bot for stopped checks for run 5, which GitHub says is in the state, by
+    its status and its attempt. Two of its jobs failed, the second with the message;
+    the fake gh has no answer about one that passed, whose annotations the bot leaves
+    alone."""
+    status, attempt = state.split()
+    done = run_after_the_checks(
         tmp_path,
-        "after-checks.yml",
         "stopped",
         "Run the jobs again that failed outside the code",
-        answers=[
-            Answer(
-                r"api repos/o/r/actions/runs/5/attempts/1/jobs --paginate --jq .+",
-                "11\n12\n",
+        {
+            **STILL_THE_HEAD,
+            "repos/o/r/actions/runs/5/attempts/1/jobs": {
+                "jobs": [
+                    job_of_a_run(10, "size", "success"),
+                    job_of_a_run(11, "title", "failure"),
+                    job_of_a_run(12, "signatures", "failure"),
+                ]
+            },
+            "repos/o/r/check-runs/11/annotations": annotations_of_a_job(EXITED),
+            "repos/o/r/check-runs/12/annotations": annotations_of_a_job(
+                message, EXITED
             ),
-            Answer(
-                r"api repos/o/r/check-runs/11/annotations --paginate"
-                r" --jq \.\[\]\.message",
-                f"{EXITED}\n",
-            ),
-            Answer(
-                r"api repos/o/r/check-runs/12/annotations --paginate"
-                r" --jq \.\[\]\.message",
-                f"{message}\n{EXITED}\n",
-            ),
-            Answer(r"api repos/o/r/actions/runs/5 --jq .+", f"{state}\n"),
-            Answer(pulls_of("o:feature"), "7\n"),
-            exact("run rerun 5 --failed"),
-        ],
-        env={"RUN": "5", "NAME": "Pull request title", **OF_THE_PULL_REQUEST},
+            "repos/o/r/actions/runs/5": {
+                "status": status,
+                "run_attempt": int(attempt),
+            },
+        },
+        env={"NAME": "Pull request title", **OF_THE_PULL_REQUEST},
     )
     assert done.returncode == 0, done.stderr
     return done.commands, done.summary
 
 
-@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+@WITH_JQ
 @pytest.mark.parametrize(
     ("message", "state", "again", "summary"),
     [
@@ -25195,47 +25875,65 @@ def test_the_bot_for_stopped_checks_leaves_the_run_of_a_replaced_commit_alone(
     assert done.summary == (f"abc1234 {words}\n")
 
 
-# The jobs of a run of Docs that failed, with the steps that failed in each, as the
-# bot for stopped checks reads them: GitHub Pages or Sigstore kept the website from
-# being published, or a step of the change failed.
-NOT_PUBLISHED = (
-    "publish the website\tAttest the provenance of the website"
-    "|Attest the provenance of the website once more\n"
-)
-NOT_HANDED_ON = "docs\tHand the website to GitHub Pages|Hand the website to GitHub Pages once more\n"
+# The jobs of a run of Docs that failed, each with its steps that failed: GitHub Pages
+# or Sigstore kept the website from being published.
+NOT_PUBLISHED = {
+    "publish the website": [
+        "Attest the provenance of the website",
+        "Attest the provenance of the website once more",
+    ]
+}
+# The website was published, and the job that asks for it failed.
+NOT_ASKED = {"ask the published website": ["Ask the published website for its pages"]}
+HAND_ON = "Hand the website to GitHub Pages"
+NOT_HANDED_ON = {"docs": [HAND_ON, f"{HAND_ON} once more"]}
 
 
 def run_the_bot_for_stopped_checks_on_docs(
-    tmp_path: Path, failed: str, tip: str = "abc1234def", **env: str
+    tmp_path: Path,
+    failed: Mapping[str, Sequence[str]],
+    tip: str = "abc1234def",
+    **env: str,
 ) -> workflow_steps.StepResult:
     """Runs the bot for stopped checks for run 5 of Docs, of a push to main at
-    abc1234def, whose failed jobs are failed; no job of it says that Harden-Runner
-    stopped it, and main is at tip."""
-    done = workflow_steps.run_step(
+    abc1234def, whose failed jobs are failed, each with the steps that failed in it
+    after one that passed; no job of it says that Harden-Runner stopped it, and main is
+    at tip."""
+    done = run_after_the_checks(
         tmp_path,
-        "after-checks.yml",
         "stopped",
         "Run the jobs again that failed outside the code",
-        answers=[
-            Answer(
-                r"api repos/o/r/actions/runs/5/attempts/1/jobs --paginate --jq .+@tsv",
-                failed,
-            ),
-            Answer(r"api repos/o/r/actions/runs/5/attempts/1/jobs .+", "11\n"),
-            Answer(r"api repos/o/r/check-runs/11/annotations .+", f"{EXITED}\n"),
-            Answer(r"api repos/o/r/actions/runs/5 --jq .+", "completed 1\n"),
-            Answer(r"api repos/o/r/git/ref/heads/main --jq .+", f"{tip}\n"),
-            Answer(pulls_of("o:feature"), "7\n"),
-            exact("run rerun 5 --failed"),
-        ],
+        {
+            **STILL_THE_HEAD,
+            "repos/o/r/git/ref/heads/main": {"object": {"sha": tip}},
+            "repos/o/r/actions/runs/5/attempts/1/jobs": {
+                "jobs": [
+                    job_of_a_run(9, "a job that passed", "success"),
+                    job_of_a_run(10, "a job that waits for the failed one", "skipped"),
+                    *(
+                        job_of_a_run(
+                            number,
+                            name,
+                            "failure",
+                            ("Set up job", "success"),
+                            *((step, "failure") for step in steps),
+                        )
+                        for number, (name, steps) in enumerate(failed.items(), 11)
+                    ),
+                ]
+            },
+            **{
+                f"repos/o/r/check-runs/{number}/annotations": annotations_of_a_job(
+                    EXITED
+                )
+                for number in range(11, 11 + len(failed))
+            },
+            "repos/o/r/actions/runs/5": {"status": "completed", "run_attempt": 1},
+        },
         env={
-            "RUN": "5",
-            "ATTEMPT": "1",
             "NAME": "Docs",
             "EVENT": "push",
             "BRANCH": "main",
-            "HEAD_REPO": "o/r",
-            "SHA": "abc1234def",
             "DEFAULT_BRANCH": "main",
             **env,
         },
@@ -25244,21 +25942,20 @@ def run_the_bot_for_stopped_checks_on_docs(
     return done
 
 
-@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+@WITH_JQ
 @pytest.mark.parametrize(
     "failed",
     [
         NOT_PUBLISHED,
-        # The website was published, and the job that asks for it failed.
-        "ask the published website\tAsk the published website for its pages\n",
+        NOT_ASKED,
         NOT_HANDED_ON,
         # The jobs API may leave out the first try, which may fail.
-        "docs\tHand the website to GitHub Pages once more\n",
+        {"docs": [f"{HAND_ON} once more"]},
     ],
     ids=["sigstore", "asked", "handed on", "second hand-off"],
 )
 def test_the_bot_for_stopped_checks_runs_a_publication_again_that_failed(
-    tmp_path: Path, failed: str
+    tmp_path: Path, failed: dict[str, list[str]]
 ) -> None:
     # GitHub Pages or Sigstore failed, so the website of main stays behind until the
     # next push, as player-switch-for-autodarts' did for about 31 hours.
@@ -25272,25 +25969,37 @@ def test_the_bot_for_stopped_checks_runs_a_publication_again_that_failed(
     )
 
 
-@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+def test_the_bot_for_stopped_checks_names_the_jobs_and_steps_of_docs() -> None:
+    # The bot finds them by their names: one that Docs names otherwise would leave the
+    # website of main behind again.
+    docs = workflow_steps.workflow("docs.yml")
+    script = script_of(
+        after_the_checks_job("stopped"),
+        "Run the jobs again that failed outside the code",
+    )
+    for name, steps in {**NOT_PUBLISHED, **NOT_ASKED, **NOT_HANDED_ON}.items():
+        assert name in script, name
+        [job] = [job for job in docs["jobs"].values() if job["name"] == name]
+        for step in steps:
+            assert step in names_of(job), f"{name}: {step}"
+
+
+@WITH_JQ
 @pytest.mark.parametrize(
     ("failed", "env"),
     [
         # A broken link, or a step of the job docs beside the hand-off, is one of the
         # change.
-        ("docs\tCheck the links\n", {}),
-        (
-            "docs\tCheck the links|Hand the website to GitHub Pages once more\n",
-            {},
-        ),
-        (f"{NOT_PUBLISHED}docs\tBuild the website\n", {}),
+        ({"docs": ["Check the links"]}, {}),
+        ({"docs": ["Check the links", f"{HAND_ON} once more"]}, {}),
+        ({**NOT_PUBLISHED, "docs": ["Build the website"]}, {}),
         # Only a push to the default branch publishes the website.
         (NOT_PUBLISHED, {"EVENT": "pull_request", "BRANCH": "feature"}),
         (NOT_PUBLISHED, {"BRANCH": "next"}),
         # Another workflow.
         (NOT_PUBLISHED, {"NAME": "Links"}),
         # A run without a job that failed.
-        ("", {}),
+        ({}, {}),
     ],
     ids=[
         "broken link",
@@ -25303,16 +26012,17 @@ def test_the_bot_for_stopped_checks_runs_a_publication_again_that_failed(
     ],
 )
 def test_the_bot_for_stopped_checks_leaves_any_other_failure_of_docs(
-    tmp_path: Path, failed: str, env: dict[str, str]
+    tmp_path: Path, failed: dict[str, list[str]], env: dict[str, str]
 ) -> None:
     done = run_the_bot_for_stopped_checks_on_docs(tmp_path, failed, **env)
 
     assert not done.called("run rerun")
-    assert done.called(r"api repos/o/r/check-runs/11/annotations")
+    # It looks for the words of Harden-Runner in each job that failed.
+    assert len(done.called(r"api repos/o/r/check-runs/")) == len(failed)
     assert "it stays failed" in done.summary
 
 
-@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+@WITH_JQ
 def test_the_bot_for_stopped_checks_publishes_no_website_of_a_replaced_commit(
     tmp_path: Path,
 ) -> None:
@@ -25781,6 +26491,38 @@ def test_after_the_checks_follows_no_bot() -> None:
     assert "After the checks" in bots
     assert "Bot health" in bots
     assert not bots & set(watched["workflows"])
+
+
+# What the event says of the run that ended, by the variable that the steps of the bots
+# read it from.
+OF_THE_RUN = {
+    "ATTEMPT": "run_attempt",
+    "BRANCH": "head_branch",
+    "CONCLUSION": "conclusion",
+    "EVENT": "event",
+    "HEAD_REPO": "head_repository.full_name",
+    "NAME": "name",
+    "RUN": "id",
+    "SHA": "head_sha",
+    "WHEN": "updated_at",
+    "WORKFLOW": "workflow_id",
+    "WORKFLOW_PATH": "path",
+}
+
+
+def test_every_bot_after_the_checks_reads_the_run_that_ended() -> None:
+    # The tests hand these variables to the steps themselves: one with the value of
+    # another field, such as the repository of the run for the one of its head, would
+    # take a fork for the repository itself, and no test of a step would notice.
+    found = set()
+    for job_id, job in workflow_steps.workflow("after-checks.yml")["jobs"].items():
+        for step in job.get("steps") or []:
+            for name, value in (step.get("env") or {}).items():
+                if name in OF_THE_RUN:
+                    found.add(name)
+                    field = f"github.event.workflow_run.{OF_THE_RUN[name]}"
+                    assert value == f"${{{{ {field} }}}}", (job_id, step["name"], name)
+    assert found == set(OF_THE_RUN)
 
 
 @WITH_JQ
@@ -26669,6 +27411,17 @@ E2E = "bash tests/e2e/run-all.sh"
 # What the bot adds to the place of a command whose registry or host failed.
 NETWORKED = ", where a registry or a host of the network failed"
 CHECKOUT_ACTION = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+# The frameworks whose tests blueprint/annotate.py names in the title of an annotation.
+FRAMEWORKS = ("pytest", "PHPUnit", "Node test")
+# What docker and curl print when a registry or a host of the network failed, besides
+# the words of the jobs below.
+FAILED_NETWORK = {
+    "status of a registry": "Error response from daemon: received unexpected HTTP"
+    " status: 503 Service Unavailable",
+    "handshake": 'Error response from daemon: Get "https://registry-1.docker.io/v2/":'
+    " net/http: TLS handshake timeout",
+    "unknown host": "curl: (6) Could not resolve host: download.nextcloud.com",
+}
 
 
 @WITH_JQ
@@ -26827,6 +27580,19 @@ CHECKOUT_ACTION = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
             ),
             f"Run docker compose pull{NETWORKED}",
         ),
+        *(
+            (
+                ("Run the end-to-end tests",),
+                failed(EXITED),
+                logged(
+                    *command(E2E, printed=(words, f"##[error]{EXITED}")),
+                    *COACHED,
+                    CLEANUP,
+                ),
+                f"Run {E2E}{NETWORKED}",
+            )
+            for words in FAILED_NETWORK.values()
+        ),
     ],
     ids=[
         "upload",
@@ -26840,6 +27606,7 @@ CHECKOUT_ACTION = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
         "registry",
         "host",
         "rate limit",
+        *FAILED_NETWORK,
     ],
 )
 def test_the_flaky_test_bot_reports_no_job_that_failed_outside_the_code(
@@ -26913,6 +27680,24 @@ def test_the_flaky_test_bot_reports_no_job_that_failed_outside_the_code(
                 },
             ],
             logged(*UPLOAD_LOST, CLEANUP),
+        ),
+        # A test whose report names no file of the repository, by the title that
+        # blueprint/annotate.py gives the tests of each framework.
+        *(
+            (
+                ("Keep the coverage report",),
+                [
+                    *UPLOAD_LOST_ANNOTATIONS,
+                    {
+                        "annotation_level": "failure",
+                        "title": f"{framework}: keeps the score",
+                        "path": ".github",
+                        "message": "2 is not 3",
+                    },
+                ],
+                logged(*UPLOAD_LOST, CLEANUP),
+            )
+            for framework in FRAMEWORKS
         ),
         # A step of scripts/check.sh stopped, which the PR coach names in a notice.
         (
@@ -27041,6 +27826,7 @@ def test_the_flaky_test_bot_reports_no_job_that_failed_outside_the_code(
     ids=[
         "exited",
         "test",
+        *(f"{framework} without a file" for framework in FRAMEWORKS),
         "step of check.sh",
         "finding",
         "cancelled in a command",
@@ -27409,10 +28195,18 @@ A_TEST_FAILED = logged(
 
 @WITH_JQ
 @pytest.mark.parametrize(
-    ("shard", "annotations", "log", "rows"),
+    ("shard", "annotations", "log", "rows", "condition"),
     [
         # A shard failed outside the code: neither it nor the gate gets a row.
-        (lost_upload(11, "browser (1)"), UPLOAD_LOST_ANNOTATIONS, None, []),
+        (lost_upload(11, "browser (1)"), UPLOAD_LOST_ANNOTATIONS, None, [], "always()"),
+        # Nor does a gate that runs unless its run was cancelled, as that of Mutation.
+        (
+            lost_upload(11, "browser (1)"),
+            UPLOAD_LOST_ANNOTATIONS,
+            None,
+            [],
+            "!cancelled() && github.ref_name == 'main'",
+        ),
         # A shard failed in a test: it gets its row, and the gate none, so the failure
         # counts once.
         (
@@ -27420,9 +28214,10 @@ A_TEST_FAILED = logged(
             failed(EXITED),
             A_TEST_FAILED,
             ["browser (1)"],
+            "always()",
         ),
     ],
-    ids=["outside", "test"],
+    ids=["outside", "outside, unless cancelled", "test"],
 )
 def test_the_flaky_test_bot_sees_a_gate_that_only_sums_up_the_jobs_that_it_needs(
     tmp_path: Path,
@@ -27430,15 +28225,21 @@ def test_the_flaky_test_bot_sees_a_gate_that_only_sums_up_the_jobs_that_it_needs
     annotations: list[dict[str, str]],
     log: str | None,
     rows: list[str],
+    condition: str,
 ) -> None:
     # Without the words of SUMS_UP, the gate's exit counted as a failure of the code,
     # and a test of a shard twice, as in #1095.
+    workflow = GATED.replace("always()", condition)
+    assert condition in workflow
     done = report_of_jobs(
         tmp_path,
         shard,
         annotations,
         log if log is not None else logged(*UPLOAD_LOST, CLEANUP),
-        GATE_ANSWERS,
+        {
+            **GATE_ANSWERS,
+            "repos/o/r/contents/.github/workflows/e2e.yml?ref=abc1234def": workflow,
+        },
         jobs=[GATE],
         stubs={"yq": YQ},
         variables={"WORKFLOW_PATH": ".github/workflows/e2e.yml"},
@@ -28745,6 +29546,88 @@ def test_the_tests_start_the_bash_of_the_path() -> None:
         assert not anywhere.search(text), path.name
 
 
+# The variables that a script may read without an env: that sets them: those of the
+# runner, of bash and of the system, and the hosts that a job leaves out of the wait for
+# Harden-Runner, which a job without any doesn't name.
+GIVEN_BY_THE_RUNNER = re.compile(
+    r"(?:GITHUB|RUNNER|ACTIONS|BASH)_\w+|CI|HOME|PATH|PWD|PIPESTATUS|RANDOM|SECONDS|TMPDIR|SKIP_WAIT"
+)
+
+
+def variables_without_a_value(found: Mapping[str, Any]) -> list[str]:
+    """Each variable in capitals that the script of a step of the parsed workflow reads,
+    by $NAME, by env.NAME of a filter of jq or by os.environ of Python, and that neither
+    an env: sets nor the script itself, nor a step before it through $GITHUB_ENV."""
+    problems = []
+    for job_id, job in (found.get("jobs") or {}).items():
+        exported = ""
+        for number, step in enumerate(job.get("steps") or [], 1):
+            script = "\n".join(
+                line
+                for line in (step.get("run") or "").splitlines()
+                if not line.lstrip().startswith("#")
+            )
+            read = {
+                name
+                for pattern in (
+                    r"\$\{?[#!]?([A-Z][A-Z0-9_]*)",
+                    r"\benv\.([A-Z][A-Z0-9_]*)",
+                    r"os\.environ(?:\.get\(|\[)[\"']([A-Z][A-Z0-9_]*)",
+                )
+                for name in re.findall(pattern, script)
+            }
+            named = " ".join(re.findall(r"\b(?:for|read|mapfile)\b([^\n;]*)", script))
+            own = {
+                *re.findall(r"(?<![\w$])([A-Z][A-Z0-9_]*)\+?=", script + exported),
+                *re.findall(r"(?<![$\w])[A-Z][A-Z0-9_]*\b", named),
+                *(
+                    name
+                    for scope in (found, job, step)
+                    for name in scope.get("env") or {}
+                ),
+            }
+            problems += [
+                f"{job_id}: {step.get('name') or f'step {number}'}: {name}"
+                for name in sorted(read - own)
+                if not GIVEN_BY_THE_RUNNER.fullmatch(name)
+            ]
+            if "GITHUB_ENV" in script:
+                exported += f"\n{script}"
+    return problems
+
+
+@pytest.mark.parametrize("project", ["blueprint", *KINDS])
+def test_a_script_of_a_workflow_reads_only_variables_that_it_gets(
+    projects: Mapping[str, Path], project: str
+) -> None:
+    # bash takes a variable without a value for an empty text, and neither ShellCheck nor
+    # actionlint names one in capitals. The tests that run a step give it its variables
+    # themselves, so a value that its env: lost broke no test.
+    root = ROOT if project == "blueprint" else projects[project]
+    for name, text in workflows(root).items():
+        assert variables_without_a_value(parse(text)) == [], name
+
+
+@pytest.mark.parametrize(
+    ("script", "missing"),
+    [
+        ('echo "$EVENT ${#PLACES[@]} $GITHUB_REF"', ["EVENT", "PLACES"]),
+        ("# $EVENT\nPLACES=(a b)\necho ${PLACES[0]} $JOB $WHOLE", []),
+        ('for LEG in 1 2; do echo "$LEG"; done; read -r A B <<<"$JOB"; echo $A$B', []),
+        ("gh api x --jq 'select(.title == env.TITLE)'", ["TITLE"]),
+        ("python3 -c 'import os; os.environ[\"TITLE\"]'", ["TITLE"]),
+        ('echo "$BEFORE"', []),
+    ],
+)
+def test_a_variable_without_a_value_is_named(script: str, missing: list[str]) -> None:
+    before = 'echo "BEFORE=1" >> "$GITHUB_ENV"'
+    steps = [{"run": before}, {"name": "Step", "env": {"JOB": "x"}, "run": script}]
+    found = {"env": {"WHOLE": "x"}, "jobs": {"job": {"steps": steps}}}
+    assert variables_without_a_value(found) == [
+        f"job: Step: {name}" for name in missing
+    ]
+
+
 def test_the_checks_run_on_windows_as_well(projects: dict[str, Path]) -> None:
     # Contributors on Windows run scripts/check.sh in Git Bash; the other workflows
     # run on Linux only.
@@ -29390,7 +30273,8 @@ def test_a_required_check_never_waits_for_a_path_filter(
     projects: dict[str, Path], project: str
 ) -> None:
     # A workflow that its path filter leaves out reports none of its checks, and a
-    # required check that never reports blocks the pull request for good.
+    # required check that never reports blocks the pull request for good. So does one
+    # that doesn't start for a new commit, or for a pull request into main.
     root = ROOT if project == "blueprint" else projects[project]
     settings = tomllib.loads(
         (root / ".github/repository.toml").read_text(encoding="utf-8")
@@ -29405,6 +30289,11 @@ def test_a_required_check_never_waits_for_a_path_filter(
             for event in ("pull_request", "pull_request_target"):
                 for line in events.get(event, []):
                     assert not line.startswith("    paths"), f"{name}: {line}"
+                    assert line == "    branches: [main]" or (
+                        not line.startswith("    branches")
+                    ), f"{name}: {line}"
+                types = (parse(text)["on"].get(event) or {}).get("types")
+                assert set(types or ["synchronize"]) >= {"synchronize"}, name
     assert providers >= len(OTHER_CHECKS)
 
 
@@ -29586,6 +30475,13 @@ def test_the_installed_app_gets_a_file_of_its_own_for_the_key_of_its_screen() ->
         ], name
 
 
+def results_for_the_issue(name: str, step: str) -> dict[str, str]:
+    """What the step of the job report gets from the jobs before it, by variable. The
+    tests of the step hand it these values themselves."""
+    env = step_in(workflow_steps.job(name, "report"), step)["env"]
+    return {key: value for key, value in env.items() if "needs." in value}
+
+
 @pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
 @pytest.mark.parametrize(
     ("result", "open_issue", "call"),
@@ -29615,10 +30511,15 @@ def test_a_failure_with_the_newest_python_keeps_an_issue_open(
     )
     # Only the job without the code of the project may write issues.
     only_the_report_writes_issues("newest-python.yml")
+    keep = "Keep the issue of the newest Python current"
+    assert results_for_the_issue("newest-python.yml", keep) == {
+        "RESULT": "${{ needs.newest-python.result }}",
+        "VERSION": "${{ needs.newest-python.outputs.version }}",
+    }
     calls = keep_the_issue_of_a_bot(
         tmp_path,
         "newest-python.yml",
-        "Keep the issue of the newest Python current",
+        keep,
         open_issue,
         RESULT=result,
         VERSION="3.15.1",
@@ -29682,10 +30583,15 @@ def test_a_failure_with_the_newest_node_keeps_an_issue_open(
     )
     # Only the job without the code of the project may write issues.
     only_the_report_writes_issues("newest-node.yml")
+    keep = "Keep the issue of the newest Node current"
+    assert results_for_the_issue("newest-node.yml", keep) == {
+        "RESULT": "${{ needs.newest-node.result }}",
+        "VERSION": "${{ needs.newest-node.outputs.version }}",
+    }
     calls = keep_the_issue_of_a_bot(
         tmp_path,
         "newest-node.yml",
-        "Keep the issue of the newest Node current",
+        keep,
         open_issue,
         RESULT=result,
         VERSION=version,
@@ -30136,10 +31042,18 @@ def test_a_failure_with_the_newest_or_the_oldest_php_keeps_an_issue_open(
         'contains(fromJSON(\'["success", "same"]\'), needs.oldest.outputs.tests)))'
     )
     only_the_report_writes_issues("newest-php.yml")
+    keep = "Keep the issue of the newest and the oldest PHP current"
+    assert results_for_the_issue("newest-php.yml", keep) == {
+        "NEWEST": "${{ needs.newest.outputs.tests }}",
+        "NEWEST_PHP": "${{ needs.newest.outputs.version }}",
+        "OLDEST": "${{ needs.oldest.outputs.tests }}",
+        "OLDEST_PHP": "${{ needs.oldest.outputs.version }}",
+        "PHPUNIT": "${{ needs.oldest.outputs.phpunit }}",
+    }
     calls = keep_the_issue_of_a_bot(
         tmp_path,
         "newest-php.yml",
-        "Keep the issue of the newest and the oldest PHP current",
+        keep,
         open_issue,
         NEWEST=newest,
         NEWEST_PHP="8.6.0",
@@ -30215,7 +31129,9 @@ def run_the_search_for_the_website(
             "EVENT": event,
             "FORK": str(fork).lower(),
             "PRIVATE": str(private).lower(),
-            "GITHUB_REF": "refs/heads/main" if event == "push" else "refs/pull/1/merge",
+            "GITHUB_REF": "refs/pull/1/merge"
+            if event == "pull_request"
+            else "refs/heads/main",
         },
         workspace=root,
     )
@@ -30303,6 +31219,17 @@ def test_an_error_of_github_leaves_no_website_of_a_merge_behind(
             "doesn't publish from GitHub Actions",
             False,
         ),
+        # A run by hand publishes it as well, and the weekly one only builds it.
+        (
+            "generic",
+            "workflow_dispatch",
+            "workflow",
+            False,
+            "build=true\npublish=true\n",
+            "",
+            False,
+        ),
+        ("generic", "schedule", "workflow", False, "build=true\n", "", False),
         # The blueprint's Dashboard publishes it with the dashboard; main only builds it.
         (
             "blueprint",
@@ -30346,6 +31273,17 @@ def test_the_docs_workflow_publishes_the_website_unless_another_workflow_does(
 
     assert written == output
     assert (notice in printed) if notice else printed == ""
+
+
+def test_the_search_for_the_website_knows_a_fork_and_a_private_repository() -> None:
+    # The test above hands these values to the step itself.
+    step = workflow_steps.step("docs.yml", "docs", "Look for the website")
+    assert step["env"] == {
+        "EVENT": "${{ github.event_name }}",
+        "FORK": "${{ github.event.repository.fork }}",
+        "PRIVATE": "${{ github.event.repository.private }}",
+        "GH_TOKEN": "${{ github.token }}",
+    }
 
 
 # The variables that the settings bot sets to off where a private repository lacks
@@ -30937,6 +31875,11 @@ def test_the_pr_coach_reports_without_coverage_before_the_tests_kept_it(
 def test_the_pr_coach_hands_the_coverage_to_its_report(
     tmp_path: Path, coverage: str, expected: str
 ) -> None:
+    job = after_the_checks_job("coach")
+    fetch = step_in(job, "Fetch the coverage reports of the head and of main")
+    env = step_in(job, "Keep the one report of the PR coach up to date")["env"]
+    assert env["COVERAGE"] == f"${{{{ steps.{fetch['id']}.outputs.head }}}}"
+    assert env["COVERAGE_BASE"] == f"${{{{ steps.{fetch['id']}.outputs.base }}}}"
     done = run_after_the_checks(
         tmp_path,
         "coach",
@@ -31082,13 +32025,28 @@ def test_every_project_has_a_website(projects: dict[str, Path], kind: str) -> No
     )
     assert settings["pages"] == {"build_type": "workflow"}
     assert "docs" in settings["branch"]["required_checks"]
-    # A link out of docs/ leads nowhere on the website; such links go to GitHub.
+    # A link out of docs/ leads nowhere on the website; such links go to GitHub. The
+    # hooks write the page of the automation when they build the website.
     pages = (project / "docs").resolve()
     for page in pages.rglob("*.md"):
         text = page.read_text(encoding="utf-8")
         for target in re.findall(r"\]\(([^)\s#]+)", text):
             if "://" not in target:
-                assert (page.parent / target).resolve().is_relative_to(pages), target
+                linked = (page.parent / target).resolve()
+                assert linked.is_relative_to(pages), target
+                assert linked.exists() or linked == pages / "automation.md", target
+
+
+def website_hooks(project: Path) -> Any:
+    """The hooks of the website of the project, as MkDocs loads them from its file."""
+    spec = importlib.util.spec_from_file_location(
+        "hooks_of_a_website", project / ".github/mkdocs_blueprint.py"
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    hooks = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(hooks)
+    return hooks
 
 
 @pytest.mark.parametrize("kind", KINDS)
@@ -31096,13 +32054,7 @@ def test_every_website_serves_a_map_of_its_pages(
     projects: dict[str, Path], tmp_path: Path, kind: str
 ) -> None:
     project = projects[kind]
-    spec = importlib.util.spec_from_file_location(
-        f"map_of_{kind.replace('-', '_')}", project / ".github/mkdocs_blueprint.py"
-    )
-    assert spec is not None
-    assert spec.loader is not None
-    hooks = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(hooks)
+    hooks = website_hooks(project)
     assert "\n  - .github/mkdocs_blueprint.py\n" in (
         project / ".github/mkdocs-blueprint.yml"
     ).read_text(encoding="utf-8")
@@ -31169,13 +32121,7 @@ def test_every_website_shows_the_automation_of_its_repository(
     projects: dict[str, Path], kind: str
 ) -> None:
     project = projects[kind]
-    spec = importlib.util.spec_from_file_location(
-        f"hooks_of_{kind.replace('-', '_')}", project / ".github/mkdocs_blueprint.py"
-    )
-    assert spec is not None
-    assert spec.loader is not None
-    hooks = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(hooks)
+    hooks = website_hooks(project)
     address = "https://github.com/Dennis-Otto/demo-project"
     config = SimpleNamespace(
         config_file_path=str(project / "mkdocs.yml"),
@@ -31263,7 +32209,16 @@ def test_every_website_leads_to_its_owner_and_asks_github_for_nothing(
     )
     # No list of links in the settings of the blueprint takes their place.
     assert "\n  social:" not in settings.partition("\nextra:\n")[2]
-    assert "asks the API of GitHub" in settings
+    # The link to the repository in the header loses the mark for which the script of
+    # Material asks the API of GitHub for its numbers.
+    link = (
+        '<a href="https://github.com/Dennis-Otto/demo-project" class="md-source"{mark}>'
+        '<div class="md-source__repository">demo-project</div></a>'
+    )
+    config = SimpleNamespace(site_url="https://dennis-otto.github.io/", plugins={})
+    assert website_hooks(project).on_post_template(
+        link.format(mark=' data-md-component="source"'), "404.html", config
+    ) == link.format(mark="")
 
 
 class WebsiteFile:
@@ -31279,25 +32234,24 @@ class WebsiteFile:
 
 
 @pytest.mark.mutation_unsafe
-@pytest.mark.parametrize("kind", KINDS)
 def test_the_screenshot_bot_of_every_kind_corrects_the_sizes_on_its_pages(
-    projects: Mapping[str, Path], kind: str, tmp_path: Path
+    projects: Mapping[str, Path], tmp_path: Path
 ) -> None:
     # A picture of another size, on a page that names its width and height, as
     # paperless-unified-search#274 had it: in a checkout of the patterns of the job
-    # with the release app, the tool of each kind of project reads the pages of main,
-    # and the pull request holds the new numbers.
-    workflow = parse(
-        (projects[kind] / ".github/workflows/screenshot-bot.yml").read_text(
-            encoding="utf-8"
-        )
-    )
+    # with the release app, the tool of a project reads the pages of main, and the pull
+    # request holds the new numbers. Every kind has the same tool, as
+    # test_every_repository_gets_the_settings_tool compares them, and the same workflow,
+    # so that one project stands for all of them.
+    texts = {workflows(project)["screenshot-bot.yml"] for project in projects.values()}
+    assert len(texts) == 1
+    workflow = parse(texts.pop())
     patterns = next(
         step["with"]["sparse-checkout"]
         for step in steps_using(job_in(workflow, "pull-request"), "actions/checkout")
     )
     project = tmp_path / "project"
-    shutil.copytree(projects[kind], project)
+    shutil.copytree(projects["generic"], project)
 
     def picture(size: tuple[int, int]) -> bytes:
         out = io.BytesIO()
@@ -31365,14 +32319,7 @@ def test_every_website_shows_a_new_screenshot_of_its_readme_from_the_checkout(
     # the repository that mkdocs.yml names: the website of the pull request shows
     # it from the checkout, as main doesn't have it yet.
     project = projects[kind]
-    spec = importlib.util.spec_from_file_location(
-        f"screenshots_of_{kind.replace('-', '_')}",
-        project / ".github/mkdocs_blueprint.py",
-    )
-    assert spec is not None
-    assert spec.loader is not None
-    hooks = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(hooks)
+    hooks = website_hooks(project)
     settings = (project / "mkdocs.yml").read_text(encoding="utf-8")
     repo_url = re.search(r"^repo_url: (\S+)$", settings, re.M)
     assert repo_url is not None
@@ -31460,6 +32407,7 @@ def test_every_website_is_checked_for_its_accessibility(
     assert step["timeout-minutes"] == 30
     assert job_with(docs, step["name"])["timeout-minutes"] == 35
     assert step["if"] == "${{ !cancelled() && steps.build.outcome == 'success' }}"
+    assert step["env"] == {"EVENT": "${{ github.event_name }}"}
     assert step["run"] == (
         'case "$EVENT" in\n'
         "  pull_request) node .github/a11y/check.mjs site"
@@ -32399,7 +33347,8 @@ def test_the_screenshot_bot_is_in_every_repository_and_waits_for_its_script(
     for owned in ("/scripts/screenshots.sh", ".github/screenshots-paths.txt"):
         assert f"\n  - {owned}\n" in copier, owned
         assert f"`{owned}`" in agents, owned
-    # The tool of the project knows the bot: with the script, it renders.
+    # The tool of the project knows the bot: with the script, it renders. Without it, the
+    # tool names the script as well, so the whole answer counts.
     decided = subprocess.run(
         [sys.executable, ".github/blueprint.py", "screenshots", "due"],
         cwd=project,
@@ -32409,7 +33358,9 @@ def test_the_screenshot_bot_is_in_every_repository_and_waits_for_its_script(
         encoding="utf-8",
     )
     assert decided.returncode == 0, decided.stderr
-    assert "`scripts/screenshots.sh`" in decided.stdout
+    assert "The bot renders the pictures with `scripts/screenshots.sh`." in (
+        decided.stdout
+    )
 
 
 # What the starter script of each kind photographs besides the website, by the server
@@ -32746,8 +33697,11 @@ def test_every_kind_closes_an_issue_whose_fix_makes_no_release(
         "pull-requests": "read",
     }
     # Not after a failed run, nor after one by hand, which may be a dry run.
-    assert "github.event.workflow_run.conclusion == 'success'" in close["if"]
-    assert "github.event.workflow_run.event != 'workflow_dispatch'" in close["if"]
+    assert condition_of(close) == (
+        "!github.event.repository.fork && (github.event_name == 'workflow_dispatch' || "
+        "(github.event.workflow_run.conclusion == 'success' && "
+        "github.event.workflow_run.event != 'workflow_dispatch'))"
+    )
     step = step_named(close, "Close the issues whose every fix makes no release")
     assert step["env"]["DRY_RUN"] == "${{ inputs.dry_run || false }}"
     assert "unreleased-fixes" in step["run"]
@@ -33172,8 +34126,15 @@ def test_the_pictures_of_the_blueprint_renew_themselves_after_a_release() -> Non
     assert parsed["env"]["HEADLINE"] == "docs: renew the pictures"
     assert parsed["env"]["SCRIPT"] == "scripts/docs-pictures.sh"
     plan = job_in(parsed, "plan")
-    assert "github.repository == 'Dennis-Otto/repo-blueprint'" in condition_of(plan)
-    assert "github.event.workflow_run.event == 'push'" in condition_of(plan)
+    # By hand, or once the merge of a release pull request into main has released.
+    assert condition_of(plan) == (
+        "github.repository == 'Dennis-Otto/repo-blueprint' && ( "
+        "github.event_name == 'workflow_dispatch' || ( "
+        "github.event.workflow_run.conclusion == 'success' && "
+        "github.event.workflow_run.event == 'push' && "
+        "startsWith(github.event.workflow_run.head_commit.message, 'chore: release ')"
+        " ) )"
+    )
     assert '--script "$SCRIPT" --paths "$PATHS"' in scripts_of(plan)
     render = job_in(parsed, "render")
     assert 'bash "$SCRIPT"' in [step.get("run") for step in render["steps"]]
@@ -33325,6 +34286,7 @@ def test_the_recording_answers_each_question_that_copier_asks(tmp_path: Path) ->
     assert kind == "python-package"
     project = render(
         tmp_path,
+        only=[".copier-answers.yml"],
         project_name=typed[0],
         description=typed[1],
         owner=typed[2],
@@ -33538,6 +34500,28 @@ def test_the_ci_installs_the_python_tools_with_uv_from_its_cache(
     assert len(versions) == 1
 
 
+@pytest.mark.parametrize("kind", ["blueprint", *KINDS])
+def test_every_package_that_a_workflow_installs_is_checked_by_its_hash(
+    projects: dict[str, Path], kind: str
+) -> None:
+    # In every workflow, those of the bots and of the website's pictures too, and with
+    # every option: a package that PyPI gives without its hash of the lock file would
+    # run beside the token of the job.
+    installs = []
+    for name, text in workflows(
+        ROOT if kind == "blueprint" else projects[kind]
+    ).items():
+        for job in parse(text)["jobs"].values():
+            for line in scripts_of(job).replace("\\\n", " ").splitlines():
+                if line.lstrip().startswith("#"):
+                    continue
+                for options in re.findall(r"\bpip3?\"? install\b(.*)", line):
+                    assert " --require-hashes " in options, f"{name}: {line}"
+                    installs.append(name)
+    # The blueprint bot installs Copier, and the check docs MkDocs, in every kind.
+    assert {"blueprint-update.yml", "docs.yml", "screenshot-bot.yml"} <= set(installs)
+
+
 def test_a_hung_download_of_uv_gives_way_to_a_second_attempt() -> None:
     # The download of uv from releases.astral.sh hung until the step ran out of its
     # five minutes, in two legs of the Variants at once (#179). Its first attempt
@@ -33680,6 +34664,56 @@ def test_every_upload_of_a_required_check_has_a_second_try() -> None:
     )
 
 
+# The actions whose failure the steps after them handle: a second try of an upload or a
+# set-up, or the token of an app without which the job says what it can't do.
+HANDLED = (
+    *UPLOADS,
+    "actions/create-github-app-token@",
+    "astral-sh/setup-uv@",
+    "shivammathur/setup-php@",
+)
+# Every other step that may fail without failing its job, by its workflow and its name,
+# or its action without one.
+MAY_FAIL = {
+    # The flaky-test bot runs the failed jobs again without its files as well.
+    ("after-checks.yml", "actions/checkout"),
+    # It reports in the summary, and the website is published all the same.
+    ("dashboard.yml", "Check the accessibility of the dashboard"),
+    # Its second try fails the job, before anything is published.
+    ("dashboard.yml", "Attest the provenance of the website"),
+    ("docs.yml", "Attest the provenance of the website"),
+    # Hints at the spelling, which fail no pull request, and the fix after the lint.
+    ("lint.yml", "Find the changed documents"),
+    ("lint.yml", "actions/setup-node"),
+    ("lint.yml", "Hint at the spelling and the style of the changed documents"),
+    ("lint.yml", "Fix what markdownlint can fix"),
+    # The report names a part that kept no results.
+    ("mutation.yml", "Fetch the results of every part"),
+    # Its second try fails the job.
+    ("newest-php.yml", "Install the locked tools"),
+    # A fix that the AI didn't finish is none, and the job keeps nothing.
+    ("renovate-fix.yml", "Write the fix with Claude"),
+}
+
+
+def test_no_check_and_no_verification_hides_its_failure() -> None:
+    # continue-on-error at a step that checks something, such as the signature of the
+    # tag before a build, turns the job green whatever the step finds, and nothing else
+    # would say so. The installers of a system alone may be missing, as a job.
+    found = set()
+    for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
+        for job_id, job in workflow_steps.workflow(path.name)["jobs"].items():
+            if "continue-on-error" in job:
+                assert path.name in ("build-release.yml", "installers.yml"), job_id
+                assert "matrix.system" in job["continue-on-error"]
+            for step in job.get("steps") or []:
+                uses = step.get("uses", "")
+                if "continue-on-error" in step and not uses.startswith(HANDLED):
+                    name = step.get("name") or uses.partition("@")[0]
+                    found.add((path.name, name))
+    assert found == MAY_FAIL
+
+
 def test_the_website_is_published_from_the_try_that_kept_it() -> None:
     docs = workflow_steps.job("docs.yml", "docs")
     assert docs["outputs"]["pages"] == (
@@ -33710,8 +34744,11 @@ def test_the_report_of_the_taint_analysis_counts_from_either_try() -> None:
     assert check["outputs"]["taint"] == (
         "${{ steps.taint-again.outcome == 'success' && 'success' || steps.taint.outcome }}"
     )
-    assert "needs.check.outputs.taint == 'success'" in condition_of(
-        workflow_steps.job("ci-php.yml", "taint-report")
+    # It writes to code scanning, which the token of a pull request of a fork may not.
+    assert condition_of(workflow_steps.job("ci-php.yml", "taint-report")) == (
+        "!cancelled() && needs.check.outputs.taint == 'success' && "
+        "(github.event_name != 'pull_request' || "
+        "github.event.pull_request.head.repo.full_name == github.repository)"
     )
 
 
@@ -34265,9 +35302,9 @@ def test_the_answers_are_those_of_each_repository_of_the_rollout() -> None:
 
 @pytest.mark.parametrize("name", list(ANSWERS))
 def test_the_answers_of_each_repository_render_every_file(
-    tmp_path: Path, name: str
+    repositories: Mapping[str, Path], name: str
 ) -> None:
-    project = render(tmp_path / name, **ANSWERS[name])
+    project = repositories[name]
     for path in text_files(project):
         text = path.read_text(encoding="utf-8")
         assert not LEFTOVER.search(text), path
@@ -34330,7 +35367,6 @@ def test_the_adopted_legs_check_what_the_blueprint_alone_gives() -> None:
         assert "if" not in step_in(job, f"{name} of the project")
 
 
-# A file of the blueprint that a file of the template takes in.
 # A file of the blueprint that a template includes, as it is or with the texts that
 # the macro replaced of includes/replace.jinja replaces.
 INCLUDE = re.compile(r"""(?:\[%-?\s*include\s+|replaced\()["']([^"']+)["']""")
@@ -34955,7 +35991,9 @@ def test_a_release_is_built_in_isolation() -> None:
         name: f"${{{{ needs.release-please.outputs.{name} }}}}"
         for name in ("tag", "sha", "version")
     }
-    assert "workflow_call:" in build
+    # Nothing else starts the build: a run by hand would sign files with the provenance
+    # that the verification demands, outside every release.
+    assert list(parse(build)["on"]) == ["workflow_call"]
     verify = (workflows_dir / "verify-release.yml").read_text(encoding="utf-8")
     assert 'build="$GH_REPO/.github/workflows/build-release.yml"' in verify
     # The blueprint publishes no package, so its build holds no secret at all.
@@ -35012,7 +36050,20 @@ def test_a_container_image_is_built_in_isolation() -> None:
     assert [names.index(name) for name in order] == sorted(
         names.index(name) for name in order
     )
+    # The version, which the verification asks for, and the minor and the major version,
+    # which the action leaves out for a beta, as it does the tag latest: nothing here
+    # sets that one, whatever the version.
+    [meta] = steps_using(job, "docker/metadata-action")
+    assert meta["id"] == "meta"
+    assert meta["with"] == {
+        "images": "${{ env.IMAGE }}",
+        "tags": "".join(
+            f"type=semver,pattern={pattern},value=${{{{ inputs.version }}}}\n"
+            for pattern in ("{{version}}", "{{major}}.{{minor}}", "{{major}}")
+        ),
+    }
     push = step_named(job, "Build and push the image with SBOM and provenance")
+    assert push["with"]["tags"] == "${{ steps.meta.outputs.tags }}"
     assert push["uses"].startswith("docker/build-push-action@")
     assert push["with"]["platforms"] == "linux/amd64,linux/arm64"
     assert push["with"]["push"] is True
@@ -35354,6 +36405,17 @@ def test_the_coach_explains_a_failure_of_the_assets_of_a_project() -> None:
         ("npm", "extra-1.2.3.tgz", False),
         ("chrome-web-store", "extra-1.2.3.zip", False),
         ("nextcloud-appstore", "demo.tar.gz", False),
+        # Names that verify-release and an installed Electron app take for its installers
+        # and for the news of the release.
+        ("installers", "extra-1.2.3.exe", False),
+        ("installers", "extra-1.2.3.dmg", False),
+        ("installers", "extra-1.2.3.zip", False),
+        ("installers", "extra-1.2.3.AppImage", False),
+        ("installers", "extra-1.2.3.exe.blockmap", False),
+        ("installers", "latest-linux-arm64.yml", False),
+        ("installers", "docs-1.2.3.tar.gz", True),
+        # A Worker reaches Cloudflare from its sources, and no registry takes a file.
+        ("cloudflare-workers", "demo-extension-1.2.3.zip", True),
     ],
 )
 def test_the_assets_of_the_project_replace_none_of_the_release(
@@ -35379,7 +36441,7 @@ def test_the_assets_of_the_project_replace_none_of_the_release(
         assert (assets / name).read_text(encoding="utf-8") == "built\n"
     else:
         assert f"::error::The asset {name} of scripts/release-assets.sh" in step.stdout
-        assert not (assets / "provenance.sigstore.json").exists()
+        assert [path.name for path in assets.iterdir()] == ["r.spdx.json"]
 
 
 @pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
@@ -35782,7 +36844,9 @@ def test_the_rules_for_agents_name_the_part_of_the_guide(
         " website and its releases goes between the two marked lines of its part in"
         " `CONTRIBUTING.md`" in agents
     )
+    # As many as the notice of a pull request knows.
     assert "These nine parts are the only lines of the five files that belong" in agents
+    assert (sum(map(len, ownership.PARTS.values())), len(ownership.PARTS)) == (9, 5)
     for name in ownership.PARTS:
         assert f"`{name}`" in agents, name
     assert "`# zizmor: ignore[<audit>]` and the reason" in agents
@@ -36353,7 +37417,13 @@ def unpack_what_the_release_ships(
 
 
 @pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
-@pytest.mark.parametrize("publish_to", [*PACKAGES, "github-action", "ghcr", "none", ""])
+@pytest.mark.parametrize(
+    "publish_to",
+    [
+        *PACKAGES,
+        *("github-action", "ghcr", "installers", "cloudflare-workers", "none", ""),
+    ],
+)
 def test_the_sboms_describe_what_a_release_ships(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, publish_to: str
 ) -> None:
@@ -36361,9 +37431,9 @@ def test_the_sboms_describe_what_a_release_ships(
 
     assert result.returncode == 0, result.stdout + result.stderr
     package = tmp_path / "temp/package"
-    # Only what its users install; an action, an image or a project without a package
-    # ships the sources of its tag, without the tools of its checks, its website and
-    # its workflows.
+    # Only what its users install; an action, an image, an Electron app, a Worker or a
+    # project without a package ships the sources of its tag, without the tools of its
+    # checks, its website and its workflows.
     assert sorted(files_of(package)) == SHIPPED.get(
         publish_to, ["action.yml", "demo.py", "requirements.txt"]
     )
@@ -36508,6 +37578,8 @@ def describe_the_release(
         ("chrome-web-store", "image"),
         ("github-action", "directory"),
         ("ghcr", "directory"),
+        ("installers", "directory"),
+        ("cloudflare-workers", "directory"),
         ("none", "directory"),
     ],
 )
@@ -36690,9 +37762,9 @@ def test_a_beta_of_a_nextcloud_app_reaches_the_app_store_with_its_own_version(
     submit = script_of(delivery, "Submit the signed package of the public release")
     assert "nightly: false" in submit
     assert submit.index(PACKAGED_VERSION) < submit.index("curl ")
-    assert (
+    assert condition_of(job_in(flows["release.yml"], "github-action")) == (
+        "vars.PUBLISH_TO == 'github-action' && "
         "!contains(needs.release-please.outputs.tag, '-')"
-        in (job_in(flows["release.yml"], "github-action")["if"])
     )
     # The three read the version of the package alike, in the same words.
     assert PACKAGED_VERSION in script_of(build, check)
@@ -37341,6 +38413,48 @@ def test_an_npm_package_of_another_version_stops_the_release(tmp_path: Path) -> 
         "::error::The package that the build made has the version 1.2.3, not 1.3.0, "
         "so npm would take it for another release.\n"
     ) in done.stdout
+
+
+@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+@pytest.mark.parametrize(
+    ("tag", "channel"), [("v1.2.3", "latest"), ("v1.3.0-beta.2", "next")]
+)
+def test_npm_gives_a_beta_only_to_those_who_ask_for_it(
+    tmp_path: Path, tag: str, channel: str
+) -> None:
+    # npm install takes the tag latest: a beta there would reach every user, and an npm
+    # package can be taken back only within three days.
+    name = f"demo-{tag.removeprefix('v')}.tgz"
+    done = workflow_steps.run_step(
+        tmp_path,
+        "release.yml",
+        "npm",
+        "Publish the package of the release",
+        answers=[exact(f"release download {tag} --repo o/r --pattern *.tgz")],
+        env={"TAG": tag},
+        stubs={"npm": workflow_steps.recording("npm")},
+        # What the download brings.
+        files={name: "a package\n"},
+    )
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert done.stubbed == [
+        f"npm publish ./{name} --provenance --access public --tag {channel}"
+    ]
+
+
+def test_pypi_gets_the_wheel_and_the_sources_of_the_public_release() -> None:
+    # The verification compares both with PyPI, and the action uploads what is in dist/.
+    job = workflow_steps.job("release.yml", "pypi")
+    assert job["needs"] == ["release-please", "publish"]
+    assert job["permissions"] == {"contents": "read", "id-token": "write"}
+    assert script_of(job, "Download the packages of the release").strip() == (
+        'gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir dist'
+        " --pattern '*.whl' --pattern '*.tar.gz'"
+    )
+    [upload] = steps_using(job, "pypa/gh-action-pypi-publish")
+    assert "with" not in upload
+    assert job["steps"][-1] == upload
 
 
 def test_no_job_that_builds_a_release_takes_a_cache_of_npm() -> None:
@@ -38450,7 +39564,10 @@ def test_mutmut_mutates_the_code_of_every_kind_of_project(
 
 
 @pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
-def test_a_part_runs_the_mutants_of_its_code(tmp_path: Path) -> None:
+@pytest.mark.parametrize("status", [0, 124])
+def test_a_part_runs_the_mutants_of_its_code(tmp_path: Path, status: int) -> None:
+    # A part whose time ran out keeps what it reached: timeout ends with 124, which the
+    # step hands on to the one that keeps the results, and fails nothing itself.
     (tmp_path / "project").mkdir()
     calls = tmp_path / "calls"
 
@@ -38458,12 +39575,13 @@ def test_a_part_runs_the_mutants_of_its_code(tmp_path: Path) -> None:
         tmp_path,
         "Run the mutants against the tests",
         "python",
-        {"mutmut": 'printf "%s\\n" "$@" > "$CALLS"\n'},
+        {"mutmut": f'printf "%s\\n" "$@" > "$CALLS"\nexit {status}\n'},
         CALLS=calls.as_posix(),
         PATTERNS="demo.x_*\ndemo.xǁ*",
     )
 
     assert code == 0
+    assert (tmp_path / "env").read_text(encoding="utf-8") == f"status={status}\n"
     # Each name a word of its own, as mutmut run takes them.
     assert calls.read_text(encoding="utf-8").splitlines()[-2:] == [
         "demo.x_*",
@@ -38519,8 +39637,9 @@ def test_the_stats_of_mutmut_run_once_for_every_part() -> None:
     )
     # A part waits for the stats; Infection, which has none, doesn't.
     assert part["needs"] == ["plan", "stats"]
-    assert "(needs.stats.result == 'success' || needs.stats.result == 'skipped')" in (
-        condition_of(part)
+    assert condition_of(part) == (
+        "${{ !cancelled() && needs.plan.outputs.kind != '' && "
+        "(needs.stats.result == 'success' || needs.stats.result == 'skipped') }}"
     )
     # Stats that failed have said why, in one job: no part runs, and no report.
     assert "stats" in report["needs"]
@@ -38928,6 +40047,36 @@ def test_the_parts_and_the_report_hand_on_their_results() -> None:
         for key, job in workflow["jobs"].items()
         if "write" in values_of(job.get("permissions", {}))
     ] == ["issue"]
+
+
+@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+@pytest.mark.parametrize("previous", ["12", ""])
+def test_the_report_compares_with_the_last_full_run_that_passed(
+    tmp_path: Path, previous: str
+) -> None:
+    # A run that failed measured nothing, and one of a pull request a sample: the drop
+    # of the score that the issue names would be none.
+    listed = (
+        "run list --workflow mutation.yml --branch main --status success --limit 20"
+        " --json databaseId,event --jq"
+        ' [.[] | select(.event != "pull_request")][0].databaseId // empty'
+    )
+    fetch = "run download 12 --name mutation --dir "
+    done = workflow_steps.run_step(
+        tmp_path,
+        "mutation.yml",
+        "report",
+        "Fetch the score of the run before",
+        # An artifact that GitHub no longer has: the report then compares with none.
+        answers=[
+            exact(listed, f"{previous}\n"),
+            Answer(f"{re.escape(fetch)}.+/previous", code=1),
+        ],
+        env={"BRANCH": "main"},
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert len(done.called(re.escape(fetch))) == (1 if previous else 0)
 
 
 # The end of the output of Infection.
@@ -39652,6 +40801,10 @@ def test_the_dependabot_alert_bot_asks_for_the_alerts_alone(
     # The blueprint's owner, whose apps have the permission, fails the check.
     lacks = workflow_steps.step_in(job, DEPENDABOT_LACKS)
     assert lacks["env"]["STRICT"] == "true"
+    # It names the app whose token GitHub refused, which the owner then opens.
+    assert lacks["env"]["APP"] == (
+        "${{ steps.settings-token.outcome == 'failure' && 'settings' || 'release' }}"
+    )
     run = workflow_steps.step_in(job, "Close the alerts that osv-scanner.toml accepts")
     assert "advisories --dependabot >" in run["run"]
     assert "DRY_RUN" not in run["env"]
