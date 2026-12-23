@@ -103,8 +103,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def page_of(self, data: Any) -> tuple[Any, str]:
         """The page of the list that the address asks for, and the link to the next."""
-        address = urlsplit(self.path)
-        asked = {name: int(value[0]) for name, value in parse_qs(address.query).items()}
+        query = parse_qs(urlsplit(self.path).query)
+        asked = {name: int(value[0]) for name, value in query.items()}
         size, number = min(asked.get("per_page", 30), 100), asked.get("page", 1)
         name = (
             next(iter(data.keys() - {"total_count"})) if "total_count" in data else ""
@@ -113,8 +113,9 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(items, list):
             return data, ""
         part = items[(number - 1) * size : number * size]
+        # As GitHub does, it names the list by an address of its own, not by the one asked.
         link = (
-            f"<http://api.{HOST}{address.path}?per_page={size}&page={number + 1}>;"
+            f"<http://api.{HOST}/repositories/1/list?per_page={size}&page={number + 1}>;"
             ' rel="next"'
             if number * size < len(items)
             else ""
