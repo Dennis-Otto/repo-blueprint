@@ -3097,8 +3097,14 @@ def test_dependabot_watches_existing_folders(
 ) -> None:
     project = projects[kind]
     text = (project / ".github/dependabot.yml").read_text(encoding="utf-8")
-    for directory in re.findall(r"directory: (\S+)", text):
-        assert (project / directory.lstrip("/")).is_dir(), directory
+    updates = load_yaml(text)["updates"]
+    # Renovate keeps the rest; two bots would open each update twice.
+    assert [update["package-ecosystem"] for update in updates] == ["devcontainers"]
+    for update in updates:
+        folder = project / update["directory"].lstrip("/")
+        assert (folder / ".devcontainer/devcontainer.json").is_file()
+        # As old as every update of Renovate, which waits a week.
+        assert update["cooldown"] == {"default-days": 7}
 
 
 @pytest.mark.parametrize("kind", KINDS)
@@ -3194,6 +3200,80 @@ def test_adopt_adds_the_labels_that_the_bots_set(
     assert bots == list(ADOPTED_LABELS)
     assert {label["name"] for label in bots} >= {"maintenance", "no-bot-fixes"}
     assert step.startswith("3. `python3 .github/blueprint.py adopt` ")
+
+
+def without_comments(path: Path) -> Any:
+    """A file of JSON whose comments are whole lines, such as tsconfig.json."""
+    text = path.read_text(encoding="utf-8")
+    return json.loads(re.sub(r"^\s*//.*\n", "", text, flags=re.MULTILINE))
+
+
+@pytest.mark.parametrize("kind", ["home-assistant", "github-action", "python-package"])
+def test_a_python_project_starts_with_the_strict_settings(
+    projects: dict[str, Path], kind: str
+) -> None:
+    # What CONTRIBUTING.md and AGENTS.md promise of the types and the coverage, and a
+    # warning, such as one of a function that the next Python takes away, fails.
+    tool = tomllib.loads(
+        (projects[kind] / "pyproject.toml").read_text(encoding="utf-8")
+    )["tool"]
+    assert tool["mypy"]["strict"] is True
+    assert tool["coverage"]["run"]["branch"] is True
+    assert tool["coverage"]["report"]["fail_under"] == 100
+    pytest_settings = tool["pytest"]["ini_options"]
+    # Home Assistant itself warns, so an integration fails on its own warnings alone.
+    domain = answers_of(projects[kind]).get("ha_domain")
+    own = rf"error:::custom_components\.{domain}" if domain else "error"
+    assert pytest_settings["filterwarnings"] == [own]
+    assert pytest_settings["xfail_strict"] is True
+
+
+@pytest.mark.parametrize("kind", NODE)
+def test_a_node_project_starts_with_the_strict_compiler(
+    projects: dict[str, Path], kind: str
+) -> None:
+    options = without_comments(projects[kind] / "tsconfig.json")["compilerOptions"]
+    for strict in (
+        "strict",
+        "exactOptionalPropertyTypes",
+        "noUncheckedIndexedAccess",
+        "noImplicitOverride",
+        "noUnusedLocals",
+        "noUnusedParameters",
+    ):
+        assert options[strict] is True, strict
+
+
+def test_hacs_installs_the_zip_of_the_release(projects: dict[str, Path]) -> None:
+    # Without zip_release, HACS copies the files of the tag, which nothing attests; the
+    # release attaches the zip under the name that hacs.json gives.
+    project = projects["home-assistant"]
+    hacs = json.loads((project / "hacs.json").read_text(encoding="utf-8"))
+    assert hacs["zip_release"] is True
+    assert hacs["filename"] == f"{answers_of(project)['ha_domain']}.zip"
+
+
+def test_a_nextcloud_app_names_the_nextcloud_whose_api_checks_it(
+    projects: dict[str, Path],
+) -> None:
+    # Psalm and the tests read the API of the oldest Nextcloud that the app promises.
+    project = projects["nextcloud-app"]
+    composer = json.loads((project / "composer.json").read_text(encoding="utf-8"))
+    nextcloud = ElementTree.parse(project / "appinfo/info.xml").find(
+        "dependencies/nextcloud"
+    )
+    assert nextcloud is not None
+    oldest, newest = nextcloud.get("min-version"), nextcloud.get("max-version")
+    assert composer["require-dev"]["nextcloud/ocp"] == f"^{oldest}.0"
+    assert int(str(oldest)) <= int(str(newest))
+
+
+def test_the_image_of_a_container_runs_without_root(projects: dict[str, Path]) -> None:
+    text = (projects["container"] / "Dockerfile").read_text(encoding="utf-8")
+    users = re.findall(r"^USER (\S+)$", text, re.MULTILINE)
+    assert users[-1:] == ["65534:65534"]
+    # Nothing after it that would need root again.
+    assert text.index("USER 65534:65534") < text.index("ENTRYPOINT ")
 
 
 def test_the_composer_lock_belongs_to_the_composer_json(
