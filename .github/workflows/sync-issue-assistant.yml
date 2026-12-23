@@ -211,8 +211,14 @@ jobs:
           done
           cat "$RUNNER_TEMP/attestation"
           if ((attested != 0)); then
-            # An answer of GitHub that never came is no verdict on the release.
-            if grep -qiE 'HTTP 5[0-9]{2}|timed? ?out|connection (refused|reset)|no such host|TLS handshake|unexpected EOF' "$RUNNER_TEMP/attestation"; then
+            # An answer of GitHub that never came is no verdict on the release: what gh
+            # prints then is what no_answer of After the checks has, with the words of
+            # the programs that ask the servers of the attestation.
+            no_answer='HTTP 5[0-9]{2}|time(d )?out|deadline exceeded|connection (reset|refused)|unexpected EOF|: EOF$'
+            no_answer+='|^error connecting to |network is unreachable|no route to host|http2: |stream error: '
+            no_answer+='|something went wrong while executing your query|non-200 OK status code: 5'
+            no_answer+='|invalid character .+ looking for beginning of value|unexpected end of JSON input'
+            if grep -qiE "$no_answer|no such host|TLS handshake" "$RUNNER_TEMP/attestation"; then
               echo "::error::GitHub's attestation of the release $TAG of $SOURCE could not be checked, as in an outage of GitHub or of the network of the runner; nothing has changed, and the next run checks it again."
               exit 1
             fi

@@ -457,8 +457,9 @@ jobs:
           # the artifact that this workflow kept of its delivery, or else its release.
           submitted="$(jq -r '.submittedItemRevisionStatus.distributionChannels[0].crxVersion // empty' "$status")"
           if [[ -n "$submitted" ]]; then
+            # gh prints the body of an error as well, which is no time.
             at="$(gh api --header "$API_VERSION_HEADER" "repos/$GH_REPO/actions/artifacts?name=chrome-web-store-v$submitted&per_page=100" \
-              --jq '[.artifacts[].created_at] | max // empty' 2>/dev/null || true)"
+              --jq '[.artifacts[].created_at] | max // empty' 2>/dev/null)" || at=""
             from=delivery
             if [[ -z "$at" ]]; then
               at="$(gh release view "v$submitted" --json publishedAt --jq .publishedAt 2>/dev/null || true)"

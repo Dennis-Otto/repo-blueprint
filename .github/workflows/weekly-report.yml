@@ -157,10 +157,11 @@ jobs:
         run: |
           # The variables of the queries are GraphQL's, not the shell's.
           # shellcheck disable=SC2016
-          read -r repository category < <(gh api --header "$API_VERSION_HEADER" graphql \
+          ids="$(gh api --header "$API_VERSION_HEADER" graphql \
             -F owner="${GITHUB_REPOSITORY%/*}" -F name="${GITHUB_REPOSITORY#*/}" \
             -f query='query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { id discussionCategories(first: 50) { nodes { id name } } } }' \
-            --jq '.data.repository | "\(.id) \(.discussionCategories.nodes[] | select(.name == "General") | .id)"')
+            --jq '.data.repository | "\(.id) \(.discussionCategories.nodes[] | select(.name == "General") | .id)"')"
+          read -r repository category <<<"$ids"
           # A job that hung after this step gets a second try, and bot health or a person
           # may start it again later in the week: none of them must post twice. It looks
           # among the reports in General alone, since the announcements of the releases
