@@ -7,6 +7,48 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.36.0](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.35.0...v1.36.0) (2026-12-23)
+
+### Features
+
+- **New pictures give way to your work.** The pull request of the screenshot bot no longer merges in front of a pull request or a release whose checks are nearly done, which then had to run all of them again. It waits for a day at most, and merges at once while nothing else is about to.
+- **One command changes an answer:** `python3 .github/blueprint.py answer 'topics=python, pypi, cli'` opens the pull request with the new answer, where seven commands were needed before. A conflict stops it before the commit, and it names the files and the commands that are left. With `sample_code=false`, it keeps your code, which Copier deletes.
+- **Another name or another owner:** `python3 .github/blueprint.py answer owner=NEW-OWNER` after a transfer, or `project_slug=NEW-NAME` after a renaming, moves the settings, the address of the website and the addresses in your own files, such as the badges of the README, and takes out the release app of the owner before, which can't work for another one. The [questions and answers](https://dennis-otto.github.io/repo-blueprint/faq.html#how-do-i-rename-the-repository-or-move-it-to-another-owner) list the steps around it.
+- **The checks say what your machine lacks:** `scripts/check.sh` begins with the step *Tools*, which names the commands that set them up, such as `npm ci --ignore-scripts`. Until now it ran for a while, ended with *command not found*, and explained a problem of the code that wasn't there.
+- **The first month in the documentation:** [the walkthrough](https://dennis-otto.github.io/repo-blueprint/own-account.html#9-the-first-change-and-the-first-release) goes on to the first change and the first release, and the questions and answers say how to maintain a repository with a second person. `CONTRIBUTING.md` of every repository says how a new dependency comes in, and `GOVERNANCE.md` has a place for further maintainers that every update keeps.
+- **The search of a website finds the guide before the decision records:** the pages that a reader needs first, such as the installation, the guide and the questions and answers, come first, and the changelog, the page *Automation* and the decision records last. `search: boost:` in the front matter of a page sets its rank yourself.
+
+### Changed
+
+- **No activation needed:** `scripts/check.sh` of a Python project finds the tools in `.venv` by itself, so the hook before a push also works from an IDE.
+- **A machine that can't run a check leaves it to the CI:** Psalm on a PHP older than 8.3.16, such as that of Ubuntu 24.04, and the image of a container where Docker lacks its builder buildx. Both failed in a new repository.
+- **After you leave the blueprint,** no pull request is told any more that a file belongs to it.
+
+### Bug fixes
+
+- **Auto-merge that you turn off stays off.** A bot turned it on again with every update of its pull request: the bots of the screenshots, the diagrams, the fixes of `main`, a new Nextcloud and the update of the issue assistant. Now each turns it on once, when it opens the pull request, and after that you decide.
+- **The line of the pull requests no longer stands still after a new render** of the screenshots that `main` had overtaken: the screenshot bot starts the branch bot.
+- **`.tsx`, `.mts`, `.jsx` and `.cjs` files are indented by two spaces,** as `.ts` and `.js` files are, in every editor and by Biome. When a project has such files with four spaces, the fix bot formats them anew in the pull request of this update.
+- **A release reaches the Chrome Web Store although GitHub fails for a moment** when the workflow asks for the state of its tag: it asks three times now, and says so when a tag that you typed doesn't exist.
+- **The diagram bot takes pages whose names have blanks or umlauts,** such as `docs/Über uns.md`. It stopped at them with the message that they were no page of Markdown.
+- **A closed Dependabot alert names the new end of its acceptance** once you extended it in `osv-scanner.toml`; its comment kept the date that had passed.
+- **A tag with a wrong signature is called one** also when Sigstore didn't answer the first try; it was told as a tag that could not be checked. The update stopped either way.
+- **Python packages and GitHub Actions on Windows:** `pip install --require-hashes -r requirements-dev.txt` of a new repository failed, as the lock file lacked `colorama`, which build and pytest need there. `requirements-dev.in` belongs to the project, so a repository that exists adds the line `colorama` to it and runs `python3 .github/blueprint.py locks --compile --fix`.
+- **Deleted sample files stay deleted:** the change of an answer, and `app register` and `app connect`, no longer bring back a file of the sample that the repository had deleted.
+- **A package that npm skipped:** npm leaves an optional package whose download failed away without a word, such as the TypeScript compiler of the system. The step *Package lock* names it now, and the flaky-test bot runs the job again, where the step *Types* failed with an error that nobody could place.
+- **The row *checks of the release* stands on the last commit of the release pull request,** where people look for it. In a new release pull request, it could land on the commit before, so nothing said why the checks were missing.
+- **Nothing jumps while a page of the website loads:** a picture with only a width, a JPEG and the picture for a phone in a `<picture>` have their place before they are there, and the text keeps its lines when Roboto takes the place of the font of the system.
+- **Search engines get one address for the start page,** `https://owner.github.io/name/` in place of `…/name/index.html`, also in the sitemap and in the previews of a shared link.
+- **A screen reader hears the name of the search** when its dialog opens on a phone.
+
+### Performance
+
+- **The checks of the release pull request run once, before it merges,** no longer after every merge of the day: with auto-merge on, in the daily run and in a run of *Release* that you start. Until then nothing can merge it, as the required checks are missing, and the row *checks of the release* on it says why. If you merge your releases yourself, turn auto-merge on for the one you want, and it merges after one round of checks; the daily run also checks it once a day. In two weeks, nine repositories ran their CI 669 times for 107 releases.
+- **A merge no longer repeats the CI of its pull request:** `main` first asks GitHub whether the pull request passed the very same files, and takes over its coverage report. In any doubt it runs as before, and so do every change of a lock file and the run of each week.
+- **The Variants of the blueprint check no project twice:** an update from the latest release that gives the files of a new repository has no leg of its own.
+- **Websites that load in half the time on a phone:** a page loads the index of its search only once the reader goes to the search, up to 720 KB less on every page, no font for a single arrow or check mark, and no script for enlarging pictures on a page without one.
+- **Screenshots half as large, with the same pixels:** the build shows each PNG from 10 KB on as a WebP without loss. The repository and GitHub keep the PNG, so nothing changes for your scripts and the screenshot bot.
+
 ## [1.35.0](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.34.0...v1.35.0) (2026-12-23)
 
 ### Features
