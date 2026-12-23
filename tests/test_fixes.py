@@ -719,16 +719,17 @@ def test_the_fixes_of_the_checks_are_text_files_by_plain_paths(
     }
 
 
-def test_the_bot_commits_a_fix_of_the_largest_file_of_tests(tmp_path: Path) -> None:
-    # A new version of Ruff often changes it.
-    largest = max((ROOT / "tests").glob("*.py"), key=lambda path: path.stat().st_size)
-    text = largest.read_text(encoding="utf-8")
-    assert len(text) > 1_000_000
-    folder = kept(tmp_path / "fixes-check", {f"tests/{largest.name}": text})
+def test_the_bot_commits_a_fix_of_a_file_of_more_than_a_megabyte(
+    tmp_path: Path,
+) -> None:
+    # As the one file of the tests of the template was, which a new version of Ruff
+    # changed every other week.
+    text = "answer = 1\n" * 150_000
+    folder = kept(tmp_path / "fixes-check", {"tests/test_large.py": text})
 
     fixes = load([folder])
 
-    assert list(fixes.files) == [f"tests/{largest.name}"]
+    assert list(fixes.files) == ["tests/test_large.py"]
     assert fixes.left == {}
 
 

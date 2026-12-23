@@ -72,6 +72,8 @@ def words_of(line: str) -> list[str]:
     that only the run knows, and without a list, which may be empty."""
     line = re.sub(r"\"\$\{\w+\[@\]\}\"", "", line.rstrip("\\"))
     line = re.sub(r"\s\d(?=>)", " ", line)
+    # An option that only some runs have, with its value, such as ${A:+--after "$A"}.
+    line = re.sub(r"\$\{\w+:\+([^}]*)\}", r"\1", line)
     # The inner command first, such as that of "$(date -u +%Y)".
     line = re.sub(r"\$\([^()]*\)", "1", line)
     line = re.sub(r"\$\{[^}]*\}|\$\w+", "1", line)
@@ -92,6 +94,9 @@ def test_the_arguments_of_the_tool_end_where_its_command_ends() -> None:
     )
     assert words_of('next-branch "${only[@]}" --after "${A:-1}" | tee -a "$S"') == (
         ["next-branch", "--after", "1"]
+    )
+    assert words_of('look "$S" ${F:+--failed "$F"} --output "$O"') == (
+        ["look", "1", "--failed", "1", "--output", "1"]
     )
     assert words_of('vex "$R" "$(date -u +%Y)" 2>&1 || status=$?') == ["vex", "1", "1"]
     assert words_of('screenshots parts "$kept")"') == ["screenshots", "parts", "1"]

@@ -738,7 +738,8 @@ def test_the_tests_that_lint_the_markdown_wait_for_their_linter() -> None:
     # python_step, which stops before the linter: it took most of the time of four tests.
     functions = {
         found.name: ast.unparse(found)
-        for found in ast.parse(Path(__file__).read_text(encoding="utf-8")).body
+        for path in sorted(Path(__file__).parent.glob("test_*.py"))
+        for found in ast.parse(path.read_text(encoding="utf-8")).body
         if isinstance(found, ast.FunctionDef)
         and found.name.startswith("test_the_checks_")
     }

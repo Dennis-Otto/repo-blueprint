@@ -284,7 +284,7 @@ def test_the_tests_start_the_bash_of_the_path() -> None:
     # PowerShell or an IDE: every test takes BASH of tests/shell.py.
     bare = re.compile(r'(?:\[|(?<!which)\()\s*(?:"/usr/bin/env",\s*)?"bash"\s*[,\])]')
     anywhere = re.compile(r'which\(\s*"bash"\s*\)')
-    for path in sorted((ROOT / "tests").glob("*.py")):
+    for path in sorted((ROOT / "tests").rglob("*.py")):
         text = path.read_text(encoding="utf-8")
         assert not bare.search(text), path.name
         assert not anywhere.search(text), path.name

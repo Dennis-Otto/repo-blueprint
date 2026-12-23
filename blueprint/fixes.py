@@ -130,9 +130,9 @@ PYTHON = "{python}"
 MADE_BY = "Made by the commands of autofix in the checks of"
 # How often the commands run at most, until they change nothing more.
 ROUNDS = 3
-# What one commit of the bot holds at most: so many files, each of so many bytes. The
-# largest file of tests of the blueprint has more than 1.5 MB, and a new version of Ruff
-# often changes it; the fix of an update of Renovate has the same limit.
+# What one commit of the bot holds at most: so many files, each of so many bytes. A
+# file of tests can have more than a megabyte, and a new version of its formatter often
+# changes it; the fix of an update of Renovate has the same limit.
 MOST_FILES = 100
 MOST_BYTES = 4_000_000
 # How many of the files that the bot leaves to a person it names, each with the reason:

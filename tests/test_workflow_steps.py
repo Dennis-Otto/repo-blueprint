@@ -4863,7 +4863,7 @@ def test_no_test_slices_workflow_text_or_fakes_gh_on_its_own() -> None:
     # Parsed workflows and run_step() with the one fake gh, as CONTRIBUTING.md says.
     found = {
         path.name: forbidden_in(path.read_text(encoding="utf-8"))
-        for path in sorted((ROOT / "tests").glob("*.py"))
+        for path in sorted((ROOT / "tests").rglob("*.py"))
         if path.name not in ALLOWED
     }
     assert {name: lines for name, lines in found.items() if lines} == {}

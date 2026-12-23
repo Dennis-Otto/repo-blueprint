@@ -1725,6 +1725,10 @@ OF_THE_RUN = {
 }
 
 
+# The one variable that reads another event than that of the run.
+COLLECTS_THE_FIXES = ("fixes", "Collect the fixes of the checks of the commit", "EVENT")
+
+
 def test_every_bot_after_the_checks_reads_the_run_that_ended() -> None:
     # The tests hand these variables to the steps themselves: one with the value of
     # another field, such as the repository of the run for the one of its head, would
@@ -1736,6 +1740,11 @@ def test_every_bot_after_the_checks_reads_the_run_that_ended() -> None:
                 if name in OF_THE_RUN:
                     found.add(name)
                     field = f"github.event.workflow_run.{OF_THE_RUN[name]}"
+                    if (job_id, step["name"], name) == COLLECTS_THE_FIXES:
+                        # The end of the check of the title starts the job too, on
+                        # pull_request_target; the checks that keep fixes run on
+                        # pull_request.
+                        field = f"{field} == 'pull_request_target' && 'pull_request' || {field}"
                     assert value == f"${{{{ {field} }}}}", (job_id, step["name"], name)
     assert found == set(OF_THE_RUN)
 

@@ -609,7 +609,7 @@ def test_the_blueprint_tells_coding_agents_its_rules() -> None:
         "Never write a `mermaid` block",
         "`Fixes #123`",
         "`README.md` and `README.de.md` together",
-        "`tests/test_template.py`",
+        "`tests/test_template/`",
         "`_skip_if_exists`",
         "`template/AGENTS.md.jinja`",
         "`git_environment` of `tests/shared.py`",
