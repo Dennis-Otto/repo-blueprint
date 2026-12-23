@@ -16,6 +16,7 @@ import importlib.util
 import io
 import itertools
 import json
+import keyword
 import os
 import re
 import shlex
@@ -8674,6 +8675,24 @@ def test_the_prose_hints_install_their_tools_from_the_cache_of_npm(
     assert condition_of(hints) == changed
     # The names that the step before found, which may hold spaces.
     assert "mapfile -d '' -t files < \"$RUNNER_TEMP/documents\"\n" in hints["run"]
+
+
+def test_psalm_reads_a_nextcloud_app_for_the_oldest_php_that_it_names(
+    projects: dict[str, Path],
+) -> None:
+    # A fixed phpVersion in psalm.xml, which belongs to the blueprint, had Psalm find
+    # json_validate of PHP 8.3 undefined in an app whose oldest PHP is 8.3. Without it,
+    # Psalm takes the lowest PHP of composer.json, which belongs to the app.
+    project = projects["nextcloud-app"]
+    config = ElementTree.parse(project / "psalm.xml").getroot()
+    assert "phpVersion" not in config.attrib
+    assert not re.search(
+        r"psalm .*--php-version", (project / "scripts/check.sh").read_text("utf-8")
+    )
+    composer = json.loads((project / "composer.json").read_text(encoding="utf-8"))
+    oldest = ElementTree.parse(project / "appinfo/info.xml").find("dependencies/php")
+    assert oldest is not None
+    assert composer["require"]["php"] == f"^{oldest.get('min-version')}"
 
 
 def test_a_nextcloud_app_packages_only_what_it_needs(
@@ -18519,6 +18538,13 @@ def test_answers_that_would_break_a_file_are_refused(
             {"python_package": "py_2fa_helper", "ha_domain": "py_2fa_helper"},
         ),
         ("2FA Helper", "python-package", {"python_package": "py_2fa_helper"}),
+        # A word of Python, which no code can import.
+        ("Import", "github-action", {"python_package": "py_import"}),
+        (
+            "Yield",
+            "home-assistant",
+            {"python_package": "py_yield", "ha_domain": "py_yield"},
+        ),
         # Letters of other languages in those that a name in code may have; they were
         # left out: bersetzer, m-ller-caf and MLlerCaf.
         (
@@ -18571,6 +18597,22 @@ def test_the_defaults_of_a_name_pass_their_own_questions(
 
     answers = worker.answers.combined
     assert {question: answers[question] for question in expected} == expected
+
+
+def test_the_questions_know_every_word_of_python() -> None:
+    # A package named import renders tests that no Python can parse.
+    copier = load_yaml((ROOT / "copier.yml").read_text(encoding="utf-8"))
+    words = load_yaml(copier["python_keywords"]["default"])
+    assert words == [word for word in keyword.kwlist if word.islower()]
+    for question in ("python_package", "ha_domain"):
+        validator = blueprint_environment().from_string(copier[question]["validator"])
+        said = {
+            name: validator.render(python_keywords=words, **{question: name})
+            for name in ("demo", "importer", "import", "Demo")
+        }
+        assert said["demo"] == said["importer"] == ""
+        assert "such as py_import: import is a word of Python" in said["import"]
+        assert said["Demo"] == "Use lowercase letters, digits and underscores."
 
 
 DOWN = "\x1b[B"
@@ -35367,6 +35409,9 @@ SUPPORT_BUGS = {
     "github-action": "the release, the workflow run and the steps to reproduce",
     "home-assistant": "the integration version, the Home Assistant version and the"
     " steps to reproduce",
+    "chrome-extension": "the release, the browser and its version and the steps to"
+    " reproduce",
+    "electron-app": "the release, the system and its version and the steps to reproduce",
 }
 
 
