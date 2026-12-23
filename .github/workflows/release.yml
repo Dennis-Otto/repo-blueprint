@@ -1104,6 +1104,7 @@ jobs:
         with:
           egress-policy: audit
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        timeout-minutes: 5
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
@@ -1113,6 +1114,16 @@ jobs:
           TAG: ${{ needs.release-please.outputs.tag }}
         run: |
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*.tgz'
+          # npm takes no version twice, so a second try of the job, after an error of npm
+          # for a version that it took all the same, would fail for good.
+          tarballs=(./*.tgz)
+          package="$(tar --extract --gzip --to-stdout --file - package/package.json < "${tarballs[0]}" |
+            node -p 'const read = JSON.parse(require("fs").readFileSync(0, "utf8")); read.name + "@" + read.version' || true)"
+          integrity="sha512-$(openssl dgst -sha512 -binary "${tarballs[0]}" | openssl base64 -A)"
+          if [[ -n "$package" && "$(npm view "$package" dist.integrity 2>/dev/null || true)" == "$integrity" ]]; then
+            echo "npm has $package already, the very same file." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           # A prerelease goes to the tag next, so that npm install keeps the release.
           channel=latest
           [[ "$TAG" == *-* ]] && channel=next

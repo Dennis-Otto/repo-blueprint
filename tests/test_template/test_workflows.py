@@ -255,6 +255,26 @@ def triggers_of(text: str) -> dict[str, Any]:
     return dict(workflow.get("on", workflow.get(True)) or {})
 
 
+def test_a_set_up_that_hangs_ends_before_its_job(projects: Mapping[str, Path]) -> None:
+    # A download of Python, Node, PHP or an image that hangs would take the time of the
+    # whole job, half an hour of a release, in which it could run again.
+    found = [
+        (path.name, step)
+        for root in (ROOT, *projects.values())
+        for path in (root / ".github/workflows").glob("*.yml")
+        for job in load_yaml(path.read_text(encoding="utf-8"))["jobs"].values()
+        for step in job.get("steps") or []
+        if re.match(
+            r"(actions/setup-|astral-sh/setup-|shivammathur/setup-|docker/setup-)",
+            str(step.get("uses")),
+        )
+        # A job of five minutes ends as soon itself.
+        and job["timeout-minutes"] != 5
+    ]
+    assert len(found) > 100
+    assert [name for name, step in found if not step.get("timeout-minutes")] == []
+
+
 def test_every_job_ends_after_a_limit_of_its_own(projects: Mapping[str, Path]) -> None:
     # Without timeout-minutes, GitHub gives a job that hangs six hours, in which it
     # keeps one of the 20 runners of the account (decision 1132). On 23 December 2026,

@@ -8,6 +8,7 @@ from __future__ import annotations
 import ast
 import base64
 import dataclasses
+import hashlib
 import io
 import json
 import re
@@ -2268,6 +2269,39 @@ def test_npm_gets_the_package_of_the_release_and_a_beta_only_as_next(
     assert done.stubbed == [
         f"npm publish ./{package} --provenance --access public --tag {channel}"
     ]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node reads the package")
+@pytest.mark.parametrize("same", [True, False])
+def test_npm_gets_no_package_a_second_time(tmp_path: Path, same: bool) -> None:
+    # npm answered an error for a version that it took all the same, and the job runs
+    # again: npm takes no version twice, so the job would never pass.
+    held = io.BytesIO()
+    with tarfile.open(fileobj=held, mode="w:gz") as package:
+        text = b'{"name": "demo", "version": "1.4.0"}'
+        info = tarfile.TarInfo("package/package.json")
+        info.size = len(text)
+        package.addfile(info, io.BytesIO(text))
+    workspace = tmp_path / "checkout"
+    workspace.mkdir()
+    (workspace / "demo-1.4.0.tgz").write_bytes(held.getvalue())
+    digest = base64.b64encode(hashlib.sha512(held.getvalue()).digest()).decode()
+    done = run_step(
+        tmp_path,
+        "release.yml",
+        "npm",
+        "Publish the package of the release",
+        answers=[Answer(r"release download .*")],
+        env={"TAG": "v1.4.0", "SHOWN": f"sha512-{digest}" if same else ""},
+        stubs={"npm": recording("npm", '[ "$1" != view ] || echo "$SHOWN"')},
+        workspace=workspace,
+    )
+
+    assert done.returncode == 0, done.stderr
+    asked = "npm view demo@1.4.0 dist.integrity"
+    published = "npm publish ./demo-1.4.0.tgz --provenance --access public --tag latest"
+    assert done.stubbed == ([asked] if same else [asked, published])
+    assert ("npm has demo@1.4.0 already" in done.summary) == same
 
 
 def test_npm_gets_nothing_when_the_release_has_no_package(tmp_path: Path) -> None:
@@ -5397,7 +5431,7 @@ def test_the_alerts_take_a_runner_only_after_a_change_of_what_is_accepted(
 def test_a_push_changes_what_is_accepted_by_its_files(
     tmp_path: Path, files: list[dict[str, str]], changed: str
 ) -> None:
-    answer = Answer(PUSHED, json={"files": files})
+    answer = Answer(PUSHED, json={"status": "ahead", "files": files})
 
     assert look_for_work(tmp_path, answer) == {"acceptances": changed}
 

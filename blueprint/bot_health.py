@@ -2743,8 +2743,8 @@ def moved_on(api: Api, repo: str, sha: str, base: str) -> bool:
 
 def newest_checks(api: Api, repo: str, sha: str) -> list[Json]:
     """The newest run of each check of a commit, as the rules of the base take it."""
-    listed = api.get(f"repos/{repo}/commits/{sha}/check-runs?per_page=100") or {}
-    runs = sorted(listed.get("check_runs", []), key=lambda item: int(item["id"]))
+    listed = api.get_all(f"repos/{repo}/commits/{sha}/check-runs")
+    runs = sorted(listed, key=lambda item: int(item["id"]))
     return list({str(run["name"]): run for run in runs}.values())
 
 
