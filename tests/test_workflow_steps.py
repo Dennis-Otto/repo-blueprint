@@ -1813,10 +1813,11 @@ def decide_on_the_merge(
 def test_the_merge_runs_in_every_run_without_a_new_release() -> None:
     decision = step("release.yml", "release-please", DECIDES)
 
-    # Also in the run of the schedule, where release-please changed nothing.
+    # Also in the run of the schedule, where release-please changed nothing; only a run
+    # that asks for the checks alone merges nothing.
     assert decision["if"] == (
         "steps.app.outputs.token != '' && "
-        "steps.release.outputs.release_created != 'true'"
+        "steps.release.outputs.release_created != 'true' && !inputs.wanted"
     )
     merge = step("release.yml", "release-please", MERGE_STEP)
     assert merge["if"] == (
@@ -1868,6 +1869,7 @@ def test_blueprint_py_decides_whether_the_checks_of_the_release_run(
             "GH_TOKEN": "app-token",
             "MERGES": "true",
             "RELEASE_MERGE": "daily",
+            "WANTED": "true",
             "GITHUB_EVENT_NAME": "schedule",
             "GITHUB_TRIGGERING_ACTOR": "octocat",
         },
@@ -1878,7 +1880,7 @@ def test_blueprint_py_decides_whether_the_checks_of_the_release_run(
     [call] = done.stubbed
     assert call.startswith(
         f"python3 {script} --repo o/r release checks --event schedule --actor octocat "
-        "--merge daily --merges true --output "
+        "--merge daily --merges true --wanted true --output "
     )
     assert done.summary == "The reason.\n"
 
@@ -1896,6 +1898,7 @@ def test_a_failure_of_the_decision_about_the_checks_fails_the_run(
             "GH_TOKEN": "a-token",
             "MERGES": "",
             "RELEASE_MERGE": "",
+            "WANTED": "",
             "GITHUB_EVENT_NAME": "push",
             "GITHUB_TRIGGERING_ACTOR": "octocat",
         },

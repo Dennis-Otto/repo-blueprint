@@ -6,6 +6,7 @@
 - **An answer changes on Windows in a large repository too:** `python3 .github/blueprint.py answer` failed with `[WinError 206]` where a project has some 600 files of its own, as Copier names each of them on one command line. The command keeps them aside while Copier runs now.
 - **The end-to-end test of an Electron app can run in parts side by side:** with `export const parts = 2` in `test/e2e.mjs`, the CI starts the app twice on the same runner, each part on a virtual screen of its own.
 - **The fix of a vulnerability merges first.** The branch bot takes the pull requests that wait for auto-merge in the order in which it was turned on, so such a fix of Renovate waited behind every other one of the hours before. It goes to the front of the line now.
+- **An app can ask for the checks of a release that waits:** the workflow *Release* takes the input `wanted`, with which an app such as Repo Pager starts it for somebody who wants the release. It needs the right to start workflows alone, and no token of a person. Such a run starts the checks and merges nothing.
 
 ### Bug fixes
 

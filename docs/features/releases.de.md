@@ -58,7 +58,7 @@ Ohne das startete jeder Merge eines Tages jede seiner Prüfungen neu, für ein R
 
 Der Release-Pull-Request sammelt die Merges eines Tages und wird einmal gemergt, darum laufen auch seine Prüfungen einmal ([Entscheidung 1472](../decisions/1472-the-checks-run-once-for-a-release-and-once-for-a-merge.md), englisch). Bis dahin startet sein letzter Commit keine, und die Zeile *checks of the release* an ihm sagt, warum.
 
-- **Was sie startet:** Auto-Merge, das du für ihn anschaltest, der tägliche Lauf und ein Lauf des Workflows *Release*, den du von Hand startest. Mit Auto-Merge starten sie binnen Minuten, und das Release wird gemergt, sobald sie bestehen.
+- **Was sie startet:** Auto-Merge, das du für ihn anschaltest, der tägliche Lauf und ein Lauf des Workflows *Release*, den du von Hand startest oder den eine App mit der Eingabe `wanted` für dich startet, etwa [Repo Pager](https://github.com/Dennis-Otto/repo-pager) mit seinem Knopf 🚀 Veröffentlichen. Ein Lauf mit `wanted` startet die Prüfungen und mergt nichts, während einer von Hand ohne die Eingabe das Release sofort herausbringt. Mit Auto-Merge starten sie binnen Minuten, und das Release wird gemergt, sobald sie bestehen.
 - **Nichts mergt ihn ohne sie:** Bis dahin fehlen die Pflichtprüfungen, und GitHub lehnt den Merge ab, ob er von einer Person, von Auto-Merge oder über die API kommt. Wo keine Regel von `main` eine Prüfung verlangt, wie in einem privaten Repository im kostenlosen Tarif, laufen die Prüfungen sofort.
 - **Wo du die Releases selbst mergst,** mit `RELEASE_MERGE = "maintainer"`, startet der tägliche Lauf sie einmal am Tag, damit du ein Release findest, das bereit zum Merge ist.
 

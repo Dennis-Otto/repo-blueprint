@@ -49,6 +49,15 @@ on:
     - cron: "25 2 * * *"
   # By hand, it releases at once: the way for a fix that can't wait for the daily run.
   workflow_dispatch:
+    inputs:
+      # For an app, such as the pager, that asks for somebody who wants the release and
+      # can't turn auto-merge on without the right to write pull requests. The run then
+      # starts the checks and turns no auto-merge on, whoever started it: without the
+      # input, a run by hand merges the release (decision 1472).
+      wanted:
+        description: Only run the checks of the release pull request that waits; this run doesn't merge it
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -446,9 +455,11 @@ jobs:
       # variable RELEASE_MERGE is daily, as in the blueprint, every release merges in
       # the daily run, at most one a day, and at once in a run started by hand or with
       # the fix of a vulnerability; the pull request says so in a comment (decision 0180).
+      # A run that only asks for the checks merges nothing: whoever wants the release, or
+      # holds it back again, decides that.
       - name: Decide whether the release merges itself
         id: merge
-        if: steps.app.outputs.token != '' && steps.release.outputs.release_created != 'true'
+        if: steps.app.outputs.token != '' && steps.release.outputs.release_created != 'true' && !inputs.wanted
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           # The comment comes from the job's token, whose events start no workflow.
@@ -507,13 +518,15 @@ jobs:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           MERGES: ${{ steps.merge.outputs.merge }}
           RELEASE_MERGE: ${{ vars.RELEASE_MERGE }}
+          WANTED: ${{ inputs.wanted }}
         run: |
           set -o pipefail
           script=.github/blueprint.py
           [[ -f "$script" ]] || script=blueprint.py
           python3 "$script" --repo "$GITHUB_REPOSITORY" release checks \
             --event "$GITHUB_EVENT_NAME" --actor "$GITHUB_TRIGGERING_ACTOR" \
-            --merge "$RELEASE_MERGE" --merges "$MERGES" --output "$GITHUB_OUTPUT" |
+            --merge "$RELEASE_MERGE" --merges "$MERGES" --wanted "$WANTED" \
+            --output "$GITHUB_OUTPUT" |
             tee -a "$GITHUB_STEP_SUMMARY"
       - name: Write the text of Unreleased and of the fragments into the release pull request
         if: steps.app.outputs.token != ''

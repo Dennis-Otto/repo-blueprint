@@ -58,7 +58,7 @@ Without this, every merge of a day started each of its checks again for a releas
 
 The release pull request collects the merges of a day and merges once, so its checks run once as well ([decision 1472](../decisions/1472-the-checks-run-once-for-a-release-and-once-for-a-merge.md)). Until then, its last commit starts none, and the row *checks of the release* on it says why.
 
-- **What starts them:** auto-merge turned on for it, the daily run, and a run of the workflow *Release* that you start by hand. With auto-merge, they start within minutes, and the release merges once they pass.
+- **What starts them:** auto-merge turned on for it, the daily run, and a run of the workflow *Release* that you start by hand, or that an app starts for you with the input `wanted`, such as [Repo Pager](https://github.com/Dennis-Otto/repo-pager) with its button 🚀 Release. A run with `wanted` starts the checks and merges nothing, while one by hand without it releases at once. With auto-merge, they start within minutes, and the release merges once they pass.
 - **Nothing merges it without them:** the required checks are missing until then, and GitHub refuses the merge of a person, of auto-merge and of the API alike. Where no rule of `main` requires a check, as in a private repository on a free plan, the checks run at once.
 - **Where you merge the releases yourself,** with `RELEASE_MERGE = "maintainer"`, the daily run starts them once a day, so that you find a release that is ready to merge.
 
