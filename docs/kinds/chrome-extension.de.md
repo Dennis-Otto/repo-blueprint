@@ -23,6 +23,7 @@ Mit [uv](https://docs.astral.sh/uv/) und der GitHub CLI, wie [der Schnellstart](
 - **Ein Test in Chrome:** die CI lädt `extension/` mit `scripts/load-extension.mjs` in Chrome for Testing und schlägt fehl, wenn ihr Service Worker nicht startet. `scripts/chrome-for-testing.sh` lädt den Browser nach Googles Liste der letzten guten Builds herunter und nimmt aus ihr nur eine Version aus vier Zahlen und eine Adresse auf Googles Speicher für Chrome for Testing.
 - **Workflows dieser Art:** *Chrome Web Store* (`publish-store.yml`), der jedes Release liefert und jeden Tag nach ihm sieht, und das neueste Node auf `main` (`newest-node.yml`).
 - **Die Schritte jeder Art:** die Textdateien, die Diagramme, die Seiten in einer Spalte, die Dateien des Projekts, die Fragmente des Changelogs, die akzeptierten Advisories, die Lock-Dateien, die Version, die Git-Hooks, ShellCheck für die Shell-Skripte und der strenge Build der Website.
+- **Auf deinem Rechner:** Node 24 oder neuer.
 - **Alles, was jedes Repository bekommt:** den PR-Coach und den Fix-Bot, den Release-Bot, Renovate, die Einstellungen als Code, den Issue-Assistenten, die Website auf Deutsch und Englisch, die Sicherheitsprüfungen und den Blueprint-Bot, wie [die Anleitung](../guide.md#was-ein-neues-repository-bekommt) sie nennt.
 
 ## Die Prüfungen, die ein Pull Request braucht

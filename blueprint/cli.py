@@ -45,6 +45,7 @@ from blueprint import (
     website,
 )
 from blueprint.adopt import AdoptError, adopt
+from blueprint.answers import change
 from blueprint.app import TIMEOUT, connect, register
 from blueprint.binaries import binaries
 from blueprint.bootstrap import CreateError, create, doctor
@@ -2431,6 +2432,13 @@ def checklist_command(api: Api, repo: str, settings: Settings, root: Path) -> in
     return 0 if all(step.done is not False for step in steps) else 1
 
 
+# What a person does in a new repository, once create has made it.
+FIRST_CHANGE = (
+    "https://dennis-otto.github.io/repo-blueprint/own-account.html"
+    "#9-the-first-change-and-the-first-release"
+)
+
+
 def create_command(api: Api, arguments: argparse.Namespace, root: Path) -> int:
     """blueprint.py create: the repository on GitHub of a new copy, then its settings
     and its checklist. The settings load first, so that a configuration that can't be
@@ -2482,7 +2490,19 @@ def create_command(api: Api, arguments: argparse.Namespace, root: Path) -> int:
             registering = 2
     applied = settings_command(api, repo, settings, "apply", arguments.config)
     checklist_command(api, repo, settings, root)
+    print(f"None of it holds up your first change: {FIRST_CHANGE}")
     return 2 if 2 in (applied, registering) else 0
+
+
+def answer_command(arguments: argparse.Namespace, root: Path) -> int:
+    """blueprint.py answer: another answer of Copier, in a pull request. Git, gh and
+    Copier do the work, and the settings play no part in it."""
+    try:
+        change(root, arguments.data, dry_run=arguments.dry_run)
+    except (CreateError, OSError) as error:
+        print(f"blueprint.py: {error}", file=sys.stderr)
+        return 2
+    return 0
 
 
 def app_command(arguments: argparse.Namespace, root: Path) -> int:
@@ -2541,6 +2561,22 @@ def add_settings_parsers(
     )
     commands.add_parser(
         "checklist", help="the steps outside the API, and which are done"
+    )
+    answer_parser = commands.add_parser(
+        "answer",
+        help="another answer of Copier, such as topics or the owner after a move, in "
+        "a pull request of its own",
+    )
+    answer_parser.add_argument(
+        "data",
+        nargs="+",
+        metavar="NAME=VALUE",
+        help="an answer of .copier-answers.yml, such as 'topics=python, pypi, cli'",
+    )
+    answer_parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="print the commands, and run none of them",
     )
     app_parser = commands.add_parser(
         "app",
@@ -3991,6 +4027,7 @@ PERSON_COMMANDS = (
     "checklist",
     "settings",
     "app",
+    "answer",
     "workflows",
     "fragments",
     "fix",
@@ -4076,12 +4113,14 @@ def standalone_command(
         except (OSError, ElementTree.ParseError, ValueError) as error:
             print(f"blueprint.py: {error}", file=sys.stderr)
             return 2
-    if arguments.command == "annotate":
-        return annotate_command(arguments, root)
-    if arguments.command == "ownership":
-        return ownership_command(arguments, root)
-    if arguments.command == "app":
-        return app_command(arguments, root)
+    local = {
+        "annotate": annotate_command,
+        "answer": answer_command,
+        "app": app_command,
+        "ownership": ownership_command,
+    }
+    if arguments.command in local:
+        return local[arguments.command](arguments, root)
     if arguments.command == "doctor":
         # Git and gh only answer, and the settings play no part in it.
         try:

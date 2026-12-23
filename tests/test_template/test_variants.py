@@ -18,6 +18,7 @@ from typing import Any
 import pytest
 import workflow_steps
 from mypy import api as mypy_api
+from shared import set_up_of
 from shell import BASH
 from workflow_steps import (
     condition_of,
@@ -1268,7 +1269,7 @@ def run_the_website_step(
     repository = tmp_path / "repository"
     (repository / "scripts").mkdir(parents=True)
     # Its set-up, such as set -euo pipefail and the folder it runs in, and the step.
-    script = check[: check.index('step "Text files"')]
+    script = set_up_of(check)
     if tool:
         # The Python and blueprint.py that the step Pages in one column found.
         script += (

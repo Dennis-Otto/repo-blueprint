@@ -1,0 +1,29 @@
+---
+config:
+  flowchart:
+    wrappingWidth: 400
+---
+flowchart TB
+    accTitle: Wie sich eine Antwort ändert
+    accDescr: Du führst python3 .github/blueprint.py answer mit der neuen Antwort aus, etwa den Topics oder nach einem Umzug dem Eigentümer. Der Befehl prüft, was er braucht, beginnt einen Branch beim main von GitHub und lässt Copier das Repository auf dem Release aktualisieren, auf dem es steht. Dann tut er, was ein Mensch im Diff sehen müsste: Eine Datei des Beispiels, die du gelöscht hast, bleibt gelöscht, dein Code bleibt, wenn das Beispiel geht, und die Adressen in deinen Dateien folgen einem anderen Eigentümer oder Namen. Ein Konflikt hält ihn vor dem Commit an, mit den Dateien und den Befehlen, die übrig sind. Sonst committet er signiert, pusht und öffnet den Pull Request. Du mergst ihn, sobald seine Prüfungen grün sind, und der Settings-Bot wendet an, was die Antwort in den Einstellungen ändert.
+
+    you(["`**blueprint.py answer**<br>topics=…, oder nach einem Umzug owner=…`"])
+    copier["`**copier update**<br>auf einem Branch vom main von GitHub,<br>auf dem Release, auf dem du stehst`"]
+    keeps["`**Deine Dateien bleiben deine**<br>gelöschte Beispiele bleiben gelöscht, dein Code<br>bleibt, deine Adressen folgen einem Umzug`"]
+    conflict{"Ein Konflikt?"}
+    stop(["Du löst ihn und führst<br>die übrigen Befehle aus"])
+    pull["`**Ein Pull Request**<br>ein signierter Commit`"]
+    merge(["Du mergst ihn, sobald seine<br>Prüfungen grün sind"])
+    applied["Der Settings-Bot wendet an,<br>was sich geändert hat"]
+
+    you --> copier --> keeps --> conflict
+    conflict -->|ja| stop --> pull
+    conflict -->|nein| pull
+    pull --> merge --> applied
+
+    classDef bot fill:#526cfe2e,stroke:#526cfe,stroke-width:2px
+    classDef person fill:#f59e0b2e,stroke:#f59e0b,stroke-width:2px
+    classDef done fill:#16a34a2e,stroke:#16a34a,stroke-width:2px
+    class copier,keeps,conflict,pull bot
+    class you,stop,merge person
+    class applied done

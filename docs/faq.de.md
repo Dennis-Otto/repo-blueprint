@@ -37,13 +37,13 @@ Was ein Workflow mit dem Token tut, das GitHub ihm gibt, `GITHUB_TOKEN`, startet
 
 ## Wie schalte ich die KI des Issue-Assistenten ab?
 
-Ändere die Antwort [`issue_assistant_ai`](reference/questions.md#issue_assistant_ai) [auf einem Branch und merge das Update mit einem Pull Request](#wie-ändere-ich-später-eine-antwort):
+Ändere die Antwort [`issue_assistant_ai`](reference/questions.md#issue_assistant_ai) und merge [den Pull Request](#wie-ändere-ich-später-eine-antwort), den der Befehl öffnet:
 
 ```sh
-uvx --from copier==9.19.1 copier update --defaults --vcs-ref=:current: --data issue_assistant_ai=false
+python3 .github/blueprint.py answer issue_assistant_ai=false
 ```
 
-Der Settings-Bot setzt dann die Variable [`ISSUE_ASSISTANT_AI`](reference/variables.md#issue_assistant_ai) auf `off`, das Environment `issue-assistant` verlangt kein Secret, und `SUPPORT.md` sagt Meldenden, dass keine KI ihre Issues liest. Labels, Erinnerungen, das Schließen mit dem Release und die Befehle des Maintainers funktionieren wie zuvor. Das Secret `CLAUDE_CODE_OAUTH_TOKEN` zu löschen, stoppt die KI ebenfalls sofort, aber die Checkliste fragt dann wieder danach. `--data issue_assistant_ai=true` schaltet die KI später wieder ein. Die README gehört dir, deshalb lässt das Update das Badge des Issue-Assistenten darin: Nimm seine Zeile `[![issues: triaged by issue assistant](…)](https://dennis-otto.github.io/issue-assistant/)` von Hand heraus, und kopiere sie aus der [README des Issue-Assistenten](https://github.com/Dennis-Otto/issue-assistant#show-that-you-use-it) zurück, wenn du die KI wieder einschaltest.
+Der Settings-Bot setzt dann die Variable [`ISSUE_ASSISTANT_AI`](reference/variables.md#issue_assistant_ai) auf `off`, das Environment `issue-assistant` verlangt kein Secret, und `SUPPORT.md` sagt Meldenden, dass keine KI ihre Issues liest. Labels, Erinnerungen, das Schließen mit dem Release und die Befehle des Maintainers funktionieren wie zuvor. Das Secret `CLAUDE_CODE_OAUTH_TOKEN` zu löschen, stoppt die KI ebenfalls sofort, aber die Checkliste fragt dann wieder danach. `issue_assistant_ai=true` schaltet die KI später wieder ein. Die README gehört dir, deshalb lässt das Update das Badge des Issue-Assistenten darin: Nimm seine Zeile `[![issues: triaged by issue assistant](…)](https://dennis-otto.github.io/issue-assistant/)` von Hand heraus, und kopiere sie aus der [README des Issue-Assistenten](https://github.com/Dennis-Otto/issue-assistant#show-that-you-use-it) zurück, wenn du die KI wieder einschaltest.
 
 ## Wie verhindere ich, dass sich die Updates des Blueprints selbst mergen?
 
@@ -108,7 +108,7 @@ Damit Updates selten Konflikte haben, ergänzt ein Projekt das Seine neben den D
 - **Deine Worte in einer Seite des Blueprints,** zwischen den beiden markierten Zeilen eines ihrer Teile:
   - deine Anforderungen, Prüfungen, Website und Releases am Ende von `## Requirements for changes`, in `## Checks`, am Ende von `## Website` und in `## Releases` in `CONTRIBUTING.md`
   - deine Hilfe und deine Issues unter den ersten Absätzen und über der Liste von `SUPPORT.md`
-  - deine Sicherheit in `SECURITY.md` und deine Entscheidungen in `GOVERNANCE.md`
+  - deine Sicherheit in `SECURITY.md` und [weitere Maintainer](#wie-betreue-ich-das-repository-zu-zweit) und deine Entscheidungen in `GOVERNANCE.md`
 - **Dateien, die nur du ignorierst:** zwischen den beiden markierten Zeilen von `.gitignore`.
 - **Ein Fund von zizmor, den du hinnimmst:** an der Zeile seines Workflows, mit `# zizmor: ignore[<audit>]` und dem Grund, nie in `.github/zizmor.yml`.
 
@@ -118,7 +118,26 @@ Ein Pull Request erfährt das, wenn es passiert. Die Prüfung *lint* annotiert j
 
 ## Wie ändere ich später eine Antwort?
 
-Führe das Update mit der neuen Antwort auf einem Branch aus und merge es mit einem Pull Request, wie es `app register` in [Schritt 3 der Anleitung](own-account.md#3-die-release-app-registrieren) tut, denn die Regeln von `main` lehnen einen direkten Push ab. Mit dem Copier des Schnellstarts, etwa für die Topics:
+Mit einem Befehl im Ordner des Repositorys, etwa für die Topics:
+
+```sh
+python3 .github/blueprint.py answer 'topics=python, pypi, cli'
+```
+
+Er öffnet einen Pull Request mit der Änderung und bringt dich auf deinen Branch zurück; merge ihn, sobald seine Prüfungen grün sind. Was die Antwort in `.github/repository.toml` ändert, etwa eine Variable oder die Topics, wendet danach der Settings-Bot an.
+
+- **Was bleibt:** jede andere Antwort und das Release des Blueprints, auf dem das Repository steht. Eine Datei des Projekts, die du gelöscht hast, etwa eine des Beispielcodes, bleibt gelöscht.
+- **Was er braucht:** uv, pipx oder einen eigenen Copier, GitHub CLI und einen Schlüssel, der deine Commits signiert, wie ihn [die Fehlerbehebung](troubleshooting.md#ein-commit-hat-keine-verifizierte-signatur) einrichtet. Er prüft das zuerst und ändert nichts, solange etwas fehlt.
+- **Ein Konflikt** hält ihn vor dem Commit an, und er nennt die Dateien und die Befehle, die übrig sind.
+- **Unter Windows** scheitert Copier in einem großen Repository, mit etwa 600 eigenen Dateien oder mehr, mit `[WinError 206]`: Führe den Befehl dann in WSL 2 aus, in einem Klon dort.
+- **Mehrere Antworten auf einmal** gehen in einen Pull Request, jede als `name=wert`; [die Referenz](reference/questions.md) (englisch) erklärt die Namen.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/diagrams/how-an-answer-changes.de.dark.svg">
+  <img src="images/diagrams/how-an-answer-changes.de.svg" alt="Wie sich eine Antwort ändert: Du führst python3 .github/blueprint.py answer mit der neuen Antwort aus, etwa den Topics oder nach einem Umzug dem Eigentümer. Der Befehl prüft, was er braucht, beginnt einen Branch beim main von GitHub und lässt Copier das Repository auf dem Release aktualisieren, auf dem es steht. Dann tut er, was ein Mensch im Diff sehen müsste: Eine Datei des Beispiels, die du gelöscht hast, bleibt gelöscht, dein Code bleibt, wenn das Beispiel geht, und die Adressen in deinen Dateien folgen einem anderen Eigentümer oder Namen. Ein Konflikt hält ihn vor dem Commit an, mit den Dateien und den Befehlen, die übrig sind. Sonst committet er signiert, pusht und öffnet den Pull Request. Du mergst ihn, sobald seine Prüfungen grün sind, und der Settings-Bot wendet an, was die Antwort in den Einstellungen ändert.">
+</picture>
+
+`--dry-run` zeigt die Befehle, die er ausführt. Von Hand, oder auf einem Release des Blueprints, das `answer` noch nicht hat, sind es diese:
 
 ```sh
 git fetch origin main
@@ -130,20 +149,33 @@ git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push --
 gh pr create --fill
 ```
 
-Mit pipx statt uv beginnt die Copier-Zeile mit `pipx run --spec copier==9.19.1 copier update`, und mit einem eigenen Copier mit `copier update`. Die ersten beiden Zeilen starten den Branch beim aktuellen `main` von GitHub, auch wenn eine frühere Änderung ihren Branch zurückgelassen hat.
-
-`--vcs-ref=:current:` behält das Release des Blueprints, auf dem das Repository steht, und `--defaults` nimmt jede andere Antwort aus `.copier-answers.yml`. Der Push läuft über GitHub CLI, deren Anmeldung Workflows ändern darf. Die Regeln von `main` verlangen außerdem eine Signatur auf jedem Commit: Schalte `commit.gpgsign` ein oder ergänze `--gpg-sign` beim Commit, mit einem Schlüssel, wie ihn [die Fehlerbehebung](troubleshooting.md#ein-commit-hat-keine-verifizierte-signatur) einrichtet, und die Prüfung *signed commits* nennt einen Commit ohne Signatur und wie du ihn neu signierst. Was die Antwort in `.github/repository.toml` ändert, etwa eine Variable oder die Topics, wendet der Settings-Bot nach dem Merge an.
+Mit pipx statt uv beginnt die Copier-Zeile mit `pipx run --spec copier==9.19.1 copier update`, und mit einem eigenen Copier mit `copier update`. Copier schreibt die Dateien des Beispiels, die du gelöscht hast, neu; schau also vor `git add` in `git status` und lösche sie wieder. Ohne `commit.gpgsign` ergänze `--gpg-sign` beim Commit.
 
 ## Mein Code hat das Beispiel ersetzt: Wie behandeln die Updates ihn nicht länger als Beispiel?
 
-Antworte auf [`sample_code`](reference/questions.md#sample_code) mit Nein und hole zurück, was das Update löscht. Das Update löscht jede Datei, die nur das Beispiel rendert, etwa dein eigenes `docs/index.md` und `src/`, weil die neue Antwort sie nicht mehr rendert; der zweite Befehl stellt sie deshalb aus dem letzten Commit wieder her:
+Antworte auf [`sample_code`](reference/questions.md#sample_code) mit Nein und merge den Pull Request:
 
 ```sh
-uvx --from copier==9.19.1 copier update --defaults --vcs-ref=:current: --data sample_code=false
-git diff --name-only --diff-filter=D -z | xargs -0 git restore --
+python3 .github/blueprint.py answer sample_code=false
 ```
 
-Prüfe, dass `git status` danach nur `.copier-answers.yml` und die Seiten nennt, die vom Beispiel sprechen, etwa `CONTRIBUTING.md`, und committe sie. Von da an gehören die Dateien allein dir, und kein Update des Blueprints fasst sie an.
+Copier löscht jede Datei, die nur das Beispiel gebracht hat, etwa `docs/index.md` und deinen eigenen Code in `src/`, weil die neue Antwort sie nicht mehr rendert, und der Befehl holt jede davon zurück. Der Pull Request ändert nur `.copier-answers.yml` und die Seiten, die vom Beispiel sprechen, etwa `CONTRIBUTING.md`. Von da an gehören die Dateien allein dir, und kein Update des Blueprints fasst sie an.
+
+## Wie betreue ich das Repository zu zweit?
+
+1. **Lade die zweite Person ein,** auf GitHub unter *Settings → Collaborators*, nach der Prüfung, die `GOVERNANCE.md` deines Repositorys verlangt. Im Repository eines persönlichen Kontos pusht sie Branches, prüft und merged, und nur du änderst die Einstellungen und die Secrets. Eine Organisation gibt eine Rolle deiner Wahl, bis zum Administrator.
+2. **Nenne sie** in `GOVERNANCE.md`, zwischen den beiden markierten Zeilen unter der Tabelle der Maintainer, die jedes Update behält, etwa `- **[@octocat](https://github.com/octocat)**, maintainer: reviews and merges`.
+3. **Verlangt ein Review voneinander,** wenn ihr eines wollt, mit `required_approvals = 1` unter `[branch]` von `.github/repository.project.toml`. Jeder Pull Request eines Menschen wartet dann auf die Zustimmung eines anderen, auch während der andere weg ist; die der Bots mergen ohne sie, wie [die Einstellungen](features/settings.md) es sagen.
+
+## Wie benenne ich das Repository um, oder gebe es einem anderen Eigentümer?
+
+GitHub leitet Links und git von der alten Adresse zur neuen, nicht aber die Besucher der Website auf GitHub Pages, und die Einstellungen, die Badges und die Release-App gehören noch zur alten.
+
+1. **Benenne oder übertrage es** auf GitHub unter *Settings → General*, und richte deinen Klon darauf: `git remote set-url origin https://github.com/NEUER-OWNER/NEUER-NAME.git`.
+2. **Ändere die Antworten** und merge den Pull Request: `python3 .github/blueprint.py answer owner=NEUER-OWNER` für einen anderen Eigentümer, `project_slug=NEUER-NAME` für einen anderen Namen, oder beides zugleich. Der Pull Request zieht auch die Adresse der Website um und die des Repositorys in deinen eigenen Dateien, etwa in den Badges der README; das Changelog bleibt, wie es geschrieben wurde.
+3. **Gib einem anderen Eigentümer eine eigene Release-App.** Eine private App funktioniert nur für das Konto, dem sie gehört, also nimmt die Antwort die alte heraus, und bis es eine andere gibt, geht kein Release hinaus. Auf `main` legt `python3 .github/blueprint.py app register` eine an, und `app connect --key-file FILE` nimmt eine, die der Eigentümer schon hat, wie [die Anleitung](own-account.md#3-die-release-app-registrieren) zeigt.
+4. **Wende die Einstellungen an,** als Administrator auf `main`: `python3 .github/blueprint.py settings apply`, danach `checklist`.
+5. **Sag den Registries Bescheid.** PyPI und npm veröffentlichen nur aus dem Repository, das der Trusted Publisher nennt, also trage dort vor dem nächsten Release das neue ein. Die Images eines Containers gehen nach `ghcr.io` unter den neuen Eigentümer, und die alten bleiben beim alten.
 
 ## Ein Workflow lässt sich nicht starten (404)
 
@@ -157,6 +189,6 @@ Das öffnet einen Pull Request mit einem Commit, den GitHub signiert und der ans
 
 ## Wie verlasse ich den Blueprint?
 
-Lösche `.github/workflows/blueprint-update.yml`, und kein Update des Blueprints kommt mehr; der Rollout des Blueprints lässt ein Repository ohne Blueprint-Bot aus. Alles andere bleibt und funktioniert, wie es ist, denn es ist eine Datei deines Repositorys: die Workflows, die Prüfungen, die Einstellungen als Code mit `.github/blueprint.py` und die anderen Bots. Die Lizenz des Blueprints, [MIT No Attribution](https://github.com/Dennis-Otto/repo-blueprint/blob/main/LICENSE), verlangt nichts für das, was du behältst, nicht einmal einen Hinweis. Behalte `.copier-answers.yml`, wenn du vielleicht zurückkommst: `copier update` setzt bei dem Release an, das sie nennt.
+Lösche `.github/workflows/blueprint-update.yml`, und kein Update des Blueprints kommt mehr; der Rollout des Blueprints lässt ein Repository ohne Blueprint-Bot aus, und kein Pull Request hört mehr, dass eine Datei dem Blueprint gehört. Alles andere bleibt und funktioniert, wie es ist, denn es ist eine Datei deines Repositorys: die Workflows, die Prüfungen, die Einstellungen als Code mit `.github/blueprint.py` und die anderen Bots. Die Lizenz des Blueprints, [MIT No Attribution](https://github.com/Dennis-Otto/repo-blueprint/blob/main/LICENSE), verlangt nichts für das, was du behältst, nicht einmal einen Hinweis. Behalte `.copier-answers.yml`, wenn du vielleicht zurückkommst: `copier update` setzt bei dem Release an, das sie nennt.
 
 Um die Updates nur anzuhalten, statt den Blueprint zu verlassen, setze [`BLUEPRINT_AUTOMERGE`](reference/variables.md#blueprint_automerge) auf `off` und lass den Update-Pull-Request offen; ein neueres Release bringt ihn weiter.

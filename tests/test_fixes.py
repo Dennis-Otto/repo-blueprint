@@ -23,7 +23,7 @@ import pytest
 import workflow_steps
 from hypothesis import given
 from hypothesis import strategies as st
-from shared import in_a_repository
+from shared import in_a_repository, set_up_of
 from shell import BASH
 from workflow_steps import Answer, condition_of, step_in
 
@@ -486,7 +486,8 @@ def test_text_is_what_grep_takes_for_text() -> None:
 def check_the_text_files(root: Path) -> subprocess.CompletedProcess[str]:
     """The step Text files of scripts/check.sh, in the repository root."""
     check = (ROOT / "scripts/check.sh").read_text(encoding="utf-8")
-    write(root, "scripts/check.sh", check[: check.index('step "Diagrams"')])
+    step = check[check.index('step "Text files"') : check.index('step "Diagrams"')]
+    write(root, "scripts/check.sh", set_up_of(check) + step)
     environment = {
         name: value
         for name, value in os.environ.items()

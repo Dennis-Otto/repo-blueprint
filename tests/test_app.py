@@ -91,6 +91,11 @@ NAMING = [
     PUSH,
     "gh pr create --fill",
 ]
+# Between the update of Copier and the commit, the files that this repository deleted
+# go again; each command runs so, and --no-update prints NAMING.
+NEW_FILES = "git ls-files --others --exclude-standard -z"
+CONFLICTS = "git diff --name-only --diff-filter=U -z"
+NAMED_BY = [*NAMING[:3], NEW_FILES, CONFLICTS, *NAMING[3:]]
 PULL = "https://github.com/octo-org/demo/pull/7"
 INSTALL = "https://github.com/apps/octo-org-release-automation/installations/new"
 
@@ -276,7 +281,7 @@ def test_register_goes_from_the_manifest_to_the_pull_request_for_an_organization
     assert shell.stdin == {SECRET_SET: PEM}
     # The key is set first: it comes once, and the answers can be written again.
     start = shell.calls.index(EXCHANGE)
-    assert shell.calls[start:] == [EXCHANGE, SECRET_SET, *NAMING]
+    assert shell.calls[start:] == [EXCHANGE, SECRET_SET, *NAMED_BY]
     out = capsys.readouterr().out
     assert (
         "Registered octo-org-release-automation on octo-org: https://github.com/"
@@ -1023,6 +1028,33 @@ def key_file(folder: Path, text: str = PEM) -> Path:
     return path
 
 
+def test_a_conflict_of_the_answers_reaches_no_commit(copy: Path, shell: Shell) -> None:
+    shell.answers[CONFLICTS] = done("SECURITY.md\0")
+    with pytest.raises(AppError, match="a conflict in SECURITY") as error:
+        register(copy, run=shell, browser=Browser(), timeout=5)
+    assert str(error.value).endswith("\n".join(f"  {line}" for line in NAMING[3:]))
+    assert shell.stdin == {SECRET_SET: PEM}
+    assert shell.calls[-1] == CONFLICTS
+
+
+def test_a_deleted_file_of_the_sample_stays_out_of_the_pull_request(
+    copy: Path, shell: Shell, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Copier writes it anew with the answers that name the app, and git add --all
+    # would commit it again.
+    (copy / "fuzz.py").write_text("X = 1\n", encoding="utf-8")
+    shell.answers[NEW_FILES] = done("fuzz.py\0")
+    past = "git log -1 --diff-filter=D --format=%H -z -- ':(literal)fuzz.py'"
+    shell.answers[past] = done("a" * 40 + "\0")
+
+    register(copy, run=shell, browser=Browser(), timeout=5)
+
+    assert not (copy / "fuzz.py").exists()
+    out = capsys.readouterr().out
+    assert "left away, as this repository had deleted it: fuzz.py" in out
+    assert shell.calls.index(past) < shell.calls.index("git add --all")
+
+
 def test_connect_sets_the_key_and_names_the_app_from_the_command_line(
     copy: Path, shell: Shell, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -1039,7 +1071,7 @@ def test_connect_sets_the_key_and_names_the_app_from_the_command_line(
 
     assert connected == APP
     assert shell.stdin == {SECRET_SET: PEM}
-    assert shell.calls[shell.calls.index(SECRET_SET) :] == [SECRET_SET, *NAMING]
+    assert shell.calls[shell.calls.index(SECRET_SET) :] == [SECRET_SET, *NAMED_BY]
     # An app that exists registers nothing, so its owner is no question.
     assert "gh api users/octo-org" not in shell.calls
     captured = capsys.readouterr()

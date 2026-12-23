@@ -17,6 +17,7 @@ import workflow_steps
 from shared import (
     BY_HAND,
     in_a_repository,
+    set_up_of,
 )
 from shell import BASH
 from workflow_steps import (
@@ -1114,11 +1115,7 @@ def test_the_app_gets_a_file_of_its_own_for_the_key_of_its_screen(
     # ends as the app did.
     check = (projects["electron-app"] / "scripts/check.sh").read_text(encoding="utf-8")
     start = check.index('step "App"')
-    script = (
-        check[: check.index('step "Text files"')]
-        + check[start : check.index('\nstep "', start)]
-        + "\n"
-    )
+    script = set_up_of(check) + check[start : check.index('\nstep "', start)] + "\n"
     repository = tmp_path / "repository"
     subprocess.run(["git", "init", "--quiet", str(repository)], check=True)
     stubs = tmp_path / "stubs"

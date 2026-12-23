@@ -1,5 +1,5 @@
 ---
-description: "Answers to the common questions about Repo Blueprint: your own account or organization, the AI of the issue assistant, updates that merge themselves, private repositories and the cost of Actions, the files a project may change, and how to leave the blueprint."
+description: "Answers to the common questions about Repo Blueprint: your own account or organization, the AI of the issue assistant, updates that merge themselves, private repositories and the cost of Actions, the files a project may change, a second maintainer, another name or owner of the repository, and how to leave the blueprint."
 ---
 
 # Questions and answers
@@ -37,13 +37,13 @@ What a workflow does with the token that GitHub gives it, `GITHUB_TOKEN`, starts
 
 ## How do I switch the AI of the issue assistant off?
 
-Change the answer [`issue_assistant_ai`](reference/questions.md#issue_assistant_ai) [on a branch and merge the update in a pull request](#how-do-i-change-an-answer-later):
+Change the answer [`issue_assistant_ai`](reference/questions.md#issue_assistant_ai) and merge [the pull request](#how-do-i-change-an-answer-later) that the command opens:
 
 ```sh
-uvx --from copier==9.19.1 copier update --defaults --vcs-ref=:current: --data issue_assistant_ai=false
+python3 .github/blueprint.py answer issue_assistant_ai=false
 ```
 
-The settings bot then sets the variable [`ISSUE_ASSISTANT_AI`](reference/variables.md#issue_assistant_ai) to `off`, the environment `issue-assistant` asks for no secret, and `SUPPORT.md` tells reporters that no AI reads their issues. Labels, reminders, closing with the release and the commands of the maintainer work as before. Deleting the secret `CLAUDE_CODE_OAUTH_TOKEN` stops the AI at once as well, but the checklist then asks for it again. `--data issue_assistant_ai=true` turns the AI on later. The README is yours, so the update leaves the badge of the issue assistant in it: take out its line `[![issues: triaged by issue assistant](…)](https://dennis-otto.github.io/issue-assistant/)` by hand, and copy it back from the [README of the issue assistant](https://github.com/Dennis-Otto/issue-assistant#show-that-you-use-it) when you turn the AI on again.
+The settings bot then sets the variable [`ISSUE_ASSISTANT_AI`](reference/variables.md#issue_assistant_ai) to `off`, the environment `issue-assistant` asks for no secret, and `SUPPORT.md` tells reporters that no AI reads their issues. Labels, reminders, closing with the release and the commands of the maintainer work as before. Deleting the secret `CLAUDE_CODE_OAUTH_TOKEN` stops the AI at once as well, but the checklist then asks for it again. `issue_assistant_ai=true` turns the AI on later. The README is yours, so the update leaves the badge of the issue assistant in it: take out its line `[![issues: triaged by issue assistant](…)](https://dennis-otto.github.io/issue-assistant/)` by hand, and copy it back from the [README of the issue assistant](https://github.com/Dennis-Otto/issue-assistant#show-that-you-use-it) when you turn the AI on again.
 
 ## How do I stop the updates of the blueprint from merging themselves?
 
@@ -108,7 +108,7 @@ So that updates rarely conflict, a project adds its own beside the blueprint's f
 - **Your words in a page of the blueprint,** between the two marked lines of a part of it:
   - your requirements, checks, website and releases at the end of `## Requirements for changes`, in `## Checks`, at the end of `## Website` and in `## Releases` in `CONTRIBUTING.md`
   - your support and your issues below the first paragraphs and above the list of `SUPPORT.md`
-  - your security in `SECURITY.md` and your decisions in `GOVERNANCE.md`
+  - your security in `SECURITY.md`, and [further maintainers](#how-do-i-maintain-the-repository-with-a-second-person) and your decisions in `GOVERNANCE.md`
 - **Files that only you ignore:** between the two marked lines of `.gitignore`.
 - **A finding of zizmor that you accept:** at the line of its workflow, with `# zizmor: ignore[<audit>]` and the reason, never in `.github/zizmor.yml`.
 
@@ -118,7 +118,26 @@ A pull request hears about this when it happens. The check *lint* annotates each
 
 ## How do I change an answer later?
 
-Run the update with the new answer on a branch and merge it in a pull request, as `app register` does in [step 3 of the walkthrough](own-account.md#3-register-the-release-app), because the rules of `main` refuse a direct push. With the Copier of the quick start, such as for the topics:
+With one command in the folder of the repository, such as for the topics:
+
+```sh
+python3 .github/blueprint.py answer 'topics=python, pypi, cli'
+```
+
+It opens a pull request with the change and brings you back to your branch; merge it once its checks are green. The settings bot then applies what the answer changes in `.github/repository.toml`, such as a variable or the topics.
+
+- **What stays:** every other answer, and the release of the blueprint that the repository is on. A file of the project that you deleted, such as one of the sample code, stays deleted.
+- **What it needs:** uv, pipx or a Copier of your own, GitHub CLI, and a key that signs your commits, as [the troubleshooting](troubleshooting.md#a-commit-has-no-verified-signature) sets it up. It checks them first and changes nothing while one is missing.
+- **A conflict** stops it before the commit, and it names the files and the commands that are left.
+- **On Windows,** Copier fails with `[WinError 206]` in a large repository, with some 600 files of its own or more: run the command in WSL 2 then, in a clone there.
+- **Several answers at once** go into one pull request, each as `name=value`; [the reference](reference/questions.md) explains the names.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/diagrams/how-an-answer-changes.dark.svg">
+  <img src="images/diagrams/how-an-answer-changes.svg" alt="How an answer changes: You run python3 .github/blueprint.py answer with the new answer, such as the topics or, after a move, the owner. The command checks what it needs, starts a branch at the main of GitHub and has Copier update the repository on the release that it is on. Then it does what a person would have to see in the diff: a file of the sample that you deleted stays deleted, your code stays when the sample goes, and the addresses in your files follow another owner or name. A conflict stops it before the commit, with the files and the commands that are left. Otherwise it commits, signed, pushes and opens the pull request. You merge it once its checks are green, and the settings bot applies what the answer changes in the settings.">
+</picture>
+
+`--dry-run` shows the commands that it runs. By hand, or on a release of the blueprint that has no `answer` yet, they are:
 
 ```sh
 git fetch origin main
@@ -130,20 +149,33 @@ git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push --
 gh pr create --fill
 ```
 
-With pipx in place of uv, the Copier line starts `pipx run --spec copier==9.19.1 copier update`, and with a Copier of your own, `copier update`. The first two lines start the branch from the current `main` of GitHub, also when an earlier change left its branch behind.
-
-`--vcs-ref=:current:` keeps the release of the blueprint that the repository is on, and `--defaults` takes every other answer from `.copier-answers.yml`. The push goes through GitHub CLI, whose sign-in may change workflows. The rules of `main` also ask for a signature on every commit: turn `commit.gpgsign` on or add `--gpg-sign` to the commit, with a key as [the troubleshooting](troubleshooting.md#a-commit-has-no-verified-signature) sets it up, and the check *signed commits* names a commit without one and how to sign it again. The settings bot applies what the answer changes in `.github/repository.toml`, such as a variable or the topics, after the merge.
+With pipx in place of uv, the Copier line starts `pipx run --spec copier==9.19.1 copier update`, and with a Copier of your own, `copier update`. Copier writes the files of the sample that you deleted anew, so look at `git status` before `git add` and delete them again. Without `commit.gpgsign`, add `--gpg-sign` to the commit.
 
 ## My code replaced the sample: how do I stop the updates from treating it as the sample?
 
-Answer no to [`sample_code`](reference/questions.md#sample_code), and take back what the update deletes. The update deletes each file that only the sample renders, such as `docs/index.md` and `src/` of your own, because the new answer no longer renders them, so the second command restores them from the last commit:
+Answer no to [`sample_code`](reference/questions.md#sample_code), and merge the pull request:
 
 ```sh
-uvx --from copier==9.19.1 copier update --defaults --vcs-ref=:current: --data sample_code=false
-git diff --name-only --diff-filter=D -z | xargs -0 git restore --
+python3 .github/blueprint.py answer sample_code=false
 ```
 
-Check that `git status` then lists only `.copier-answers.yml` and the pages that speak of the sample, such as `CONTRIBUTING.md`, and commit them. From then on the files are yours alone, and no update of the blueprint touches them.
+Copier deletes each file that only the sample brought, such as `docs/index.md` and your own code in `src/`, because the new answer no longer renders it, and the command takes each one back. The pull request changes only `.copier-answers.yml` and the pages that speak of the sample, such as `CONTRIBUTING.md`. From then on the files are yours alone, and no update of the blueprint touches them.
+
+## How do I maintain the repository with a second person?
+
+1. **Invite them** on GitHub, under *Settings → Collaborators*, after the review that `GOVERNANCE.md` of your repository asks for. In the repository of a personal account, a collaborator pushes branches, reviews and merges, and only you change the settings and the secrets. An organization gives a role of your choice, up to administrator.
+2. **Name them** in `GOVERNANCE.md`, between the two marked lines below the table of the maintainers, which every update keeps, such as `- **[@octocat](https://github.com/octocat)**, maintainer: reviews and merges`.
+3. **Ask for each other's review,** if you want one, with `required_approvals = 1` under `[branch]` of `.github/repository.project.toml`. Every pull request of a person then waits for the approval of another one, also while that one is away; those of the bots merge without it, as [the settings](features/settings.md) say.
+
+## How do I rename the repository, or move it to another owner?
+
+GitHub leads links and git from the old address to the new one, but not the visitors of the website on GitHub Pages, and the settings, the badges and the release app still belong to the old one.
+
+1. **Rename or transfer it** on GitHub, under *Settings → General*, and point your clone at it: `git remote set-url origin https://github.com/NEW-OWNER/NEW-NAME.git`.
+2. **Change the answers** and merge the pull request: `python3 .github/blueprint.py answer owner=NEW-OWNER` for another owner, `project_slug=NEW-NAME` for another name, or both at once. The pull request also moves the address of the website, and that of the repository in your own files, such as the badges of the README; the changelog stays as it was written.
+3. **Give another owner a release app of their own.** A private app works only for the account that owns it, so the answer takes the old one out, and no release goes out until there is another. On `main`, `python3 .github/blueprint.py app register` makes one, and `app connect --key-file FILE` takes one that the owner has already, as [the walkthrough](own-account.md#3-register-the-release-app) shows.
+4. **Apply the settings** as an administrator, on `main`: `python3 .github/blueprint.py settings apply`, then `checklist`.
+5. **Tell the registries.** PyPI and npm publish only from the repository that the trusted publisher names, so add the new one there before the next release. The images of a container go to `ghcr.io` under the new owner, and the old ones stay with the old one.
 
 ## A workflow of mine can't be started (404)
 
@@ -157,6 +189,6 @@ It opens a pull request with one commit that GitHub signs, which adds a comment 
 
 ## How do I leave the blueprint?
 
-Delete `.github/workflows/blueprint-update.yml`, and no update of the blueprint comes any more; the Rollout of the blueprint leaves a repository without the blueprint bot out. Everything else stays and works as it is, since it is a file of your repository: the workflows, the checks, the settings as code with `.github/blueprint.py` and the other bots. The license of the blueprint, [MIT No Attribution](https://github.com/Dennis-Otto/repo-blueprint/blob/main/LICENSE), asks nothing of what you keep, not even a notice. Keep `.copier-answers.yml` if you might come back: `copier update` starts from the release that it names.
+Delete `.github/workflows/blueprint-update.yml`, and no update of the blueprint comes any more; the Rollout of the blueprint leaves a repository without the blueprint bot out, and no pull request hears any more that a file belongs to the blueprint. Everything else stays and works as it is, since it is a file of your repository: the workflows, the checks, the settings as code with `.github/blueprint.py` and the other bots. The license of the blueprint, [MIT No Attribution](https://github.com/Dennis-Otto/repo-blueprint/blob/main/LICENSE), asks nothing of what you keep, not even a notice. Keep `.copier-answers.yml` if you might come back: `copier update` starts from the release that it names.
 
 To pause the updates rather than leave, set [`BLUEPRINT_AUTOMERGE`](reference/variables.md#blueprint_automerge) to `off` and leave the update pull request open; a newer release moves it on.

@@ -20,6 +20,7 @@ import pytest
 import workflow_steps
 from shared import (
     load_yaml,
+    set_up_of,
 )
 from shell import BASH
 from workflow_steps import (
@@ -487,7 +488,7 @@ def test_the_markdown_step_fails_on_a_finding(
     projects: dict[str, Path], tmp_path: Path
 ) -> None:
     check = (projects["generic"] / "scripts/check.sh").read_text(encoding="utf-8")
-    script = check[: check.index('step "Text files"')] + markdown_step(check)
+    script = set_up_of(check) + markdown_step(check)
     repository, stubs, calls = markdownlint_in(tmp_path)
     subprocess.run(["git", "init", "--quiet", str(repository)], check=True)
     without = path_without(tmp_path / "bin", "node", "npx", "docker")

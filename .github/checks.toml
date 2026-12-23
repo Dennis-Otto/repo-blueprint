@@ -1322,6 +1322,20 @@ request."""
 
 # ---------------------------------------------------------------- the steps of scripts/check.sh
 
+[step.Tools]
+rerun = false
+problem = """The checks stopped before the first of them: this machine lacks a tool that
+they can't do without, or has one that is too old, such as Ruff and mypy of a Python
+project, the packages of `package-lock.json` or `composer.lock`, or the Node of `.nvmrc`.
+The log names it, with the commands that set it up."""
+why = """The checks run the same tools as the CI, in the versions of the lock files of the
+repository, so that what passes here passes there."""
+fix = """Run the commands that the log names, once, and the checks again. The dev
+container of `.devcontainer/` has everything, in VS Code, in GitHub Codespaces or with
+the command line of dev containers."""
+docs = "CONTRIBUTING.md#checks"
+autofix = """What a machine lacks, only the person who uses it can install."""
+
 [step."Text files"]
 rerun = false
 problem = """A text file has CRLF line endings, a line with trailing whitespace, no
@@ -1721,7 +1735,10 @@ without type hints; the log names each line, and in the CI each one is an annota
 its line."""
 why = """Type hints catch a whole class of bugs before the code runs, and tell the next
 reader what a function takes and gives."""
-fix = """Fix each line that mypy names, and add the type hints that it asks for:"""
+fix = """For `Cannot find implementation or library stub for module named …`, the
+package isn't installed here: a new dependency goes into the list of the tools as well,
+such as `requirements-dev.in`, as *A new dependency* in CONTRIBUTING.md shows. Fix each
+other line that mypy names, and add the type hints that it asks for:"""
 commands = ["mypy"]
 docs = "CONTRIBUTING.md#coding-standards"
 autofix = """Only a person knows which type is right."""
@@ -1931,12 +1948,17 @@ rerun = true
 problem = """`package-lock.json` no longer locks what `package.json` asks for, as after a
 change of `package.json` by hand: it lacks a package, or locks one in a version
 outside the range of `package.json`. `npm ci --ignore-scripts` stops at such a lock
-file, and the log names each package."""
+file, and the log names each package. Or `node_modules` lacks a package of the lock file,
+which the log names with `add`: a pull moved the lock file since the last install, or the
+download of an optional package failed, such as that of the compiler of TypeScript for
+this system, which npm passes over without a word."""
 why = """The CI, the release and every machine install exactly what the lock file locks,
 so that every install is the same; npm can't install from a lock file that
 `package.json` no longer agrees with."""
-fix = """Lock the packages of `package.json` again, which keeps every other package at
-its version, and commit `package-lock.json`:"""
+fix = """For a package that `node_modules` lacks, install the packages again with
+`npm ci --ignore-scripts`; in the CI, the job usually passes when it runs again. Otherwise
+lock the packages of `package.json` again, which keeps every other package at its version,
+and commit `package-lock.json`:"""
 commands = ["npm install --package-lock-only --ignore-scripts"]
 docs = "CONTRIBUTING.md#checks"
 # Only for a lock file that npm refuses, which the dry run of its clean install finds

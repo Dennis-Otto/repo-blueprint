@@ -31,7 +31,6 @@
         "/^docs/own-account(\\.de)?\\.md$/",
         "/^docs/faq(\\.de)?\\.md$/",
         "/^docs/guide(\\.de)?\\.md$/",
-        "/^docs/features/self-healing(\\.de)?\\.md$/",
         "/^docs/reference/questions\\.md$/",
         "/^reference\\.py$/",
         "/^blueprint/checklist\\.py$/",

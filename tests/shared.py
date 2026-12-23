@@ -103,6 +103,12 @@ def in_a_repository(name: str) -> str:
     )
 
 
+def set_up_of(check: str) -> str:
+    """The set-up of scripts/check.sh: all of it before its first step, which only a
+    kind of project with tools of its own begins with the step Tools."""
+    return check[: check.index('\nstep "') + 1]
+
+
 def without_the_version(arguments: Sequence[str]) -> list[str]:
     """The command as the simulated shells of the tests write it down: a call of gh api
     without the version of the API that it asks for at its end, and a call that
