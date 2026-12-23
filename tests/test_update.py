@@ -39,7 +39,9 @@ from blueprint.update import (
     Release,
     Update,
     answered_release,
+    curated,
     describe,
+    leave_deleted,
     lost_modes,
     mode_command,
     releases_between,
@@ -348,6 +350,7 @@ class FakeGitHub:
                 "sha": sha,
                 "author": {"login": self.authors[sha]} if sha in self.authors else None,
                 "parents": [{"sha": parent} for parent in parents],
+                "commit": {"message": self.git("show", "-s", "--format=%B", sha)},
             }
             for sha, *parents in (line.split() for line in lines)
         ]
@@ -1053,6 +1056,123 @@ def test_conflicts_never_merge_when_the_bot_stops_after_the_move(
     assert github.pulls[1]["auto_merge"] is None
 
 
+def bot_commit(github: FakeGitHub, files: Mapping[str, str], message: str) -> str:
+    """A commit of another bot of the release app on the branch of the update."""
+    head = github.refs[BRANCH]
+
+    def apply() -> None:
+        for name, content in files.items():
+            sha = github.git("hash-object", "-w", "--stdin", data=content.encode())
+            github.git("update-index", "--add", "--cacheinfo", f"100644,{sha},{name}")
+
+    commit = github.make_commit(github.write_tree(head, apply), [head], message)
+    github.refs[BRANCH] = commit
+    return commit
+
+
+def test_a_later_run_keeps_the_commits_of_the_other_bots(github: FakeGitHub) -> None:
+    # A release that waits for a person, on which the fix bot and the diagram bot
+    # committed: the weekly run made it anew, the checks failed again, and the bots
+    # committed once more.
+    stage(github.root, "v1.1.0", {"README.md": "# Demo, updated\n"})
+    run(github, automerge=False)
+    bot_commit(github, {"docs/merging.md": "Moved\n"}, "style: fix it")
+    # Main moves on, and the branch bot brings it into the branch.
+    fresh_checkout(github, {"src/app.py": "print(1)\n"})
+    merge_main(github, APP)
+    head = bot_commit(github, {"docs/a.svg": "<svg/>\n"}, "docs: draw the diagrams")
+    stage(github.root, "v1.1.0", {"README.md": "# Demo, updated\n"})
+
+    assert run(github, automerge=False) == (
+        "Kept #1: the blueprint's v1.0.0 to v1.1.0."
+    )
+
+    assert github.refs[BRANCH] == head
+
+
+@pytest.mark.parametrize(
+    ("release", "files", "title"),
+    [
+        # A newer release.
+        ("v1.2.0", {"README.md": "# Demo, updated\n"}, ""),
+        # The same release with another change, as after one of main.
+        (
+            "v1.1.0",
+            {"README.md": "# Demo, updated\n", "src/app.py": "print(1)\n"},
+            "",
+        ),
+        # A branch that began with another commit.
+        ("v1.1.0", {"README.md": "# Demo, updated\n"}, "style: fix it"),
+    ],
+)
+def test_a_later_run_makes_any_other_update_anew(
+    github: FakeGitHub, release: str, files: dict[str, str | bytes | None], title: str
+) -> None:
+    stage(github.root, "v1.1.0", {"README.md": "# Demo, updated\n"})
+    run(github)
+    if title:
+        first = github.git("rev-parse", f"{github.refs[BRANCH]}^{{tree}}")
+        github.refs[BRANCH] = github.make_commit(first, [github.refs["main"]], title)
+    head = bot_commit(github, {"docs/merging.md": "Moved\n"}, "style: fix it")
+    fresh_checkout(github)
+    stage(github.root, release, files)
+
+    assert run(github).startswith("Moved on #1: ")
+
+    assert github.refs[BRANCH] != head
+    assert (
+        github.git("show", f"{github.refs[BRANCH]}:docs/merging.md") == "<<<<<<< ours"
+    )
+
+
+def test_a_commit_of_a_bot_that_the_checkout_lacks_makes_the_update_anew(
+    github: FakeGitHub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stage(github.root, "v1.1.0", {"README.md": "# Demo, updated\n"})
+    run(github)
+    bot_commit(github, {"docs/merging.md": "Moved\n"}, "style: fix it")
+    fresh_checkout(github)
+    stage(github.root, "v1.1.0", {"README.md": "# Demo, updated\n"})
+
+    def lacks(root: Path, before: str, after: str) -> set[str]:
+        raise OSError(f"git diff-tree: bad object {after}")
+
+    monkeypatch.setattr(blueprint.update, "changed_paths", lacks)
+
+    assert run(github).startswith("Moved on #1: ")
+
+
+# --------------------------------------------------------------------------- deleted files
+
+
+def test_a_file_that_the_repository_deleted_stays_deleted(github: FakeGitHub) -> None:
+    # A sample of the template with a name that Git could take for a pattern, which
+    # the project deleted: copier update writes a file of _skip_if_exists anew.
+    sample = {"src/greet.ts": "greet\n", "src/[a].ts": "a\n"}
+    write(rendered(github.root), sample)
+    stage(github.root, "v1.1.0", {**sample, "src/new.ts": "new\n"})
+
+    assert run(github) == (
+        "Opened #1: the blueprint's v1.0.0 to v1.1.0.\n"
+        "The update left these files of the project away, which this repository had"
+        " deleted:\n- `src/[a].ts`\n- `src/greet.ts`"
+    )
+
+    files = tree(github.root, github.refs[BRANCH])
+    assert "src/new.ts" in files
+    assert not files.keys() & sample.keys()
+    assert "greet.ts" not in github.pulls[1]["body"]
+    assert not (github.root / "src/greet.ts").exists()
+
+
+def test_without_the_rendering_a_new_file_comes(github: FakeGitHub) -> None:
+    stage(github.root, "v1.1.0", {"src/greet.ts": "greet\n"})
+
+    assert run(github, with_rendering=False).endswith("v1.0.0 to v1.1.0.")
+
+    assert "src/greet.ts" in tree(github.root, github.refs[BRANCH])
+
+
 # --------------------------------------------------------------------------- dropped changes
 
 LOGO = b"\x89PNG\r\n\x1a\n\x00\x01"
@@ -1608,6 +1728,55 @@ def test_copier_takes_these_files_from_the_release_and_the_bot_tells(
     assert update.waits is changed
 
 
+def test_copier_writes_a_deleted_file_of_the_project_anew_and_the_bot_takes_it_out(
+    tmp_path: Path,
+) -> None:
+    # As the update to v1.33.0 brought back the sample code that a project had
+    # deleted, with the version of Copier that the workflow runs.
+    template = tmp_path / "template"
+    git(template.parent, "init", "--quiet", "--initial-branch=main", template.name)
+    write(
+        template,
+        {
+            "copier.yml": (
+                "_answers_file: .copier-answers.yml\n_skip_if_exists: [/src]\n"
+            ),
+            "{{ _copier_conf.answers_file }}.jinja": (
+                "{{ _copier_answers|to_nice_yaml }}"
+            ),
+            "both.txt": "a\n",
+            "blueprint.txt": "b\n",
+            "src/greet.ts": "greet\n",
+        },
+    )
+    git(template, "add", "--all")
+    git(template, "commit", "--quiet", "-m", "1")
+    git(template, "tag", "v1.0.0")
+    write(template, {"both.txt": "a2\n", "src/new.ts": "new\n"})
+    git(template, "add", "--all")
+    git(template, "commit", "--quiet", "-m", "2")
+    git(template, "tag", "v2.0.0")
+    project = tmp_path / "project"
+    copier(tmp_path, "copy", "--vcs-ref", "v1.0.0", template.as_posix(), project.name)
+    git(project, "init", "--quiet", "--initial-branch=main")
+    write(project, {"src/greet.ts": None, "blueprint.txt": None})
+    git(project, "add", "--all")
+    git(project, "commit", "--quiet", "-m", "The start, without the sample")
+    before = tmp_path / "rendered"
+    before.mkdir()
+    (before / ANSWERS).write_bytes((project / ANSWERS).read_bytes())
+    copier(before, "recopy", "--overwrite", "--vcs-ref", "v1.0.0", ".")
+    copier(project, "update", "--conflict", "inline", "--vcs-ref", "v2.0.0", ".")
+    git(project, "add", "--all")
+    brought = {change.path for change in Update.read(project, rendered=before).changes}
+    assert brought == {ANSWERS, "both.txt", "src/greet.ts", "src/new.ts"}
+
+    assert leave_deleted(project, before) == ("src/greet.ts",)
+
+    update = Update.read(project, rendered=before)
+    assert {change.path for change in update.changes} == brought - {"src/greet.ts"}
+
+
 @pytest.mark.parametrize("between", [4, 2])
 def test_copier_leaves_a_conflict_of_a_pin_that_the_bot_resolves(
     tmp_path: Path, between: int
@@ -2142,6 +2311,18 @@ def an_update(changes: int = 1, conflicts: Sequence[str] = ()) -> Update:
 
 def a_release(tag: str, notes: str) -> Release:
     return Release(tag, f"https://github.com/{SOURCE}/releases/tag/{tag}", "", notes)
+
+
+def test_a_block_of_code_in_the_notes_ends_at_its_own_fence() -> None:
+    notes = (
+        "````md\n```sh\n# One, for @someone\n```\n````\n\n"
+        "~~~\n```\n# Two\n~~~ sh\n# Three\n~~~~\n# Four\n```a``` #5\n"
+    )
+
+    # What stands outside of the blocks moves a level down, and code stays as it is.
+    assert curated(notes, SOURCE) == notes.rstrip("\n").replace(
+        "# Four", "## Four"
+    ).replace("#5", f"{SOURCE}#5")
 
 
 def test_notes_too_long_for_the_description_become_links() -> None:

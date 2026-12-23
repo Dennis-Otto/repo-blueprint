@@ -237,6 +237,36 @@ def test_a_conflict_of_a_pin_resolves_to_the_higher_version_as_the_bot_does(
     ) in run.summary
 
 
+def test_a_file_that_the_repository_deleted_stays_deleted_as_with_the_bot(
+    blueprint: Path, remote: Path, run: Run
+) -> None:
+    # Copier writes a file of _skip_if_exists anew whenever it is missing, and the
+    # blueprint bot takes it out again.
+    readme = "_skip_if_exists: [/README.md]\n"
+    head = commit(blueprint, {"copier.yml": FILES["copier.yml"] + readme})
+    commit(remote / "Dennis-Otto" / "demo", {"README.md": None})
+
+    assert run("--head", head) == 0
+
+    assert "`README.md`" not in run.summary
+    assert "| Conflicts | Checks |" in run.summary
+
+
+def test_a_version_that_no_longer_renders_fails(
+    remote: Path, run: Run, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project = remote / "Dennis-Otto" / "demo"
+    text = (project / ".copier-answers.yml").read_text(encoding="utf-8")
+    gone = text.replace("_commit: v1.0.0", "_commit: v0.9.0")
+    commit(project, {".copier-answers.yml": gone})
+
+    assert run() == 1
+
+    assert "Dennis-Otto/demo could not be rendered at v0.9.0: " in (
+        capsys.readouterr().out
+    )
+
+
 def test_a_conflict_in_a_page_fails(
     blueprint: Path, run: Run, capsys: pytest.CaptureFixture[str]
 ) -> None:

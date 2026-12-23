@@ -269,13 +269,13 @@ What the workflows say of it:
 - [`APPSTORE_TOKEN`](#appstore_token): The API token of the account of the Nextcloud App Store, with which the release submits the signed package and the workflow *Register app* registers the id of the app.
 - [`APP_PRIVATE_KEY`](#app_private_key): The private key of the certificate of a Nextcloud app, with which the release signs the package for the App Store and the workflow *Register app* proves the id of the app.
 - [`CLAUDE_CODE_OAUTH_TOKEN`](#claude_code_oauth_token): The token of a Claude subscription, which `claude setup-token` of Claude Code creates, with which the issue assistant analyzes each new issue with Claude.
-- [`COPILOT_GITHUB_TOKEN`](#copilot_github_token): A fine-grained token of GitHub with the permission *Copilot Requests* alone and no access to repositories, with which the issue assistant analyzes each new issue with Copilot, once `name` under `[engine]` of `.github/issue-assistant/config.toml` is `copilot`.
+- [`COPILOT_GITHUB_TOKEN`](#copilot_github_token): A fine-grained token of GitHub with the permission *Copilot Requests* alone and no access to repositories, with which the issue assistant analyzes each new issue with Copilot, once `name` under `[engine]` of `.github/issue-assistant/config.toml` is `copilot` and `.github/egress-firewall.yaml` allows its hosts, which the check *lint* names.
 - [`CWS_CLIENT_ID`](#cws_client_id): The client ID of the OAuth client of a Google Cloud project, with which the workflow *Chrome Web Store* of a Chrome extension signs in with the refresh token, until the sign-in without a stored secret is set up.
 - [`CWS_CLIENT_SECRET`](#cws_client_secret): The client secret of the same OAuth client, a secret of the environment `chrome-web-store` for the sign-in with the refresh token.
 - [`CWS_REFRESH_TOKEN`](#cws_refresh_token): The refresh token of the developer account, with the scope of the Chrome Web Store, a secret of the environment `chrome-web-store` for the sign-in with the refresh token.
-- [`GEMINI_API_KEY`](#gemini_api_key): An API key of Google AI Studio, with which the issue assistant analyzes each new issue with Gemini, once `name` under `[engine]` of `.github/issue-assistant/config.toml` is `gemini`; free within the daily limits of the free tier of the Gemini API.
+- [`GEMINI_API_KEY`](#gemini_api_key): An API key of Google AI Studio, with which the issue assistant analyzes each new issue with Gemini, once `name` under `[engine]` of `.github/issue-assistant/config.toml` is `gemini` and `.github/egress-firewall.yaml` allows its host, which the check *lint* names; free within the daily limits of the free tier of the Gemini API.
 - [`GITHUB_TOKEN`](#github_token): The token that GitHub gives every run of a workflow, for its repository alone and with the permissions that its `permissions:` grant.
-- [`OPENAI_API_KEY`](#openai_api_key): An API key of OpenAI, with which the issue assistant analyzes each new issue with Codex, once `name` under `[engine]` of `.github/issue-assistant/config.toml` is `codex`, at the prices of OpenAI's API.
+- [`OPENAI_API_KEY`](#openai_api_key): An API key of OpenAI, with which the issue assistant analyzes each new issue with Codex, once `name` under `[engine]` of `.github/issue-assistant/config.toml` is `codex` and `.github/egress-firewall.yaml` allows its host, which the check *lint* names; at the prices of OpenAI's API.
 - [`RELEASE_AUTOMATION_PRIVATE_KEY`](#release_automation_private_key): The private key of the release app, which `app register` sets without a file.
 - [`SETTINGS_APP_PRIVATE_KEY`](#settings_app_private_key): The private key of the settings app, the file that its settings page generates.
 
@@ -309,7 +309,7 @@ The token of a Claude subscription, which `claude setup-token` of Claude Code cr
 
 ### `COPILOT_GITHUB_TOKEN`
 
-A fine-grained token of GitHub with the permission *Copilot Requests* alone and no access to repositories, with which the issue assistant analyzes each new issue with Copilot, once `name` under `[engine]` of `.github/issue-assistant/config.toml` is `copilot`. It counts the premium requests of the Copilot plan of the token's owner.
+A fine-grained token of GitHub with the permission *Copilot Requests* alone and no access to repositories, with which the issue assistant analyzes each new issue with Copilot, once `name` under `[engine]` of `.github/issue-assistant/config.toml` is `copilot` and `.github/egress-firewall.yaml` allows its hosts, which the check *lint* names. It counts the premium requests of the Copilot plan of the token's owner.
 
 - **Set by:** you, as a secret of the environment `issue-assistant`, which only `main` may use: `gh secret set COPILOT_GITHUB_TOKEN --env issue-assistant`
 - **Read by:** [`issue-assistant.yml`](https://github.com/Dennis-Otto/repo-blueprint/blob/main/.github/workflows/issue-assistant.yml) (Issue assistant, every repository)
@@ -337,7 +337,7 @@ The refresh token of the developer account, with the scope of the Chrome Web Sto
 
 ### `GEMINI_API_KEY`
 
-An API key of Google AI Studio, with which the issue assistant analyzes each new issue with Gemini, once `name` under `[engine]` of `.github/issue-assistant/config.toml` is `gemini`; free within the daily limits of the free tier of the Gemini API.
+An API key of Google AI Studio, with which the issue assistant analyzes each new issue with Gemini, once `name` under `[engine]` of `.github/issue-assistant/config.toml` is `gemini` and `.github/egress-firewall.yaml` allows its host, which the check *lint* names; free within the daily limits of the free tier of the Gemini API.
 
 - **Set by:** you, as a secret of the environment `issue-assistant`, which only `main` may use: `gh secret set GEMINI_API_KEY --env issue-assistant`
 - **Read by:** [`issue-assistant.yml`](https://github.com/Dennis-Otto/repo-blueprint/blob/main/.github/workflows/issue-assistant.yml) (Issue assistant, every repository)
@@ -355,7 +355,7 @@ What the workflows say of it:
 
 ### `OPENAI_API_KEY`
 
-An API key of OpenAI, with which the issue assistant analyzes each new issue with Codex, once `name` under `[engine]` of `.github/issue-assistant/config.toml` is `codex`, at the prices of OpenAI's API.
+An API key of OpenAI, with which the issue assistant analyzes each new issue with Codex, once `name` under `[engine]` of `.github/issue-assistant/config.toml` is `codex` and `.github/egress-firewall.yaml` allows its host, which the check *lint* names; at the prices of OpenAI's API.
 
 - **Set by:** you, as a secret of the environment `issue-assistant`, which only `main` may use: `gh secret set OPENAI_API_KEY --env issue-assistant`
 - **Read by:** [`issue-assistant.yml`](https://github.com/Dennis-Otto/repo-blueprint/blob/main/.github/workflows/issue-assistant.yml) (Issue assistant, every repository)

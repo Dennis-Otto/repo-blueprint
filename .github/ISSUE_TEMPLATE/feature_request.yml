@@ -18,6 +18,11 @@ body:
     attributes:
       label: Area
       options:
+        - Template and questions
+        - Workflows and bots
+        - Settings and checklist (blueprint.py)
+        - A kind of project (stack)
+        - Documentation
         - Other
   - type: textarea
     id: proposal

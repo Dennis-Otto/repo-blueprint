@@ -837,7 +837,7 @@ def test_a_new_record_with_the_next_free_number_fails_with_the_number_to_take(
     )
     assert lines[0] == f"docs/decisions: {finding}"
     assert lines[1] == (
-        "::error file=docs/decisions/README.md,title=Records of decisions::" + finding
+        "::error file=docs/decisions/0004-d.md,title=Records of decisions::" + finding
     )
     assert lines[2].startswith(
         "Another pull request took the number first, or a file is no record: a new "

@@ -754,7 +754,8 @@ def test_the_workflows_are_the_blueprints_own(
             # the comment that the template looks for.
             marker = (
                 "          # The languages of this repository; the blueprint sets them"
-                " for each kind of project.\n          languages: python, actions\n"
+                " for each kind of project.\n          languages: python,"
+                " javascript-typescript, actions\n"
             )
             assert source.count(marker) == 1
             source = source.replace(marker, f"          languages: {CODEQL[kind]}\n")
@@ -3477,7 +3478,22 @@ def test_the_blueprint_follows_its_own_template(tmp_path: Path) -> None:
                     f"python3 blueprint.py {command}",
                     f"python3 .github/blueprint.py {command}",
                 )
-        assert own == (project / name).read_text(encoding="utf-8"), name
+        rendered = (project / name).read_text(encoding="utf-8")
+        if name == ".github/ISSUE_TEMPLATE/feature_request.yml":
+            # A project adds its areas to both forms, so that an idea gets the label of
+            # its area as a bug does.
+            bug = load_yaml(
+                (ROOT / name).with_name("bug_report.yml").read_text("utf-8")
+            )
+            (areas,) = (
+                field["attributes"]["options"]
+                for field in bug["body"]
+                if field.get("id") == "area"
+            )
+            rendered = rendered.replace(
+                "        - Other\n", "".join(f"        - {area}\n" for area in areas)
+            )
+        assert own == rendered, name
 
 
 def as_an_action(security: str) -> str:
@@ -3837,6 +3853,8 @@ def test_the_lint_checks_the_code_of_the_blueprint_where_it_has_a_lock() -> None
     assert f"if [[ -f {biome} ]]; then" in found["run"]
 
 
+# In the copy of the mutation tests, Ruff finds more in the mutants of a function.
+@pytest.mark.mutation_unsafe
 @pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
 @pytest.mark.parametrize("finding", [False, True])
 def test_the_lint_checks_the_code_of_the_blueprint_with_its_ruff(
@@ -4887,6 +4905,7 @@ def test_the_biome_of_the_blueprint_passes_its_files(
         assert f"{path} format" in log, path
 
 
+@pytest.mark.mutation_unsafe
 @pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
 @pytest.mark.skipif(NPM is None, reason="the Biome of the blueprint installs with npm")
 @pytest.mark.parametrize("finding", [False, True])
@@ -12076,6 +12095,28 @@ def test_the_issue_assistant_shows_its_limits_of_the_ai_runs(
         }
 
 
+@pytest.mark.parametrize("kind", KINDS)
+def test_the_ai_reaches_the_hosts_of_its_own_engine_alone(
+    projects: dict[str, Path], kind: str
+) -> None:
+    # A host of another engine is open for nothing, and check of the issue assistant
+    # names it.
+    for root in (projects[kind], ROOT):
+        config = tomllib.loads(
+            (root / ".github/issue-assistant/config.toml").read_text(encoding="utf-8")
+        )
+        text = (root / ".github/egress-firewall.yaml").read_text(encoding="utf-8")
+        policy = load_yaml(text)
+        assert policy["mode"] == "enforce"
+        assert {"api.github.com", "api.anthropic.com"} <= set(policy["allow"])
+        assert set(re.findall(r"# Engine (\w+):", text)) == {config["engine"]["name"]}
+        assert not {
+            "api.openai.com",
+            "generativelanguage.googleapis.com",
+            "api.githubcopilot.com",
+        } & set(policy["allow"])
+
+
 def test_actionlint_knows_the_next_runner() -> None:
     # A project may test on it before the jobs move, as the Action test of the issue
     # assistant does in a matrix, and actionlint 1.7.12 doesn't know the label yet.
@@ -18630,7 +18671,7 @@ def test_a_template_stops_when_the_text_that_it_replaces_is_gone(
 
     assert rendered(workflow) == workflow.replace(
         "          # The languages of this repository; the blueprint sets them for each"
-        " kind of project.\n          languages: python, actions\n",
+        " kind of project.\n          languages: python, javascript-typescript, actions\n",
         "          languages: go, actions\n",
     )
     # A reworded comment of the blueprint's workflow: the template would have left the
@@ -20153,6 +20194,17 @@ def test_one_job_runs_codeql_for_every_language(
     pins = set(re.findall(r"uses: github/codeql-action/\w+(@\w+)", codeql))
     assert len(pins) == 1
     assert codeql.index("upload-sarif@") > codeql.index("analyze@")
+
+
+def test_codeql_reads_every_language_that_the_blueprint_brings() -> None:
+    # A new alert in the JavaScript of the blueprint stopped the update to 1.34.0 in the
+    # repositories whose CodeQL reads JavaScript, while that of the blueprint read none.
+    init = workflow_steps.step("codeql.yml", "codeql", "Initialize the analysis")
+    languages = init["with"]["languages"].split(", ")
+
+    assert list((ROOT / ".github").rglob("*.py"))
+    assert list((ROOT / ".github").rglob("*.mjs"))
+    assert languages == ["python", "javascript-typescript", "actions"]
 
 
 def test_the_pr_coach_reads_the_checks_and_runs_no_code_of_the_pull_request() -> None:

@@ -657,6 +657,28 @@ def test_the_annotation_keeps_its_title_and_lines() -> None:
     assert escape_property("a:b,c") == "a%3Ab%2Cc"
 
 
+def test_an_explanation_keeps_its_paragraphs_and_its_lists() -> None:
+    table = {
+        "title": "T",
+        "problem": "One\nline - not a list.",
+        "why": "W.",
+        "fix": "First,\nwrapped.\n\n- An item,\n  wrapped.\n- Another\n\n\nLast:\n",
+    }
+
+    entry = Entry.parse("check", "x", table, "c.toml")
+
+    assert entry.problem == "One line - not a list."
+    assert entry.fix == "First, wrapped.\n\n- An item, wrapped.\n- Another\n\nLast:"
+    # A comment shows the list, and so does the terminal, each line below the label.
+    assert (
+        "**How to fix it:** First, wrapped.\n\n- An item, wrapped.\n- Another\n\nLast:\n"
+    ) in summary(entry, step=False, url="")
+    assert plain(entry, step=False).endswith(
+        "  How to fix it: First, wrapped.\n\n  - An item, wrapped.\n  - Another\n\n"
+        "  Last:\n"
+    )
+
+
 def test_a_block_of_commands_that_its_lines_cannot_close() -> None:
     assert fence("sh", ["echo ```"]) == "````sh\necho ```\n````"
     assert fence("sh", ["echo"]) == "```sh\necho\n```"

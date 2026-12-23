@@ -298,7 +298,10 @@ def collect(
             continue
         row.pulls += 1
         row.conflicts += "merge-conflict" in labels
-        if (pull.get("head") or {}).get("ref") == UPDATE_BRANCH:
+        head = pull.get("head") or {}
+        # Not one of a fork, whose branch may have any name.
+        ours = (head.get("repo") or {}).get("full_name") == repo
+        if head.get("ref") == UPDATE_BRANCH and ours:
             row.update = update(api, repo, pull)
     files = workflow_files(api, repo)
     row.ci = ci_workflow(files)

@@ -15,8 +15,8 @@ workflow has verified the latest release, it takes the release over with this sc
 
 pinned prints each release that the workflows of the blueprint pin, as its commit and
 its tag. adopt runs install of the release, a checkout of its commit, in the root of
-the blueprint, takes over the firewall policy of its templates, moves every pin of the
-action to it, gives each workflow of the templates the file that renders it in every
+the blueprint, which writes the firewall policy anew too, moves every pin of the action
+to it, gives each workflow of the templates the file that renders it in every
 repository, and keeps what changed in FOLDER. commit prints the request to GitHub's
 GraphQL API that commits what adopt kept, and report the description of the pull
 request.
@@ -30,7 +30,6 @@ import base64
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 from collections.abc import Sequence
@@ -130,8 +129,8 @@ def changed_files(root: Path) -> list[str]:
 def adopt(root: Path, release: Path, ref: str, version: str) -> list[str]:
     """Takes the release in the folder release over into root, the work tree of the
     blueprint, and returns the paths that changed. install of the release writes the
-    workflows of its templates; the firewall policy becomes that of its templates,
-    which install keeps once a repository has one; every pin of the action names the
+    workflows of its templates, and the firewall policy anew, with the hosts of the
+    engine of .github/issue-assistant/config.toml alone; every pin of the action names the
     release, also that of the check in the Lint workflow; and each workflow of the
     templates that install wrote gets the file of the template that renders it, for a
     workflow that is new in the release. Raises SyncError when the release is no release of the issue
@@ -152,6 +151,9 @@ def adopt(root: Path, release: Path, ref: str, version: str) -> list[str]:
     # runs it: -P keeps the folder of the job out of its imports. An older one is the
     # script, for a run that takes such a release over again.
     package = (release / "issue_assistant" / "__main__.py").is_file()
+    # install keeps the firewall policy that a repository has, and writes that of its
+    # engine, without the hosts of the others, where there is none.
+    (root / FIREWALL).unlink(missing_ok=True)
     installed = subprocess.run(
         [
             sys.executable,
@@ -179,7 +181,6 @@ def adopt(root: Path, release: Path, ref: str, version: str) -> list[str]:
     print(installed.stdout + installed.stderr, end="", file=sys.stderr)
     if installed.returncode != 0:
         raise SyncError(f"install of {version} failed; its log above says why.")
-    shutil.copyfile(templates / FIREWALL.name, root / FIREWALL)
     for path in sorted((root / WORKFLOWS).glob("*.yml")):
         text = path.read_text(encoding="utf-8")
         moved = moved_pins(text, ref, version)

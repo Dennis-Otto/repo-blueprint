@@ -11,9 +11,12 @@ import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from http import HTTPStatus
-from typing import Any
+from typing import Any, Protocol
 
 Json = Any
+
+# How GitHub names a person who belongs to a repository in what they open there.
+MAINTAINERS = ("OWNER", "MEMBER", "COLLABORATOR")
 
 # Answers that may be others a moment later: an error of GitHub itself, a 5xx such as
 # the "Internal server error" of its outage of 9 November 2026 or a gateway that timed
@@ -491,3 +494,29 @@ def current_repo(api: Api) -> str:
             "pass --repo OWNER/NAME.",
         )
     return result.stdout.strip()
+
+
+class Lists(Protocol):
+    """What reads every page of a list of GitHub, as Api does."""
+
+    def get_all(self, path: str) -> list[Json]: ...
+
+
+def own_issue(client: Lists, repo: str, marker: str) -> Json:
+    """The open issue that a command keeps, or None, found by the mark in its text and
+    not by its label, so that one that someone takes away, or that the repository lacks,
+    opens no second issue. An issue of anyone else with the mark in its text stays as it
+    is: a command writes only into one that a bot opened, or a person who belongs to the
+    repository."""
+    for item in client.get_all(f"repos/{repo}/issues?state=open"):
+        opener = item.get("user") or {}
+        if (
+            "pull_request" not in item
+            and marker in str(item.get("body") or "")
+            and (
+                opener.get("type") == "Bot"
+                or item.get("author_association") in MAINTAINERS
+            )
+        ):
+            return item
+    return None

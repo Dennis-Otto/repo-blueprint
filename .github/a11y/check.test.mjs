@@ -145,9 +145,9 @@ test("every page is checked in the scheme that the system or the toggle shows", 
   assert.equal(unshown.impact, "serious");
   assert.match(unshown.help, /doesn't show the dark scheme/);
   // The same at the width of a phone, in the browser of each scheme there.
-  assert.deepEqual(failing(findings, "index.html", "color-contrast", 375), ["dark"]);
-  assert.deepEqual(failing(findings, "stuck.html", "color-scheme", 375), ["dark"]);
-  assert.deepEqual(failing(findings, "single.html", "color-contrast", 375), []);
+  assert.deepEqual(failing(findings, "index.html", "color-contrast", 320), ["dark"]);
+  assert.deepEqual(failing(findings, "stuck.html", "color-scheme", 320), ["dark"]);
+  assert.deepEqual(failing(findings, "single.html", "color-contrast", 320), []);
 });
 
 test("a page that shows its scheme a moment after it loaded is waited for", async (t) => {
@@ -176,6 +176,19 @@ test("the text inside a fold of the page of the automation is checked as well", 
   assert.ok(faint.elements.some((element) => /\bp\b/.test(element)), faint.elements.join());
 });
 
+test("the text inside every other fold is checked as well, also of folds that close each other", async (t) => {
+  const built = await mkdtemp(path.join(tmpdir(), "a11y-folds-"));
+  t.after(() => rm(built, { recursive: true, force: true }));
+  const folds = '<details name="one"><summary>First</summary><p id="first">Faint words.</p></details>' +
+    '<details name="one"><summary>Second</summary><p id="second">More faint words.</p><div style="width: 700px">Wide</div></details>';
+  await writeFile(path.join(built, "index.html"), styled(folds, "p { color: #eee; }"));
+
+  const { findings } = await checkSite(browser, built, [], null, { browsers: PHONES.browsers.slice(0, 1) });
+
+  assert.deepEqual(findings.find((finding) => finding.rule === "color-contrast").elements, ["#first", "#second"]);
+  assert.deepEqual(findings.find((finding) => finding.rule === "reflow").elements, ['div "Wide"']);
+});
+
 test("the pages named are checked alone", async () => {
   const { pages, same } = await checkSite(browser, site, ["single.html"], null, ONE);
 
@@ -187,11 +200,12 @@ test("an annotation names the Markdown of a page, also of a further language", a
   const root = await mkdtemp(path.join(tmpdir(), "a11y-docs-"));
   try {
     await mkdir(path.join(root, "docs", "guide"), { recursive: true });
-    for (const name of ["README.md", "guide.de.md", "guide/index.md"]) {
+    for (const name of ["README.md", "guide.de.md", "guide.pt-BR.md", "guide/index.md"]) {
       await writeFile(path.join(root, "docs", name), "# Page\n");
     }
     assert.equal(sourceOf("index.html", root), "docs/README.md");
     assert.equal(sourceOf("de/guide.html", root), "docs/guide.de.md");
+    assert.equal(sourceOf("pt-BR/guide.html", root), "docs/guide.pt-BR.md");
     assert.equal(sourceOf("guide.html", root), "docs/guide/index.md");
     assert.equal(sourceOf("gone.html", root), undefined);
   } finally {
@@ -294,8 +308,8 @@ test("without a runner, a violation shows as a line of the log, from a Chrome of
   const { status, lines } = await run(repo, [repo.built, "faint.html"], { ownChrome: true, every: true });
 
   assert.equal(status, 1);
-  assert.match(lines[0], /^serious color-contrast on faint\.html: .* in light and dark at 1280 px, light and dark at 375 px, /);
-  assert.match(lines.at(-1), /on 1 page\(s\) in the light and the dark scheme, at 1280 and 375 px wide\.$/);
+  assert.match(lines[0], /^serious color-contrast on faint\.html: .* in light and dark at 1280 px, light and dark at 320 px, /);
+  assert.match(lines.at(-1), /on 1 page\(s\) in the light and the dark scheme, at 1280 and 320 px wide\.$/);
 });
 
 test("a violation that the file accepts passes with its reason, and only that one", async (t) => {
@@ -468,11 +482,12 @@ test("a stylesheet or a script counts for the pages that load it", async (t) => 
   const head = (text) => clean("Page").replace("</head>", `${text}</head>`);
   // The home page has the theme and a script of another website, the demo a script that
   // imports another one, whose languages it names; a page writes about that script, and
-  // one shows it in a frame.
-  await writeFile(path.join(built, "index.html"), head('<link rel="stylesheet" href="assets/theme.css"><script src="https://example.com/far.js"></script>'));
-  await writeFile(path.join(demo, "index.html"), head('<script type="module">import "./card.js?v=1";</script>'));
+  // one shows it in a frame. A browser takes tags in upper case and an end tag with a
+  // space as well.
+  await writeFile(path.join(built, "index.html"), head('<LINK rel="stylesheet" href="assets/theme.css"><script src="https://example.com/far.js"></script>'));
+  await writeFile(path.join(demo, "index.html"), head('<SCRIPT type="module">import "./card.js?v=1";</Script >'));
   await writeFile(path.join(built, "faint.html"), clean("Load <code>&lt;script src=card.js&gt;</code>, which is card.js"));
-  await writeFile(path.join(built, "hook.html"), clean('<iframe src="demo/" title="The demo"></iframe>'));
+  await writeFile(path.join(built, "hook.html"), clean('<IFRAME src="demo/" title="The demo"></IFRAME>'));
   await writeFile(path.join(demo, "card.js"), 'import("./text/de.mjs"); import("./card.js");\n');
   await writeFile(path.join(demo, "text", "de.mjs"), "export default {};\n");
   // Built from pieces, a name shows nowhere: the file counts for every page.
@@ -678,7 +693,7 @@ test("the website answers from its folder, and other servers are refused and nam
   ));
   await writeFile(path.join(repo.built, "assets", "data.bin"), "data");
   await writeFile(path.join(repo.built, "assets", "index.html"), clean("Assets"));
-  const pictures = ["https://other.test/a.png", "assets/data.bin", "missing.png", "assets/", "/project/%2e%2e%2foutside.png"];
+  const pictures = ["https://other.test/a.png", "assets/data.bin", "missing.png", "assets/", "/project/%2e%2e%2foutside.png", "50%.png"];
   await writeFile(path.join(repo.built, "asks.html"), clean("Asks").replace(
     "</main>",
     `${pictures.map((source, index) => `<img alt="${index}" src="${source}">`).join("")}</main>`,
@@ -718,7 +733,7 @@ test("the summary lists three elements of a rule and counts the others", async (
   const repo = await repository(t);
   await writeFile(path.join(repo.built, "faint.html"), faint(5));
   const { summary } = await run(repo, [repo.built, "faint.html"], { onRunner: true, every: true });
-  assert.match(summary, /5 element\(s\) in light and dark at 1280 px, light and dark at 375 px, .* and 2 more/);
+  assert.match(summary, /5 element\(s\) in light and dark at 1280 px, light and dark at 320 px, .* and 2 more/);
 });
 
 test("two rules on one page follow each other by name", async (t) => {
@@ -763,8 +778,8 @@ test("a page that scrolls sideways on a phone fails, and names the widest elemen
   const { status, lines, summary } = await run(repo, [repo.built, "wide.html"], { onRunner: true, every: true });
 
   assert.equal(status, 1);
-  assert.match(lines[0], /^::error file=docs\/wide\.md,title=Accessibility%3A reflow on wide\.html::The page is \d+ px wide on a screen of 375 px, /);
-  assert.match(lines[0], /in light and dark at 375 px, `table\.data\.wide "Name Value"`\./);
+  assert.match(lines[0], /^::error file=docs\/wide\.md,title=Accessibility%3A reflow on wide\.html::The page is \d+ px wide on a screen of 320 px, /);
+  assert.match(lines[0], /in light and dark at 320 px, `table\.data\.wide "Name Value"`\./);
   assert.match(lines[0], /https:\/\/www\.w3\.org\/WAI\/WCAG22\/Understanding\/reflow\.html$/);
   assert.match(summary, /\| `wide\.html` \| \[reflow\]\(https:\/\/www\.w3\.org\/WAI\/WCAG22\/Understanding\/reflow\.html\) \| serious \|/);
   assert.match(summary, /\*\*A page that scrolls sideways:\*\* let what is wide wrap, or put it in a frame that scrolls on its own/);
@@ -823,7 +838,7 @@ test("the element that a page names is the widest of those that overflow", async
   assert.deepEqual(found.pseudo, ["html"]);
   // In each scheme; that a page fails at the width of a phone alone, the test of the
   // command line above shows, with the widths where it fails.
-  assert.deepEqual(failing(findings, "widest.html", "reflow", 375), ["dark", "light"]);
+  assert.deepEqual(failing(findings, "widest.html", "reflow", 320), ["dark", "light"]);
 });
 
 // What scrolls sideways on a phone, as Material builds it: a table in the frame that
@@ -850,10 +865,10 @@ test("the script of the website gives the focus to what scrolls sideways on a ph
 
   const rule = "scrollable-region-focusable";
   // Without the script, the frame fails on a phone alone, where the table doesn't fit.
-  assert.deepEqual(failing(findings, "bare.html", rule, 375), ["dark", "light"]);
+  assert.deepEqual(failing(findings, "bare.html", rule, 320), ["dark", "light"]);
   assert.deepEqual(failing(findings, "bare.html", rule), []);
   for (const page of ["table.html", "code.html", "fold.html"]) {
-    assert.deepEqual(failing(findings, page, rule, 375), [], page);
+    assert.deepEqual(failing(findings, page, rule, 320), [], page);
   }
   // A frame that scrolls is no page that scrolls.
   assert.deepEqual(findings.filter((finding) => finding.rule === "reflow"), []);
@@ -877,7 +892,7 @@ test("a table takes the focus once a window turns too narrow for it, and not bef
 
   await frames();
   assert.equal(await frame.getAttribute("tabindex"), null);
-  await tab.setViewportSize({ width: 375, height: 812 });
+  await tab.setViewportSize({ width: 320, height: 812 });
   await frames();
   assert.equal(await frame.getAttribute("tabindex"), "0");
 });
@@ -891,9 +906,9 @@ test("the layout of a phone gets its own violations, with the width where they f
   const { status, lines } = await run(repo, [repo.built, "narrow.html"], { every: true });
 
   assert.equal(status, 1);
-  assert.match(lines[0], /color-contrast on narrow\.html: .*: 1 element\(s\) in light and dark at 375 px, `p`/);
+  assert.match(lines[0], /color-contrast on narrow\.html: .*: 1 element\(s\) in light and dark at 320 px, `p`/);
   assert.doesNotMatch(lines[0], /1280/);
-  assert.match(lines.at(-1), /on 1 page\(s\) in the light and the dark scheme, at 1280 and 375 px wide\.$/);
+  assert.match(lines.at(-1), /on 1 page\(s\) in the light and the dark scheme, at 1280 and 320 px wide\.$/);
 });
 
 test("the command line runs the check when node starts the file", async () => {
@@ -903,6 +918,133 @@ test("the command line runs the check when node starts the file", async () => {
     assert.match(error.stderr, /^Usage: /);
     return true;
   });
+});
+
+// The styles of every website, and what of Material's own they build on: the header that
+// stays in sight, and the menu, which is a drawer on a narrow window.
+const STYLES = fileURLToPath(new URL("../mkdocs-blueprint.css", import.meta.url));
+const MATERIAL = `body { margin: 0; } .md-toggle { display: none; } ul { list-style: none; margin: 0; padding: 0; }
+.md-header { background: #ddd; height: 48px; position: sticky; top: 0; z-index: 4; }
+.md-header__button { display: inline-block; height: 40px; width: 40px; }
+.md-nav__title, .md-nav__link { display: block; height: 32px; }
+.md-content a { display: block; margin-bottom: 120px; }
+@media screen and (max-width: 76.234375em) {
+  .md-sidebar--primary { background: #fff; height: 100%; left: -242px; position: fixed; top: 0; transform: translateX(0); width: 242px; z-index: 5; }
+  [data-md-toggle="drawer"]:checked ~ .md-container .md-sidebar--primary { transform: translateX(242px); }
+  .md-nav--primary, .md-nav--primary .md-nav { background: #fff; height: 100%; left: 0; position: absolute; right: 0; top: 0; z-index: 1; }
+  .md-nav__toggle ~ .md-nav { opacity: 0; transform: translateX(100%); }
+  .md-nav__toggle:checked ~ .md-nav { opacity: 1; transform: translateX(0); }
+}`;
+
+/** A section of the menu, as Material writes it. */
+function section(number, head, pages) {
+  return `<li class="md-nav__item"><input class="md-nav__toggle md-toggle" type="checkbox" id="__nav_${number}">${head}<nav class="md-nav"><label class="md-nav__title" for="__nav_${number}">Section ${number}</label><ul class="md-nav__list">${pages.map((page) => `<li class="md-nav__item"><a class="md-nav__link" href="#${page}">${page}</a></li>`).join("")}</ul></nav></li>`;
+}
+
+/** A tab with a page of Material's kind and the styles and the script of the website, in
+ * a window of this width; at() names what has the focus, with the state that it tells,
+ * and whether anything of it shows, and press() does so after a key. */
+async function material(t, width, content = "") {
+  const context = await browser.newContext({ viewport: { width, height: 600 }, reducedMotion: "reduce" });
+  t.after(() => context.close());
+  const tab = await context.newPage();
+  await tab.setContent(`<!doctype html><html lang="en" class="js"><head><meta charset="utf-8"><title>Website</title><style>${MATERIAL}</style></head><body>
+<input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer">
+<header class="md-header"><label class="md-header__button" for="__drawer"></label><a href="#">Source</a></header>
+<div class="md-container"><div class="md-sidebar md-sidebar--primary"><nav class="md-nav md-nav--primary" aria-label="Navigation"><label class="md-nav__title" for="__drawer"><a href="#">Logo</a></label>
+<ul class="md-nav__list"><li class="md-nav__item"><a class="md-nav__link" href="#">Home</a></li>
+${section(1, '<label class="md-nav__link" for="__nav_1" tabindex="0">Section 1</label>', ["One", "Two"])}
+${section(2, '<div class="md-nav__link md-nav__container"><a class="md-nav__link" href="#">Section 2</a><label class="md-nav__link" for="__nav_2" tabindex="0"><span></span></label></div>', ["Three"])}
+</ul></nav></div><main class="md-content"><article class="md-typeset"><h1>Page<a class="headerlink" href="#page">¶</a></h1>${content}<a href="#">Last</a></article></main></div></body></html>`);
+  await tab.addStyleTag({ path: STYLES });
+  await tab.addScriptTag({ path: SCRIPT });
+  await tab.evaluate(() => {
+    window.dispatchEvent(new Event("load"));
+  });
+  // What closes hides once it has moved away, a quarter of a second later.
+  const moved = () => tab.evaluate(() => Promise.all(document.getAnimations().map((each) => each.finished)));
+  const at = async () => {
+    await moved();
+    return tab.evaluate(() => {
+      const element = document.activeElement;
+      const box = element.getBoundingClientRect();
+      const top = document.elementFromPoint(box.left + 2, box.top + box.height / 2);
+      const name = element.getAttribute("aria-label") ?? element.textContent.trim();
+      const state = { true: " open", false: " closed" }[element.getAttribute("aria-expanded")] ?? "";
+      return `${name}${state}${element.contains(top) ? "" : ", out of sight"}`;
+    });
+  };
+  const press = async (...keys) => {
+    const seen = [];
+    for (const key of keys) {
+      await tab.keyboard.press(key);
+      seen.push(await at());
+    }
+    return seen;
+  };
+  return { tab, at, press };
+}
+
+test("the keyboard opens the menu of a narrow window and stops on nothing that is closed", async (t) => {
+  const { tab, press } = await material(t, 1000);
+
+  // Closed, the menu has no stop but its button.
+  assert.deepEqual(await press("Tab", "Tab", "Tab"), ["Navigation closed", "Source", "¶"]);
+  await press("Shift+Tab");
+  // It opens with the focus in it, and a section opens over the rest of the menu.
+  assert.deepEqual(await press("Shift+Tab", "Enter", "Tab", "Tab"), ["Navigation closed", "Logo", "Home", "Section 1 closed"]);
+  assert.deepEqual(await press("Space", "Tab", "Tab"), ["Section 1 open", "One", "Two"]);
+  // The title of the section leads back to its button.
+  assert.deepEqual(await press("Shift+Tab", "Shift+Tab", "Enter"), ["One", "Section 1 open", "Section 1 closed"]);
+  // A section with a page of its own has its link and its button.
+  assert.deepEqual(await press("Tab", "Tab", "Enter", "Tab"), ["Section 2", "Section 2 closed", "Section 2 open", "Three"]);
+  // Escape closes the menu and leads back to its button.
+  assert.deepEqual(await press("Escape", "a"), ["Navigation closed", "Navigation closed"]);
+  // It opens at the section that is open, and a focus that leaves it closes it.
+  assert.deepEqual(await press("Enter", "Tab", "Tab"), ["Section 2 open", "Three", "¶"]);
+  assert.equal(await tab.locator("#__drawer").isChecked(), false);
+});
+
+test("the menu of a wide window stays as the theme has it", async (t) => {
+  const { tab, press } = await material(t, 1280);
+
+  const back = tab.locator('.md-nav .md-nav .md-nav__title[for="__nav_1"]');
+  const button = tab.locator('label.md-nav__link[for="__nav_1"]');
+  assert.equal(await back.getAttribute("tabindex"), null);
+  assert.equal(await button.getAttribute("tabindex"), "0");
+  assert.equal(await button.getAttribute("role"), null);
+  // Enter opens a section there as well, and the focus stays on its button.
+  await button.focus();
+  assert.deepEqual(await press("Enter"), ["Section 1"]);
+  assert.equal(await tab.locator("#__nav_1").isChecked(), true);
+  // Once the window turns narrow, the same labels are the buttons of the drawer.
+  await tab.setViewportSize({ width: 800, height: 600 });
+  await tab.waitForFunction((label) => label.getAttribute("role") === "button", await back.elementHandle());
+  assert.equal(await back.getAttribute("tabindex"), "0");
+  await tab.setViewportSize({ width: 1280, height: 600 });
+  await tab.waitForFunction((label) => !label.hasAttribute("role"), await back.elementHandle());
+  assert.equal(await back.getAttribute("tabindex"), null);
+});
+
+test("a reader who goes back through a page sees each link below the header", async (t) => {
+  const links = Array.from({ length: 12 }, (_, index) => `<a href="#">Link ${index}</a>`).join("");
+  const { tab, press } = await material(t, 1280, links);
+  await tab.locator("text=Last").focus();
+
+  const seen = await press(...Array.from({ length: 12 }, () => "Shift+Tab"));
+
+  assert.deepEqual(seen, Array.from({ length: 12 }, (_, index) => `Link ${11 - index}`));
+});
+
+test("the frame of a table that takes the focus says which table it is", async (t) => {
+  const { tab } = await material(t, 320, `${FRAME}<h2>Prices <a class="headerlink" href="#prices">¶</a></h2>${FRAME}<h2>After</h2>`);
+
+  const frames = tab.locator(".md-typeset__scrollwrap");
+  await tab.waitForFunction(() => document.querySelectorAll('.md-typeset__scrollwrap[tabindex="0"]').length === 2);
+  assert.deepEqual(await frames.evaluateAll((all) => all.map((each) => [each.getAttribute("role"), each.getAttribute("aria-label")])), [
+    ["group", "Page"],
+    ["group", "Prices"],
+  ]);
 });
 
 /** A page that leads to another address at once, as a page of an old address does: by

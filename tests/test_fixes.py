@@ -719,6 +719,19 @@ def test_the_fixes_of_the_checks_are_text_files_by_plain_paths(
     }
 
 
+def test_the_bot_commits_a_fix_of_the_largest_file_of_tests(tmp_path: Path) -> None:
+    # A new version of Ruff often changes it.
+    largest = max((ROOT / "tests").glob("*.py"), key=lambda path: path.stat().st_size)
+    text = largest.read_text(encoding="utf-8")
+    assert len(text) > 1_000_000
+    folder = kept(tmp_path / "fixes-check", {f"tests/{largest.name}": text})
+
+    fixes = load([folder])
+
+    assert list(fixes.files) == [f"tests/{largest.name}"]
+    assert fixes.left == {}
+
+
 def test_one_commit_takes_only_so_many_files(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

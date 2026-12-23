@@ -1,6 +1,6 @@
 # The accessibility check opens every page as a phone shows it
 
-- Status: accepted
+- Status: accepted, amended by [1461](1461-a-website-opens-its-menu-by-keyboard-and-its-check-looks-into-folds-and-at-320-px.md), which measures at 320 px and opens every fold
 - Date: 2026-11-02
 
 ## Context

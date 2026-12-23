@@ -172,8 +172,9 @@ ABOUT: dict[str, str] = {
         "A fine-grained token of GitHub with the permission *Copilot Requests* alone"
         " and no access to repositories, with which the issue assistant analyzes each"
         " new issue with Copilot, once `name` under `[engine]` of"
-        " `.github/issue-assistant/config.toml` is `copilot`. It counts the premium"
-        " requests of the Copilot plan of the token's owner."
+        " `.github/issue-assistant/config.toml` is `copilot` and"
+        " `.github/egress-firewall.yaml` allows its hosts, which the check *lint* names."
+        " It counts the premium requests of the Copilot plan of the token's owner."
     ),
     "DEPENDENCY_REVIEW": (
         "`off` makes the check *dependency-review* leave the vulnerabilities to the"
@@ -187,8 +188,9 @@ ABOUT: dict[str, str] = {
     "GEMINI_API_KEY": (
         "An API key of Google AI Studio, with which the issue assistant analyzes each"
         " new issue with Gemini, once `name` under `[engine]` of"
-        " `.github/issue-assistant/config.toml` is `gemini`; free within the daily"
-        " limits of the free tier of the Gemini API."
+        " `.github/issue-assistant/config.toml` is `gemini` and"
+        " `.github/egress-firewall.yaml` allows its host, which the check *lint* names;"
+        " free within the daily limits of the free tier of the Gemini API."
     ),
     GITHUB_TOKEN: (
         "The token that GitHub gives every run of a workflow, for its repository alone"
@@ -220,8 +222,9 @@ ABOUT: dict[str, str] = {
     "OPENAI_API_KEY": (
         "An API key of OpenAI, with which the issue assistant analyzes each new issue"
         " with Codex, once `name` under `[engine]` of"
-        " `.github/issue-assistant/config.toml` is `codex`, at the prices of OpenAI's"
-        " API."
+        " `.github/issue-assistant/config.toml` is `codex` and"
+        " `.github/egress-firewall.yaml` allows its host, which the check *lint* names;"
+        " at the prices of OpenAI's API."
     ),
     "PUBLISH_TO": (
         "Where the release delivers the package: `pypi`, `npm`, `ghcr`, `hacs`,"

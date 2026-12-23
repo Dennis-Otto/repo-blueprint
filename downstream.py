@@ -80,7 +80,7 @@ import reference
 from blueprint.coach import PREFIX as COACH_PREFIX
 from blueprint.fixes import allowed, runs_with_rights, written_by
 from blueprint.migrate import MOVABLE, moved_lines
-from blueprint.update import BRANCH, MARKERS, resolve_pins
+from blueprint.update import BRANCH, MARKERS, leave_deleted, resolve_pins
 
 ROOT = Path(__file__).resolve().parent
 ANSWERS = Path("tests/answers")
@@ -407,9 +407,34 @@ def point(folder: Path, template: Path) -> str:
     return text
 
 
-def update(folder: Path, ref: str) -> tuple[dict[str, bytes], list[str]]:
-    """Update the clone to ref as the blueprint bot does, with each conflict of a pin
-    resolved to the higher version, and give its files and those pins."""
+def render(folder: Path, version: str, rendered: Path) -> None:
+    """Render the version that the clone has, with its answers, into the folder
+    rendered, by which the update tells a file that the repository deleted."""
+    shutil.copyfile(folder / ANSWERS_FILE, rendered / ANSWERS_FILE)
+    try:
+        run(
+            rendered,
+            sys.executable,
+            "-m",
+            "copier",
+            "recopy",
+            "--quiet",
+            "--defaults",
+            "--overwrite",
+            "--vcs-ref",
+            version,
+        )
+    except Failed as error:
+        raise Failed(f"could not be rendered at {version}: {error}") from error
+
+
+def update(
+    folder: Path, ref: str, rendered: Path
+) -> tuple[dict[str, bytes], list[str]]:
+    """Update the clone to ref as the blueprint bot does, without the files that the
+    repository deleted since the version that it has, whose rendering is in rendered,
+    and with each conflict of a pin resolved to the higher version, and give its files
+    and those pins."""
     try:
         run(
             folder,
@@ -427,6 +452,7 @@ def update(folder: Path, ref: str) -> tuple[dict[str, bytes], list[str]]:
     except Failed as error:
         raise Failed(f"could not be updated to {short(ref)}: {error}") from error
     git(folder, "add", "--all")
+    leave_deleted(folder, rendered)
     pins = [pin.describe() for pin in resolve_pins(folder)]
     files = {
         path.relative_to(folder).as_posix(): path.read_bytes()
@@ -479,9 +505,12 @@ def try_one(
         before: dict[str, bytes] = {}
         if base is not None or keep:
             shutil.copytree(folder, other, symlinks=True)
-        if base is not None:
-            before, _ = update(other, base)
-        after, result.pins = update(folder, head)
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temporary:
+            rendered = Path(temporary).resolve()
+            render(folder, result.version, rendered)
+            if base is not None:
+                before, _ = update(other, base, rendered)
+            after, result.pins = update(folder, head, rendered)
         result.changed = changes(folder)
         result.conflicts = conflicted(after)
         # The lines that still name a file of MOVED show before the release.

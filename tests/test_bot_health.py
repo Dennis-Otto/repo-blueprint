@@ -10,7 +10,7 @@ import re
 import subprocess
 import urllib.parse
 from collections.abc import Callable, Sequence
-from datetime import UTC, date, datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -3987,7 +3987,6 @@ def test_the_missed_time_of_several_schedules() -> None:
     assert missed_time("", NOW) == (None, True)
     assert Cron.parse("0 0 * * *") == Cron.parse("0 0 * * 0-7")
     assert Cron.parse("0 0 * * 0") != Cron.parse("0 0 * * *")
-    assert date(2026, 10, 13).isoweekday() == 2
 
 
 def test_a_schedule_with_a_time_zone_is_due_in_that_zone(

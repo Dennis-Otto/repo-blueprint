@@ -10,7 +10,7 @@ import json
 import re
 import subprocess
 import sys
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -470,18 +470,39 @@ def runs_a_script_of_the_tool(
 # fixture projects came without the marker (#1230) and broke the Mutation workflow once
 # more, so a test that takes the fixture projects and runs such a step in a workspace of
 # its own asks for the marker too. The workspace may be a project itself or a folder that
-# the tool was copied into from one. A step that a test names by a variable or a
-# parameter stays out, since its script is unknown here.
+# the tool was copied into from one. A test may name the step by a constant of its
+# module. A step that a test names by another variable or a parameter stays out, since
+# its script is unknown here.
 StepScript = Callable[[str, str, str], str]
+# The settings with which a step runs Ruff on the code of the tool, which finds more in
+# the mutants of a function than in the function.
+RUFF = ".github/blueprint/ruff.toml"
 
 
-def runs_a_step_of_the_tool(function: ast.FunctionDef, script: StepScript) -> bool:
+def constants_of(tree: ast.Module) -> dict[str, str]:
+    """The texts that a module gives a name, as STEP = "Check the code"."""
+    return {
+        target.id: node.value.value
+        for node in tree.body
+        if isinstance(node, ast.Assign)
+        and isinstance(node.value, ast.Constant)
+        and isinstance(node.value.value, str)
+        for target in node.targets
+        if isinstance(target, ast.Name)
+    }
+
+
+def runs_a_step_of_the_tool(
+    function: ast.FunctionDef, script: StepScript, constants: Mapping[str, str]
+) -> bool:
     """Whether the function takes the fixture projects and runs a step of a workflow whose
-    script names the tool in a workspace, as run_step(tmp_path, "quick-checks.yml",
-    "dependency-review", "Allow …", workspace=projects[kind]).
+    script names the tool, or checks its code with Ruff, in a workspace, as
+    run_step(tmp_path, "quick-checks.yml", "dependency-review", "Allow …",
+    workspace=projects[kind]).
 
-    script gives the script of a step by the names of its workflow, its job and itself. A
-    step without a workspace runs in an empty folder of the test, where no tool is."""
+    script gives the script of a step by the names of its workflow, its job and itself,
+    and constants the texts by which the module names them. A step without a workspace
+    runs in an empty folder of the test, where no tool is."""
     names = {node.id for node in ast.walk(function) if isinstance(node, ast.Name)}
     if "projects" not in names | {argument.arg for argument in function.args.args}:
         return False
@@ -493,11 +514,15 @@ def runs_a_step_of_the_tool(function: ast.FunctionDef, script: StepScript) -> bo
         ):
             continue
         named = [
-            name.value
+            constants.get(name.id) if isinstance(name, ast.Name) else name.value
             for name in node.args[1:4]
-            if isinstance(name, ast.Constant) and isinstance(name.value, str)
+            if isinstance(name, ast.Constant | ast.Name)
         ]
-        if len(named) == 3 and TOOL in script(*named):
+        names_of_a_step = [name for name in named if isinstance(name, str)]
+        if len(names_of_a_step) != 3:
+            continue
+        text = script(*names_of_a_step)
+        if TOOL in text or RUFF in text:
             return True
     return False
 
@@ -512,6 +537,7 @@ def unmarked_copies(
     functions = {
         node.name: node for node in tree.body if isinstance(node, ast.FunctionDef)
     }
+    constants = constants_of(tree)
     markers = {UNSAFE}
     for node in tree.body:
         if isinstance(node, ast.Assign) and UNSAFE in ast.unparse(node.value):
@@ -534,7 +560,7 @@ def unmarked_copies(
         if copies_code(function, code)
         or runs_the_tool(function)
         or runs_a_script_of_the_tool(function, scripts)
-        or runs_a_step_of_the_tool(function, script)
+        or runs_a_step_of_the_tool(function, script, constants)
     }
     while grown := {
         name for name in functions if name not in copying and uses[name] & copying
@@ -587,6 +613,7 @@ import pytest
 from shutil import copytree
 
 runs_the_tool = pytest.mark.mutation_unsafe
+STEP = "With the tool"
 
 
 def with_tool(root):
@@ -784,6 +811,18 @@ def test_that_runs_a_step_of_the_tool_without_a_project(tmp_path):
     )
 
 
+def test_that_names_the_step_of_the_tool_by_a_constant(tmp_path, projects):
+    workflow_steps.run_step(
+        tmp_path, "checks.yml", "review", STEP, workspace=projects["generic"]
+    )
+
+
+def test_that_lints_the_code_of_the_tool(tmp_path, projects):
+    workflow_steps.run_step(
+        tmp_path, "checks.yml", "review", "Its code", workspace=projects["generic"]
+    )
+
+
 def test_that_names_its_step_by_a_parameter(tmp_path, projects, step_name):
     workspace = projects["generic"]
     workflow_steps.run_step(tmp_path, "checks.yml", "review", step_name, workspace=workspace)
@@ -799,9 +838,13 @@ def test_that_names_its_step_by_a_parameter(tmp_path, projects, step_name):
         looked_up.append((name, job_id, step_name))
         if step_name == "With the tool":
             return 'python3 .github/blueprint.py review "$PATHS"\n'
+        if step_name == "Its code":
+            return "ruff check --config .github/blueprint/ruff.toml\n"
         return "echo review\n"
 
     assert unmarked_copies(source, code, scripts, script) == [
+        "test_that_lints_the_code_of_the_tool",
+        "test_that_names_the_step_of_the_tool_by_a_constant",
         "test_that_runs_a_script_of_a_project",
         "test_that_runs_a_step_of_the_tool",
         "test_that_runs_it_by_its_path",
@@ -820,6 +863,7 @@ def test_that_names_its_step_by_a_parameter(tmp_path, projects, step_name):
     ]
     # Only a step named by constants, in a test that takes projects, is looked up.
     assert sorted(set(looked_up)) == [
+        ("checks.yml", "review", "Its code"),
         ("checks.yml", "review", "With the tool"),
         ("checks.yml", "review", "Without it"),
     ]

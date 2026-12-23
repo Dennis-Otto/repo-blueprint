@@ -72,6 +72,8 @@ LINT = (
     "        with:\n"
     "          command: check\n"
 )
+# The firewall policy of the release, with the hosts of two engines, and what install
+# writes of it for the engine of the blueprint.
 FIREWALL = "mode: enforce\nallow:\n  - api.anthropic.com\n"
 # The blueprint as it is before a release: the four templates of v1.2.2, the Lint
 # workflow with the pin of the check, a workflow without the action, the firewall
@@ -98,7 +100,7 @@ BLUEPRINT = {
     },
 }
 # The templates of the release v1.3.1: a queue in issue-assistant.yml, a new workflow,
-# and a firewall policy with one more host.
+# and a firewall policy with one more host, and one of another engine.
 QUEUED = workflow(extra="concurrency:\n  group: issue\n  queue: max\n")
 TEMPLATES = {
     "templates/.github/workflows/issue-assistant.yml": QUEUED,
@@ -106,13 +108,16 @@ TEMPLATES = {
     "templates/.github/workflows/labels.yml": workflow(),
     "templates/.github/workflows/findings.yml": workflow(),
     "templates/.github/workflows/triage.yml": workflow(),
-    "templates/.github/egress-firewall.yaml": FIREWALL + "  - example.com\n",
+    "templates/.github/egress-firewall.yaml": (
+        FIREWALL + "  - example.com\n\n  # Engine codex: the API\n  - api.openai.com\n"
+    ),
 }
 # install as the issue assistant does it: the workflows of its templates with every
 # pin of the action moved to the release, but those that a test names in LEAVE (as
 # install leaves out the workflow of the discussions while config.toml names no
-# category of them), and what a test adds in WRITE (paths to write) and DELETE (paths
-# to delete), or a failure.
+# category of them), the firewall policy for the engine of config.toml where the root
+# has none, and what a test adds in WRITE (paths to write) and DELETE (paths to delete),
+# or a failure.
 INSTALL = """\
 import os
 import re
@@ -138,7 +143,14 @@ for template in sorted((tool / "templates/.github/workflows").glob("*.yml")):
         text, encoding="utf-8", newline="\\n"
     )
     print(f"wrote .github/workflows/{template.name}")
-print("kept .github/egress-firewall.yaml; check that it allows the template's hosts")
+policy = root / ".github/egress-firewall.yaml"
+if policy.is_file():
+    print("kept .github/egress-firewall.yaml; check names each host it lacks")
+else:
+    template = (tool / "templates/.github/egress-firewall.yaml").read_text("utf-8")
+    text = template.partition("\\n  # Engine codex:")[0]
+    policy.write_text(text, encoding="utf-8", newline="\\n")
+    print("wrote .github/egress-firewall.yaml for the engine claude")
 for name in os.environ.get("WRITE", "").split():
     (root / name).parent.mkdir(parents=True, exist_ok=True)
     (root / name).write_text("new\\n", encoding="utf-8", newline="\\n")
@@ -236,12 +248,9 @@ def test_adopt_takes_the_release_over(
     assert text(root, ".github/workflows/issue-assistant.yml") == QUEUED.replace(
         pin(OLD, "v1.2.2"), pin(NEW, "v1.3.1")
     )
-    # install keeps a firewall policy that a repository has; the sync takes the
-    # release's.
-    assert (
-        text(root, ".github/egress-firewall.yaml")
-        == TEMPLATES["templates/.github/egress-firewall.yaml"]
-    )
+    # install keeps the firewall policy that a repository has, so the sync has it write
+    # the release's anew: with the hosts of the engine in use, and of no other.
+    assert text(root, ".github/egress-firewall.yaml") == FIREWALL + "  - example.com\n"
     # A new workflow is rendered in every repository, the others as before.
     assert text(root, "template/.github/workflows/triage.yml.jinja") == (
         '[% include ".github/workflows/triage.yml" -%]\n'

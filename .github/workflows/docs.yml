@@ -258,8 +258,8 @@ jobs:
         run: bash scripts/check-site.sh site
       # The accessibility of the website: .github/a11y/check.mjs opens the pages in the
       # Google Chrome of the runner, in the light and the dark scheme, at 1280 and at
-      # 375 px wide, and names each serious or critical violation of WCAG 2.2 A or AA that
-      # axe-core finds, and each page that scrolls sideways at 375 px, that
+      # 320 px wide, and names each serious or critical violation of WCAG 2.2 A or AA that
+      # axe-core finds, and each page that scrolls sideways at 320 px, that
       # .github/a11y-accepted.toml doesn't accept, with its page and how to fix it, in
       # the summary and as annotations, and fails the check.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0

@@ -372,7 +372,11 @@ def update_pull(sha: str = "def456") -> dict[str, Any]:
         "title": "chore: update to the blueprint v0.10.1",
         "html_url": "https://pull/226",
         "labels": [],
-        "head": {"ref": "blueprint/update", "sha": sha},
+        "head": {
+            "ref": "blueprint/update",
+            "sha": sha,
+            "repo": {"full_name": "Dennis-Otto/behind"},
+        },
     }
 
 
@@ -421,6 +425,20 @@ def test_an_update_of_the_blueprint_in_flight(
 
     assert row.pulls == 1
     assert row.update == dashboard.Update("v0.10.1", 226, "https://pull/226", state)
+
+
+@pytest.mark.parametrize("fork", [{"full_name": "someone/behind"}, None])
+def test_a_fork_brings_no_update_of_the_blueprint(fork: dict[str, str] | None) -> None:
+    # Its branch may have any name, and a fork that is gone has no repository.
+    pull = update_pull()
+    pull["head"]["repo"] = fork
+    routes = dict(ROUTES)
+    routes["repos/Dennis-Otto/behind/pulls?state=open&per_page=100"] = (200, [pull])
+
+    row = dashboard.collect(simulated(routes), "Dennis-Otto/behind", opener)
+
+    assert row.pulls == 1
+    assert row.update is None
 
 
 def test_an_update_with_an_unusual_title() -> None:
