@@ -2788,6 +2788,91 @@ def test_the_settings_read_the_events_of_every_workflow_as_yaml_does(
         assert events == ([on] if isinstance(on, str) else list(on)), path
 
 
+# What the settings bot sets in every repository, by the tables of
+# .github/repository.toml: how pull requests merge, what GitHub watches and what the
+# workflows may do. A change here reaches every repository with the next release.
+REPOSITORY_SETTINGS = {
+    "has_issues": True,
+    "has_projects": False,
+    "has_wiki": False,
+    "allow_squash_merge": True,
+    "allow_merge_commit": False,
+    "allow_rebase_merge": False,
+    "allow_auto_merge": True,
+    "allow_update_branch": True,
+    "delete_branch_on_merge": True,
+    "squash_merge_commit_title": "PR_TITLE",
+    "squash_merge_commit_message": "PR_BODY",
+    "web_commit_signoff_required": True,
+}
+SECURITY_SETTINGS = {
+    "immutable_releases": True,
+    "private_vulnerability_reporting": True,
+    "dependabot_alerts": True,
+    "dependabot_security_updates": False,
+    "secret_scanning": True,
+    "secret_scanning_push_protection": True,
+    "secret_scanning_non_provider_patterns": True,
+}
+ACTIONS_SETTINGS = {
+    "default_workflow_permissions": "read",
+    "can_approve_pull_request_reviews": False,
+    "sha_pinning_required": True,
+    "fork_pr_approval": "all_external_contributors",
+    "allowed_actions": "selected",
+}
+# The checks that main requires in every repository, and those of one kind besides its
+# own check of the code.
+REQUIRED_CHECKS = {
+    "lint",
+    "diagrams",
+    "docs",
+    "conventional title",
+    "codeql",
+    "dependency-review",
+    "gitleaks",
+}
+CHECKS_OF_THE_KIND = {
+    "home-assistant": {"check (home-assistant)", "home-assistant"},
+    "nextcloud-app": {"check (php)"},
+    "github-action": {"check (github-action)", "action", "fuzz"},
+    "python-package": {"check (python)", "fuzz"},
+    "node-package": {"check (node)"},
+    "chrome-extension": {"check (node)"},
+    "electron-app": {"check (node)", "installers"},
+    "cloudflare-worker": {"check (node)"},
+    "container": {"check (container)"},
+    "generic": {"check (generic)"},
+}
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_a_new_repository_gets_the_settings_that_the_documents_promise(
+    projects: dict[str, Path], kind: str
+) -> None:
+    settings = tomllib.loads(
+        (projects[kind] / ".github/repository.toml").read_text(encoding="utf-8")
+    )
+    # The texts and topics are the answers, and the discussions one of them.
+    answered = {"description", "homepage", "topics", "has_discussions"}
+    assert {
+        key: value
+        for key, value in settings["repository"].items()
+        if key not in answered
+    } == REPOSITORY_SETTINGS
+    assert answered <= settings["repository"].keys()
+    assert settings["security"] == SECURITY_SETTINGS
+    assert {
+        key: value
+        for key, value in settings["actions"].items()
+        # The lists, which tests of their own compare with the workflows.
+        if key not in {"selected", "pull_request_target"}
+    } == ACTIONS_SETTINGS
+    required = settings["branch"]["required_checks"]
+    assert set(required) == REQUIRED_CHECKS | CHECKS_OF_THE_KIND[kind]
+    assert len(required) == len(set(required))
+
+
 # The workflow and the job that send the analysis of each tool of code scanning.
 CODE_SCANNING_JOBS = {
     "CodeQL": ("codeql.yml", "codeql"),
@@ -3627,7 +3712,9 @@ def test_the_settings_tool_runs_in_every_repository(
     persons = result.stdout.partition("\nsteps of the bots")[0]
     for name in ("app", "create", "doctor", "adopt"):
         assert f"\n  {name} " in persons
-    for action in ("register", "connect"):
+    # Its files are the same in every kind, as the test above compares them, so one
+    # kind stands for all with the commands that need a process of their own.
+    for action in ("register", "connect") if kind == "generic" else ():
         command = subprocess.run(
             [sys.executable, ".github/blueprint.py", "app", action, "--help"],
             cwd=project,
@@ -3971,7 +4058,15 @@ def test_the_readme_of_an_integration_works_in_hacs(projects: dict[str, Path]) -
     # HACS shows the README outside GitHub, where relative links lead nowhere.
     readme = (projects["home-assistant"] / "README.md").read_text(encoding="utf-8")
 
-    for target in re.findall(r"\]\(([^)\s]+)\)", readme):
+    targets = [
+        *re.findall(r"\]\(([^)\s]+)\)", readme),
+        # The pictures and links that Markdown can't write, such as one with a width.
+        *re.findall(r"\b(?:src|href|srcset)=\"([^\"]+)\"", readme),
+    ]
+    # The badge of the license leads to a file of the repository.
+    base = "https://github.com/Dennis-Otto/demo-project/blob/main"
+    assert f"{base}/LICENSE" in targets
+    for target in targets:
         assert target.startswith(("https://", "#")), target
 
 
@@ -4661,20 +4756,61 @@ def test_a_node_package_lints_and_formats_its_code_with_biome(
     assert manifest.get("files") == (["dist"] if kind == "node-package" else None)
 
 
+def biome_of(
+    manifest: Path, lock: Path, tmp_path_factory: pytest.TempPathFactory
+) -> Path:
+    """The program of the Biome that a package-lock.json pins, installed with its hash
+    by npm ci, without scripts and without the other packages of the project, once for
+    each version in the whole run: an Electron app locks some 300 packages, which took
+    minutes to install for the one that its test runs."""
+    assert NPM
+    npm = NPM
+    wanted = json.loads(manifest.read_text(encoding="utf-8"))["devDependencies"]
+    only = {"@biomejs/biome": wanted["@biomejs/biome"]}
+    locked = json.loads(lock.read_text(encoding="utf-8"))
+    locked["packages"] = {
+        "": {"name": locked["name"], "devDependencies": only},
+        **{
+            key: entry
+            for key, entry in locked["packages"].items()
+            if key.startswith("node_modules/@biomejs/")
+        },
+    }
+
+    def install(folder: Path) -> None:
+        folder.mkdir(parents=True)
+        for name, data in {
+            "package.json": {"name": locked["name"], "devDependencies": only},
+            "package-lock.json": locked,
+        }.items():
+            (folder / name).write_text(json.dumps(data), encoding="utf-8")
+        npm_ci(npm, folder)
+
+    version = locked["packages"]["node_modules/@biomejs/biome"]["version"]
+    folder = once(run_folder(tmp_path_factory) / f"biome-{version}", install)
+    (program,) = (
+        path
+        for path in folder.glob("node_modules/@biomejs/cli-*/biome*")
+        if path.suffix in {"", ".exe"}
+    )
+    return program
+
+
 @pytest.mark.mutation_unsafe
-@pytest.mark.skipif(
-    NPM is None or NPX is None, reason="Biome installs and runs with the tools of Node"
-)
+@pytest.mark.skipif(NPM is None, reason="Biome installs with npm")
 @pytest.mark.parametrize("kind", NODE)
 def test_biome_passes_what_the_tools_of_a_node_package_write(
-    projects: dict[str, Path], tmp_path: Path, kind: str
+    projects: dict[str, Path],
+    tmp_path: Path,
+    tmp_path_factory: pytest.TempPathFactory,
+    kind: str,
 ) -> None:
     # The real Biome of the lock file, as the step Lint and format runs it, on what
     # nobody can fix by hand because a tool writes it again.
-    assert NPM
-    assert NPX
     project = shutil.copytree(projects[kind], tmp_path / kind)
-    npm_ci(NPM, project)
+    biome = biome_of(
+        project / "package.json", project / "package-lock.json", tmp_path_factory
+    )
     # A picture as scripts/diagrams.sh draws it, whose role and styles Mermaid chooses.
     script = (project / "scripts/diagrams.sh").read_text(encoding="utf-8")
     pictures = re.search(r"^pictures=(.+)$", script, re.MULTILINE)
@@ -4708,7 +4844,7 @@ def test_biome_passes_what_the_tools_of_a_node_package_write(
     stylesheet = project / "style.css"
     stylesheet.write_text("a {\n  color: red;\n}\n", encoding="utf-8", newline="\n")
 
-    lint = [NPX, "--no", "--", "biome", "ci", "--error-on-warnings", "."]
+    lint = [str(biome), "ci", "--error-on-warnings", "."]
     done = subprocess.run(
         lint, cwd=project, capture_output=True, encoding="utf-8", check=False
     )
@@ -4849,18 +4985,12 @@ def blueprint_biome(
 ) -> Path:
     """The program of the Biome of the blueprint, installed as the step Lint the code
     of the blueprint installs it: by npm ci from its lock, without scripts."""
-    assert NPM
-    folder = tmp_path_factory.mktemp("blueprint-biome")
     github = projects["node-package"] / ".github"
-    shutil.copy(github / "biome-package.json", folder / "package.json")
-    shutil.copy(github / "biome-package-lock.json", folder / "package-lock.json")
-    npm_ci(NPM, folder)
-    (program,) = (
-        path
-        for path in folder.glob("node_modules/@biomejs/cli-*/biome*")
-        if path.suffix in {"", ".exe"}
+    return biome_of(
+        github / "biome-package.json",
+        github / "biome-package-lock.json",
+        tmp_path_factory,
     )
-    return program
 
 
 @pytest.mark.mutation_unsafe
@@ -5750,11 +5880,15 @@ TOOL_ANNOTATIONS = {
     ],
     "node-package": ["  npm test 2>&1 | annotate node-test\n"],
     "chrome-extension": ["  npm test 2>&1 | annotate node-test\n"],
+    "electron-app": ["  npm test 2>&1 | annotate node-test\n"],
     # Vitest writes the annotations of a Worker itself.
     "cloudflare-worker": [
         "# the CI, Vitest makes each test that fails an annotation at the line where it"
         " failed.\nnpm test\n"
     ],
+    # Hadolint and the self-test of the image, and nothing.
+    "container": [],
+    "generic": [],
 }
 
 # The tools whose findings CONTRIBUTING.md names, besides the text files and
@@ -5785,11 +5919,11 @@ def test_every_repository_shows_the_findings_of_its_tools_at_their_lines(
         '    shellcheck --format=gcc "${scripts[@]}" 2>&1 | annotate shellcheck\n'
     )
     assert shellcheck in shell_step(check)
-    for line in TOOL_ANNOTATIONS.get(kind, []):
+    for line in TOOL_ANNOTATIONS[kind]:
         assert line in check, (kind, line)
     for line in PYTHON_ANNOTATIONS:
         assert line in own
-        assert (line in check) == (TOOL_ANNOTATIONS.get(kind) == PYTHON_ANNOTATIONS)
+        assert (line in check) == (TOOL_ANNOTATIONS[kind] == PYTHON_ANNOTATIONS)
     # CONTRIBUTING.md names the tools of this kind alone.
     contributing = (project / "CONTRIBUTING.md").read_text(encoding="utf-8")
     assert "the comment lists them: those of the text files and of ShellCheck" in (
@@ -5997,7 +6131,16 @@ def test_the_checks_fail_on_a_step_without_its_explanation(
     )
 
 
+def python_step(check: str) -> str:
+    """The step Pages in one column, which finds the Python and blueprint.py for the
+    steps after it."""
+    start = check.index('step "Pages in one column"')
+    return check[start : check.index('step "Markdown"', start)]
+
+
 def pages_step(check: str) -> str:
+    """The step Pages in one column and those after it that look at the files of the
+    repository: Markdown, Files of the project and Binary files."""
     start = check.index('step "Pages in one column"')
     return check[start : check.index('step "Changelog fragments"', start)]
 
@@ -6045,7 +6188,8 @@ def translations_step(check: str) -> str:
 def test_the_tests_that_lint_the_markdown_wait_for_their_linter() -> None:
     # The step Markdown comes right after the step of the pages, and outside the CI it
     # runs markdownlint-cli2 with npx: without the fixture, two processes of the tests
-    # could install it at once.
+    # could install it at once. A test that only needs the Python of the pages takes
+    # python_step, which stops before the linter: it took most of the time of four tests.
     functions = {
         found.name: ast.unparse(found)
         for found in ast.parse(Path(__file__).read_text(encoding="utf-8")).body
@@ -6057,7 +6201,7 @@ def test_the_tests_that_lint_the_markdown_wait_for_their_linter() -> None:
         for name, code in functions.items()
         if "pages_step(check)" in code and "('CI', 'GITHUB_ACTIONS'" in code
     }
-    assert len(linting) == 5
+    assert list(linting) == ["test_the_checks_fail_on_a_page_with_columns_side_by_side"]
     for name, code in linting.items():
         assert code.startswith("@pytest.mark.usefixtures('markdownlint')\n") or (
             "\n@pytest.mark.usefixtures('markdownlint')\n" in code
@@ -6186,11 +6330,7 @@ def test_the_checks_take_no_python_without_its_standard_library(
     project = shutil.copytree(projects["nextcloud-app"], tmp_path / "repository")
     subprocess.run(["git", "init", "--quiet", str(project)], check=True)
     check = (project / "scripts/check.sh").read_text(encoding="utf-8")
-    start = check.index('step "Pages in one column"')
-    script = (
-        check[: check.index('step "Text files"')]
-        + check[start : check.index('step "Markdown"', start)]
-    )
+    script = check[: check.index('step "Text files"')] + python_step(check)
     minimal = tmp_path / "minimal"
     minimal.mkdir()
     (minimal / "shutil.py").write_text(
@@ -6347,7 +6487,7 @@ def test_the_translations_of_a_new_repository_pass_their_check(
     # Its set-up, the step of the pages, which finds the Python, and the step.
     script = (
         check[: check.index('step "Text files"')]
-        + pages_step(check)
+        + python_step(check)
         + translations_step(check)
     )
 
@@ -6418,7 +6558,6 @@ def test_the_records_of_a_new_repository_pass_their_check(
 # variables of mutmut switch in the process that this test starts.
 @pytest.mark.mutation_unsafe
 @pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
-@pytest.mark.usefixtures("markdownlint")
 def test_the_checks_fail_on_two_records_of_one_number(
     projects: dict[str, Path], tmp_path: Path
 ) -> None:
@@ -6428,7 +6567,7 @@ def test_the_checks_fail_on_two_records_of_one_number(
     # Its set-up, the step of the pages, which finds the Python, and the step.
     script = (
         check[: check.index('step "Text files"')]
-        + pages_step(check)
+        + python_step(check)
         + decisions_step(check)
     )
     (project / "scripts/decisions.sh").write_text(
@@ -6623,7 +6762,6 @@ def test_every_repository_checks_the_rules_of_what_osv_scanner_accepts(
 # variables of mutmut switch in the process that this test starts.
 @pytest.mark.mutation_unsafe
 @pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
-@pytest.mark.usefixtures("markdownlint")
 def test_the_checks_fail_on_rules_that_osv_scanner_toml_does_not_have(
     projects: dict[str, Path], tmp_path: Path
 ) -> None:
@@ -6632,7 +6770,7 @@ def test_the_checks_fail_on_rules_that_osv_scanner_toml_does_not_have(
     check = (project / "scripts/check.sh").read_text(encoding="utf-8")
     script = (
         check[: check.index('step "Text files"')]
-        + pages_step(check)
+        + python_step(check)
         + advisories_step(check)
     )
     (project / "scripts/advisories.sh").write_text(
@@ -6728,7 +6866,6 @@ def test_every_repository_checks_that_renovate_reads_its_lock_files(
 # variables of mutmut switch in the process that this test starts.
 @pytest.mark.mutation_unsafe
 @pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
-@pytest.mark.usefixtures("markdownlint")
 def test_the_checks_fail_on_a_lock_file_that_renovate_skips(
     projects: dict[str, Path], tmp_path: Path
 ) -> None:
@@ -6737,7 +6874,7 @@ def test_the_checks_fail_on_a_lock_file_that_renovate_skips(
     check = (project / "scripts/check.sh").read_text(encoding="utf-8")
     script = (
         check[: check.index('step "Text files"')]
-        + pages_step(check)
+        + python_step(check)
         + locks_step(check)
     )
     (project / "scripts/locks.sh").write_text(script, encoding="utf-8", newline="\n")
@@ -6790,7 +6927,6 @@ def test_the_checks_fail_on_a_lock_file_that_renovate_skips(
 # variables of mutmut switch in the process that this test starts.
 @pytest.mark.mutation_unsafe
 @pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
-@pytest.mark.usefixtures("markdownlint")
 def test_the_checks_fail_on_a_fragment_that_the_release_cannot_take_in(
     projects: dict[str, Path], tmp_path: Path
 ) -> None:
@@ -6800,7 +6936,7 @@ def test_the_checks_fail_on_a_fragment_that_the_release_cannot_take_in(
     # Its set-up, the step of the pages, which finds the Python, and the step.
     script = (
         check[: check.index('step "Text files"')]
-        + pages_step(check)
+        + python_step(check)
         + fragments_step(check)
     )
     (project / "scripts/fragments.sh").write_text(
