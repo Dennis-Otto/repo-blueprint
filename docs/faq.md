@@ -129,7 +129,7 @@ It opens a pull request with the change and brings you back to your branch; merg
 - **What stays:** every other answer, and the release of the blueprint that the repository is on. A file of the project that you deleted, such as one of the sample code, stays deleted.
 - **What it needs:** uv, pipx or a Copier of your own, GitHub CLI, and a key that signs your commits, as [the troubleshooting](troubleshooting.md#a-commit-has-no-verified-signature) sets it up. It checks them first and changes nothing while one is missing.
 - **A conflict** stops it before the commit, and it names the files and the commands that are left.
-- **On Windows,** Copier fails with `[WinError 206]` in a large repository, with some 600 files of its own or more: run the command in WSL 2 then, in a clone there.
+- **On Windows,** `copier update` by hand fails with `[WinError 206]` in a large repository, with some 600 files of its own or more. The command works there too: it keeps the files of the project aside while Copier runs, and brings them back however it ends.
 - **Several answers at once** go into one pull request, each as `name=value`; [the reference](reference/questions.md) explains the names.
 
 <picture>

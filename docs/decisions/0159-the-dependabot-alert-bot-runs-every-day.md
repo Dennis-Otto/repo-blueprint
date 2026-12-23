@@ -1,6 +1,6 @@
 # The Dependabot alert bot runs every day, in the Release workflow
 
-- Status: accepted, amends [0086](0086-accepted-advisories-close-their-dependabot-alerts.md)
+- Status: accepted, amends [0086](0086-accepted-advisories-close-their-dependabot-alerts.md), amended by [1480](1480-what-follows-a-public-release-has-a-run-of-its-own.md), with which the job runs after a push only when it changed what is accepted
 - Date: 2026-11-14
 
 ## Context

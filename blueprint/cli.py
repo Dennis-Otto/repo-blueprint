@@ -1565,6 +1565,7 @@ def release_command(
             arguments.actor,
             arguments.merge,
             arguments.merges == "true",
+            asked=arguments.wanted == "true",
         )
         with Path(arguments.output).open("a", encoding="utf-8") as output:
             output.write(f"run={'true' if verdict.run else 'false'}\n")
@@ -2781,6 +2782,9 @@ def add_release_parsers(
     )
     checks_parser.add_argument(
         "--merges", default="", help="true when this run merges the release"
+    )
+    checks_parser.add_argument(
+        "--wanted", default="", help="true when the run only asks for them"
     )
     checks_parser.add_argument(
         "--output",

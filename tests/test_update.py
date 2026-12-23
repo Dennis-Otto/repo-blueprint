@@ -2313,6 +2313,18 @@ def a_release(tag: str, notes: str) -> Release:
     return Release(tag, f"https://github.com/{SOURCE}/releases/tag/{tag}", "", notes)
 
 
+def test_the_notes_of_a_release_keep_no_workflow_of_a_repository_from_starting() -> (
+    None
+):
+    # They stand in the description of the update, the message of its commit on main, for
+    # which GitHub would start neither the checks nor the release.
+    notes = "- The words `[skip ci]`, [No CI] and\n\n```\n[actions skip]\n```\n"
+
+    assert curated(notes, SOURCE) == (
+        "- The words `skip ci`, No CI and\n\n```\nactions skip\n```"
+    )
+
+
 def test_a_block_of_code_in_the_notes_ends_at_its_own_fence() -> None:
     notes = (
         "````md\n```sh\n# One, for @someone\n```\n````\n\n"

@@ -96,8 +96,9 @@ def runs(
     actor: str = APP,
     merge: str = "",
     merges: bool = False,
+    asked: bool = False,
 ) -> tuple[bool, str]:
-    verdict = decide(Api(github), REPO, event, actor, merge, merges)
+    verdict = decide(Api(github), REPO, event, actor, merge, merges, asked)
     return verdict.run, verdict.text
 
 
@@ -135,6 +136,55 @@ def test_the_checks_run_when_the_release_may_merge(
     run, text = runs(FakeGitHub(), **options)
     assert run
     assert said in text
+
+
+def test_an_app_asks_for_the_checks_for_somebody_who_wants_the_release() -> None:
+    """Such as the pager, whose app may start a workflow but write no pull request."""
+    options: dict[str, Any] = {
+        "event": "workflow_dispatch",
+        "actor": "pager[bot]",
+        "merge": "daily",
+    }
+    run, _ = runs(FakeGitHub(), **options)
+    assert not run
+    run, text = runs(FakeGitHub(), asked=True, **options)
+    assert run
+    assert text == (
+        "The checks of #21 run now, as pager[bot] asked for them with this run, which"
+        " merges nothing."
+    )
+    # The release bot has the input, and hands it on.
+    workflow = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+    assert "WANTED: ${{ inputs.wanted }}" in workflow
+    assert '--wanted "$WANTED"' in workflow
+
+
+def test_a_run_that_asks_for_the_checks_merges_nothing() -> None:
+    """Whoever starts it: a run by hand of a person, or a bot's where RELEASE_MERGE is
+    daily, merges the release, and somebody who holds it back again has to find it held."""
+    bot = workflow_steps.job("release.yml", "release-please")
+    decides = workflow_steps.step_in(bot, "Decide whether the release merges itself")
+    assert workflow_steps.condition_of(decides).endswith(" && !inputs.wanted")
+    # Without that decision, nothing turns auto-merge on, and the checks still run.
+    merges = [step for step in bot["steps"] if "gh pr merge" in str(step.get("run"))]
+    assert [workflow_steps.condition_of(step) for step in merges] == [
+        "steps.app.outputs.token != '' && steps.merge.outputs.merge == 'true'"
+    ]
+    checks = workflow_steps.step_in(
+        bot, "Decide whether the checks of the release pull request run"
+    )
+    assert "inputs" not in workflow_steps.condition_of(checks)
+    inputs = workflow_steps.workflow("release.yml")["on"]["workflow_dispatch"]["inputs"]
+    assert inputs["wanted"]["type"] == "boolean"
+    assert inputs["wanted"]["default"] is False
+    run, text = runs(FakeGitHub(), event="workflow_dispatch", actor="me", asked=True)
+    assert run
+    assert text.endswith("which merges nothing.")
+
+
+def test_nobody_asks_for_the_checks_of_a_release_that_isnt_there() -> None:
+    github = FakeGitHub(**{PULLS: []})
+    assert runs(github, event="workflow_dispatch", asked=True) == (True, NO_PULL)
 
 
 @pytest.mark.parametrize("event", ["push", "schedule", "workflow_dispatch"])

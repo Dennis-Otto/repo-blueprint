@@ -907,6 +907,7 @@ def run_of_a_check(**fields: Any) -> dict[str, Any]:
         "head_repository.full_name": "owner/repo",
         "heads": ["new"],
         "main": "merged",
+        "triggering_actor.login": "someone",
     } | fields
 
 
@@ -1856,6 +1857,31 @@ def test_the_bot_health_bot_acts_on_runs_of_the_default_branch_only() -> None:
         # Hundreds of runs a day, of which hardly one has an issue to close.
         ({"event": "push", "conclusion": "success"}, False),
         ({"event": "workflow_run", "conclusion": "success"}, False),
+        ({"event": "repository_dispatch", "conclusion": "success"}, False),
+        (
+            {
+                "event": "workflow_dispatch",
+                "conclusion": "success",
+                "triggering_actor.login": "github-actions[bot]",
+            },
+            False,
+        ),
+        # A run that a newer one replaced; that of the schedule looks for both, as a job
+        # that ran out of its time ends the same way.
+        (
+            {"name": "Findings", "event": "workflow_run", "conclusion": "cancelled"},
+            False,
+        ),
+        (
+            {"name": "Update branches", "event": "push", "conclusion": "cancelled"},
+            False,
+        ),
+        ({"name": "Findings", "event": "schedule", "conclusion": "cancelled"}, True),
+        (
+            {"name": "Update branches", "event": "schedule", "conclusion": "cancelled"},
+            True,
+        ),
+        ({"name": "Findings", "event": "workflow_run", "conclusion": "failure"}, True),
         # Every failure, and a job that may have run out of its time.
         ({"event": "push", "conclusion": "failure"}, True),
         ({"event": "workflow_run", "conclusion": "timed_out"}, True),
@@ -1863,6 +1889,14 @@ def test_the_bot_health_bot_acts_on_runs_of_the_default_branch_only() -> None:
         ({"event": "push", "conclusion": "startup_failure"}, True),
         # A second attempt that healed the run, and what comes a few times a day.
         ({"event": "push", "conclusion": "success", "run_attempt": 2}, True),
+        (
+            {
+                "event": "repository_dispatch",
+                "conclusion": "success",
+                "run_attempt": 2,
+            },
+            True,
+        ),
         ({"event": "schedule", "conclusion": "success"}, True),
         ({"event": "workflow_dispatch", "conclusion": "success"}, True),
         (
@@ -1897,12 +1931,15 @@ def test_a_workflow_whose_passes_the_nightly_look_leaves_out_has_a_schedule(
     # The nightly look doesn't count the runs of such a workflow that another one
     # started, and their passes start no job of the bot, so the run of its schedule
     # alone closes its issue.
+    # Nor does a cancelled run of these two start one, which a newer one replaced: a
+    # job of it that ran out of its time ends so in the run of the schedule too.
     for root in (ROOT, *projects.values()):
         named = names_of_workflows(root)
         watched = parse(named["Bot health"])["on"]["workflow_run"]["workflows"]
         found = after_pull_requests(named.items()) & set(watched)
         assert "Findings" in found, root.name
-        for name in found:
+        assert '["Findings", "Update branches"]' in named["Bot health"], root.name
+        for name in found | {"Update branches"}:
             assert "schedule" in triggers(named[name]), (root.name, name)
 
 

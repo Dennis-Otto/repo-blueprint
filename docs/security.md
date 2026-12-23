@@ -159,6 +159,11 @@ Each threat with what stands against it, and the tests and files that show it.
 - **The major tag of an action, such as `v1`, moves to a commit of someone who may push, with the token of a job or a leaked one.**
   - The ruleset *Major tag*, which the settings bot keeps where `PUBLISH_TO` is `github-action` and the variable `RELEASE_AUTOMATION_APP_ID` names the release app: only that app creates, moves or deletes such a tag.
   - *Shown by:* `test_only_the_release_app_moves_the_major_tag_of_an_action` in `tests/test_blueprint.py`.
+- **An app that may start workflows brings out a release that nobody decided.**
+  - Only a token that may write the actions of the repository starts *Release* by hand. With the input `wanted`, the run starts the checks of the waiting release pull request and turns no auto-merge on, whoever started it. What it can still publish is a release whose pull request merged before and whose run failed, which every run of the release bot finishes.
+  - Without the input, a run that an app started is one of a bot: where `RELEASE_MERGE` is `daily`, it merges at most the release of the day, and elsewhere only one that updates nothing but dependencies, as the daily run does.
+  - Either way the rules of `main` refuse the merge until every required check has passed on the last commit ([decision 1472](decisions/1472-the-checks-run-once-for-a-release-and-once-for-a-merge.md)).
+  - *Shown by:* `test_an_app_asks_for_the_checks_for_somebody_who_wants_the_release` and `test_a_run_that_asks_for_the_checks_merges_nothing` in `tests/test_release_checks.py`.
 - **An action of the build of a release takes the private key of the release app and writes to every repository it is installed on.**
   - The build, `build-release.yml`, enters no environment and gets none of the secrets of the release workflow, only the token of its job.
   - Only a Nextcloud app's build enters an environment, `signing`, whose one secret is the key that signs the app, and gets only that secret passed.

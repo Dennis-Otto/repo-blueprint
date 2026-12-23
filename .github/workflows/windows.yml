@@ -97,6 +97,7 @@ jobs:
       # the runner: .python-version of the blueprint is the newest one, on which coverage
       # measures faster, so this check is the one that runs the tests with the oldest.
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        timeout-minutes: 5
         with:
           python-version: "3.12"
           cache: pip

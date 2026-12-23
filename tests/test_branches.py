@@ -1966,6 +1966,39 @@ def running(number: int, **options: Any) -> dict[str, Any]:
     return pull(number, **{"checks": checks, "enabled": LATER, **options})
 
 
+@pytest.mark.parametrize(
+    ("change", "first"),
+    [
+        ({}, True),
+        # Only the word of Renovate counts, not a title that anyone may write.
+        ({"title": "fix(deps): update x"}, False),
+        ({"title": "fix [security] of x"}, False),
+        ({"author": CONTRIBUTOR}, False),
+        ({"branch": "feat/x"}, False),
+        ({"cross": True}, False),
+    ],
+)
+def test_the_fix_of_a_vulnerability_goes_to_the_front_of_the_line(
+    change: dict[str, Any], first: bool
+) -> None:
+    # The line goes by the time of auto-merge, so such a fix waited behind every chore
+    # of the hours before.
+    fix = pull(
+        2,
+        **{
+            "enabled": LATER,
+            "branch": "renovate/npm-x-vulnerability",
+            "author": "app/demo-release",
+            **{key: value for key, value in change.items() if key != "title"},
+        },
+    ) | {"title": change.get("title", "fix(deps): update x to v2 [security]")}
+    github = FakeGitHub(with_pictures(3), pull(1), fix)
+
+    line = branches.waiting(Api(github), REPO, "main", NOW)
+
+    assert [each.number for each in line] == ([2, 1, 3] if first else [1, 2, 3])
+
+
 @pytest.mark.parametrize("branch", sorted(branches.PICTURES))
 def test_pictures_give_way_to_a_pull_request_whose_checks_run(branch: str) -> None:
     # Both are up to date, and the pictures, first in the line, would merge first: the

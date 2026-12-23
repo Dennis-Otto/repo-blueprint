@@ -58,6 +58,7 @@ from test_template.rendering import (
     section_of,
     step_named,
     steps_using,
+    values_of,
     workflows,
 )
 
@@ -75,8 +76,13 @@ def test_a_release_is_built_in_isolation() -> None:
     assert set(re.findall(r"\bneeds\.([\w-]+)", build)) <= own
     assert "needs.release-please" not in build
     assert assets["with"] == {
-        name: f"${{{{ needs.release-please.outputs.{name} }}}}"
-        for name in ("tag", "sha", "version")
+        **{
+            name: f"${{{{ needs.release-please.outputs.{name} }}}}"
+            for name in ("tag", "sha", "version")
+        },
+        # The job of the project's own assets, for which the release would wait for a
+        # runner, only where the commit has their script, or GitHub didn't say.
+        "project-assets": "${{ needs.release-please.outputs.project-assets != 'false' }}",
     }
     # Nothing else starts the build: a run by hand would sign files with the provenance
     # that the verification demands, outside every release.
@@ -224,6 +230,12 @@ def test_a_release_is_built_without_the_secrets_of_the_release(
 
 
 HOOK = "hashFiles('scripts/release-assets.sh') != ''"
+# When the job that attests builds: once the assets of the project are built, or without
+# their job, which a project without the script leaves out.
+BUILDS_ON = (
+    '${{ !cancelled() && contains(fromJSON(\'["success", "skipped"]\'), '
+    "needs.project-assets.result) }}"
+)
 
 
 def test_the_assets_of_a_project_are_built_in_a_job_that_may_write_nothing() -> None:
@@ -232,6 +244,8 @@ def test_the_assets_of_a_project_are_built_in_a_job_that_may_write_nothing() -> 
     # writes the release (decision 0084).
     parsed = parse(workflows(ROOT)["build-release.yml"])
     job = parsed["jobs"]["project-assets"]
+    assert job["if"] == "inputs.project-assets"
+    assert parsed["on"]["workflow_call"]["inputs"]["project-assets"]["default"] is True
     assert job["permissions"] == {"contents": "read"}
     assert "environment" not in job
     assert "secrets." not in json.dumps(job)
@@ -272,10 +286,10 @@ def test_the_assets_of_a_project_are_built_in_a_job_that_may_write_nothing() -> 
     # it after its own assets, before it attests them all.
     assets = parsed["jobs"]["assets"]
     assert assets["needs"] == ["project-assets", "installers"]
-    assert assets["if"] == (
-        "${{ !cancelled() && needs.project-assets.result == 'success' }}"
-    )
-    # The installers of an Electron app come with a download of their own.
+    assert assets["if"] == BUILDS_ON
+    # The installers of an Electron app come with a download of their own. Of the assets
+    # of the project, the files of the tag decide, not whether the job ran: where the
+    # script is there and the job was left out, the release stops at the download.
     download, installers = steps_using(assets, "actions/download-artifact")
     assert download["if"] == HOOK
     assert download["with"] == {name: upload["with"][name] for name in ("name", "path")}
@@ -2166,7 +2180,10 @@ def test_a_release_that_someone_else_publishes_is_verified_at_once() -> None:
     assert verify["on"]["release"] == {"types": ["published"]}
     step = step_in(job_in(verify, "verify"), "Verify the release as its users can")
     # The release that was just published, not the latest, which a prerelease isn't.
-    assert step["env"]["TAG"] == "${{ inputs.tag || github.event.release.tag_name }}"
+    assert step["env"]["TAG"] == (
+        "${{ github.event.client_payload.tag || inputs.tag || "
+        "github.event.release.tag_name }}"
+    )
     # The release workflow publishes with the token of its job, whose events start no
     # workflow: the event comes only from a release that it didn't publish, and its
     # own releases aren't verified twice.
@@ -2174,10 +2191,74 @@ def test_a_release_that_someone_else_publishes_is_verified_at_once() -> None:
     publish = step_in(job_in(release, "publish"), "Make the complete release public")
     assert publish["env"]["GH_TOKEN"] == "${{ secrets.GITHUB_TOKEN }}"
     assert "gh release edit" in publish["run"]
+    # It hands them over itself, by the one event for which that token starts a workflow.
+    assert verify["on"]["repository_dispatch"] == {"types": ["release-published"]}
     # And its failure reaches the bot-health bot, as GitHub mails it only to whoever
     # published the release.
     health = workflow_steps.workflow("bot-health.yml")
     assert "Release verification" in health["on"]["workflow_run"]["workflows"]
+
+
+# Where a job of the release workflow delivers the release, and where none does.
+DELIVERED_BY_A_JOB = ("pypi", "npm", "ghcr", "nextcloud-appstore", "github-action")
+DELIVERED_WITHOUT = (
+    "none",
+    "hacs",
+    "installers",
+    "chrome-web-store",
+    "cloudflare-workers",
+)
+
+
+@pytest.mark.parametrize("publish_to", [*DELIVERED_BY_A_JOB, *DELIVERED_WITHOUT])
+def test_what_follows_a_public_release_holds_up_no_other(publish_to: str) -> None:
+    # The next release waits in the group of the workflow until the last job of the run
+    # before it ends, and each job waits for a runner first: twenty minutes on a busy
+    # day. So the verification and the bots after it have a run of their own.
+    release = workflow_steps.workflow("release.yml")
+    assert release["concurrency"]["group"] == "release"
+    after = {"assets", "release-please", "publish", "dependabot"}
+    delivers = {
+        name: job
+        for name, job in release["jobs"].items()
+        if name not in after and "vars.PUBLISH_TO ==" in str(job.get("if"))
+    }
+    assert set(release["jobs"]) == {*after, *delivers, "hand-over"}
+    for each in release["jobs"].values():
+        assert "verify-release" not in str(each.get("uses"))
+    delivered = [
+        name
+        for name, job in delivers.items()
+        if f"vars.PUBLISH_TO == '{publish_to}'" in job["if"]
+    ]
+    assert len(delivered) == (publish_to in DELIVERED_BY_A_JOB)
+    # Exactly one of the two hands the release over: the job that publishes it, or the
+    # one after the delivery, as the verification looks for the release there.
+    hands_over = step_in(
+        job_in(release, "publish"), "Hand the public release over to its verification"
+    )
+    last = job_in(release, "hand-over")
+    kinds = '["pypi", "npm", "ghcr", "nextcloud-appstore", "github-action"]'
+    assert json.loads(kinds) == list(DELIVERED_BY_A_JOB)
+    asks = f"contains(fromJSON('{kinds}'), vars.PUBLISH_TO)"
+    assert condition_of(hands_over) == f"!{asks}"
+    assert condition_of(last) == (
+        "!cancelled() && needs.publish.result == 'success' && "
+        f"{asks} && "
+        "!contains(needs.*.result, 'failure') && "
+        "!contains(needs.*.result, 'cancelled')"
+    )
+    assert set(last["needs"]) == {"release-please", "publish", *delivers}
+    # Neither has a right that it didn't have: the event takes the contents, which the
+    # job that publishes writes anyway, and the start by hand the actions alone.
+    assert job_in(release, "publish")["permissions"] == {
+        "attestations": "read",
+        "contents": "write",
+        "discussions": "write",
+    }
+    assert last["permissions"] == {"actions": "write"}
+    assert "secrets." not in values_of(last)
+    assert "environment" not in last
 
 
 def package_for_hacs(

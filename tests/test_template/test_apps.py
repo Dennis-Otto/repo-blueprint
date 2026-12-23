@@ -528,7 +528,8 @@ def test_only_an_electron_app_builds_its_installers(
     assets = build["jobs"]["assets"]
     assert assets["needs"] == ["project-assets", "installers"]
     assert assets["if"] == (
-        "${{ !cancelled() && needs.project-assets.result == 'success' }}"
+        '${{ !cancelled() && contains(fromJSON(\'["success", "skipped"]\'), '
+        "needs.project-assets.result) }}"
     )
     taken = step_named(assets, "Check the installers of each system")
     assert taken["env"]["REQUIRED"] == "${{ vars.INSTALLERS_REQUIRED }}"
@@ -715,16 +716,16 @@ export const _electron = {
 """
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="the script runs in Node")
-@pytest.mark.parametrize("fails", [False, True])
-def test_the_end_to_end_test_of_an_electron_app_leaves_no_temp_folder(
-    projects: dict[str, Path], tmp_path: Path, fails: bool
-) -> None:
+def start_the_app(
+    project: Path, tmp_path: Path, test: str, **env: str
+) -> subprocess.CompletedProcess[str]:
+    """Runs scripts/e2e-app.mjs of the project with the end-to-end test, in a folder
+    where Electron is there and Playwright is the one above, with a temp folder of its
+    own."""
     for name in ("e2e-app.mjs", "fetch-electron.mjs"):
         target = tmp_path / "scripts" / name
         target.parent.mkdir(exist_ok=True)
-        shutil.copyfile(projects["electron-app"] / "scripts" / name, target)
-    # Electron is there, and Playwright the one above.
+        shutil.copyfile(project / "scripts" / name, target)
     (tmp_path / "node_modules/electron").mkdir(parents=True)
     (tmp_path / "node_modules/electron/path.txt").write_text("electron", "utf-8")
     playwright = tmp_path / "node_modules/playwright-core"
@@ -735,22 +736,32 @@ def test_the_end_to_end_test_of_an_electron_app_leaves_no_temp_folder(
     )
     (playwright / "index.js").write_text(FAKE_PLAYWRIGHT, "utf-8")
     (tmp_path / "test").mkdir()
-    (tmp_path / "test/e2e.mjs").write_text(
-        "export default async function test() {"
-        + (' throw new Error("The greeting is missing.");' if fails else "")
-        + " }\n",
-        "utf-8",
-    )
+    (tmp_path / "test/e2e.mjs").write_text(test, "utf-8")
     temp = tmp_path / "temp"
     temp.mkdir()
-
-    result = subprocess.run(
+    folder = str(temp)
+    own = {key: value for key, value in os.environ.items() if key not in ("CI",)}
+    return subprocess.run(
         ["node", "scripts/e2e-app.mjs"],
         cwd=tmp_path,
-        env={**os.environ, "TMPDIR": str(temp), "TEMP": str(temp), "TMP": str(temp)},
+        env=own | {"TMPDIR": folder, "TEMP": folder, "TMP": folder} | env,
         capture_output=True,
         text=True,
         check=False,
+    )
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="the script runs in Node")
+@pytest.mark.parametrize("fails", [False, True])
+def test_the_end_to_end_test_of_an_electron_app_leaves_no_temp_folder(
+    projects: dict[str, Path], tmp_path: Path, fails: bool
+) -> None:
+    result = start_the_app(
+        projects["electron-app"],
+        tmp_path,
+        "export default async function test() {"
+        + (' throw new Error("The greeting is missing.");' if fails else "")
+        + " }\n",
     )
 
     # A test that fails fails the run, which still waits for Playwright to remove
@@ -761,8 +772,102 @@ def test_the_end_to_end_test_of_an_electron_app_leaves_no_temp_folder(
     # touches the settings of the app that its developer uses.
     app, data = json.loads((tmp_path / "arguments.json").read_text("utf-8"))
     assert app == "."
-    assert Path(data.removeprefix("--user-data-dir=")).parent == temp
-    assert list(temp.iterdir()) == []
+    assert Path(data.removeprefix("--user-data-dir=")).parent == tmp_path / "temp"
+    assert list((tmp_path / "temp").iterdir()) == []
+
+
+# An end-to-end test in two parts, of which one may fail, and an xvfb-run that keeps the
+# number of its screen and runs the rest of its command.
+IN_PARTS = """\
+import { appendFileSync } from "node:fs";
+
+export const parts = 2;
+
+export default async function test(page, app, part) {
+  console.log(`Step of part ${part}`);
+  appendFileSync("ran.txt", `${part}\\n`);
+  if (String(part) === process.env.FAILS) {
+    throw new Error("The greeting is missing.");
+  }
+}
+"""
+FAKE_XVFB = """\
+#!/bin/sh
+[ "$1" = --help ] && exit 0
+while [ "${1#--}" != "$1" ]; do
+  case "$1" in --server-num=*) echo "$1" >> screens.txt ;; esac
+  shift
+done
+exec "$@"
+"""
+
+
+@pytest.mark.skipif(
+    shutil.which("node") is None or not sys.platform.startswith("linux"),
+    reason="the parts run side by side in Node on Linux, with virtual screens",
+)
+@pytest.mark.parametrize("fails", ["", "1", "2"])
+def test_the_parts_of_an_end_to_end_test_run_side_by_side_in_the_ci(
+    projects: dict[str, Path], tmp_path: Path, fails: str
+) -> None:
+    # The walk through a large app takes minutes: ten of promptline's fifteen. Its parts
+    # run on the one runner, each with a screen, an app and data of its own.
+    commands = tmp_path / "bin"
+    commands.mkdir()
+    (commands / "xvfb-run").write_text(FAKE_XVFB, "utf-8")
+    (commands / "xvfb-run").chmod(0o755)
+
+    result = start_the_app(
+        projects["electron-app"],
+        tmp_path,
+        IN_PARTS,
+        CI="true",
+        FAILS=fails,
+        PATH=f"{commands}{os.pathsep}{os.environ['PATH']}",
+    )
+
+    assert result.returncode == bool(fails), result.stdout + result.stderr
+    ran = (tmp_path / "ran.txt").read_text("utf-8").split()
+    assert sorted(ran) == ["1", "2"]
+    screens = (tmp_path / "screens.txt").read_text("utf-8").split()
+    assert sorted(screens) == ["--server-num=119", "--server-num=139"]
+    # What a part says stays together, and that of one that failed comes last, where the
+    # flaky-test bot looks for the last step.
+    said = [line for line in result.stdout.splitlines() if line.startswith("== Part")]
+    assert len(said) == 2
+    if fails:
+        assert said[1] == f"== Part {fails} of 2 fails"
+        assert result.stdout.rindex(f"Step of part {fails}") > result.stdout.index(
+            f"Step of part {3 - int(fails)}"
+        )
+    else:
+        assert "and part 2 of test/e2e.mjs passes." in result.stdout
+    assert list((tmp_path / "temp").iterdir()) == []
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="the script runs in Node")
+def test_the_whole_end_to_end_test_runs_in_one_app_outside_the_ci(
+    projects: dict[str, Path], tmp_path: Path
+) -> None:
+    # On the screen of a developer, one part would take the focus of the other.
+    result = start_the_app(projects["electron-app"], tmp_path, IN_PARTS)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (tmp_path / "ran.txt").read_text("utf-8") == "0\n"
+    assert "and test/e2e.mjs passes." in result.stdout
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="the script runs in Node")
+@pytest.mark.parametrize("parts", ['"two"', "0", "1.5"])
+def test_an_end_to_end_test_names_a_whole_number_of_parts(
+    projects: dict[str, Path], tmp_path: Path, parts: str
+) -> None:
+    result = start_the_app(
+        projects["electron-app"], tmp_path, f"export const parts = {parts};\n"
+    )
+
+    assert result.returncode == 1
+    assert "which is no number of parts." in result.stderr
 
 
 # The files that only a Cloudflare Worker renders.
@@ -2470,17 +2575,33 @@ def test_the_store_gets_no_prerelease_and_no_draft(
     [
         ("schedule", {}, True),
         ("workflow_dispatch", {}, True),
-        ("workflow_run", {"event": "push", "conclusion": "success"}, True),
-        ("workflow_run", {"event": "workflow_dispatch", "conclusion": "success"}, True),
-        # A failed run published no release, and one of the schedule publishes none.
-        ("workflow_run", {"event": "push", "conclusion": "failure"}, False),
+        # The verification of a release that the release workflow published.
+        (
+            "workflow_run",
+            {"event": "repository_dispatch", "conclusion": "success"},
+            True,
+        ),
+        # One that it failed waits for the daily run, and that of the week or of a
+        # person brings no release.
+        (
+            "workflow_run",
+            {"event": "repository_dispatch", "conclusion": "failure"},
+            False,
+        ),
         ("workflow_run", {"event": "schedule", "conclusion": "success"}, False),
+        (
+            "workflow_run",
+            {"event": "workflow_dispatch", "conclusion": "success"},
+            False,
+        ),
     ],
 )
 def test_the_store_workflow_starts_after_what_can_have_made_a_release(
     event: str, run: dict[str, str], starts: bool
 ) -> None:
     condition = condition_of(workflow_steps.job("publish-store.yml", "status"))
+    after = workflow_steps.workflow("publish-store.yml")["on"]["workflow_run"]
+    assert after["workflows"] == ["Release verification"]
     for target in ("chrome-web-store", "npm"):
         runs = job_expression(
             condition.replace("vars.PUBLISH_TO", f"'{target}'").replace(

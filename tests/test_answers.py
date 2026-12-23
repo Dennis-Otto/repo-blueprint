@@ -11,9 +11,10 @@ from typing import Any
 
 import pytest
 
+import reference
 from blueprint import answers, cli
 from blueprint.answers import AnswerError, change, follow_the_move, parsed
-from blueprint.bootstrap import run_command
+from blueprint.app import run_command
 from blueprint.project_files import leave_deleted, moved, names, pages_of
 
 ANSWERS = """\
@@ -109,7 +110,7 @@ class Shell:
             if line.startswith(start):
                 return subprocess.CompletedProcess([], 1, "", error)
         if arguments[0] == "git" and "commit.gpgsign" not in arguments:
-            return run_command(arguments, folder)
+            return run_command(arguments, folder, stdin)
         if arguments[0] == "uvx" and "--defaults" in arguments:
             self.copier(folder)
         out = {
@@ -313,12 +314,20 @@ def test_the_addresses_of_a_repository_and_of_no_other() -> None:
     ) == ("github.com/new/new.github.io new.github.io/a")
 
 
-def test_a_conflict_stops_before_the_commit(copy: Path) -> None:
+@pytest.mark.parametrize("windows", [False, True])
+def test_a_conflict_stops_before_the_commit(
+    copy: Path, monkeypatch: pytest.MonkeyPatch, windows: bool
+) -> None:
+    # Also with the files of a large project aside on Windows, which come back then.
+    monkeypatch.setattr(answers, "WINDOWS", windows)
+    monkeypatch.setattr(answers, "LONGEST", 10)
+    path = ".github/workflows/ci.yml"
+
     def conflict(root: Path) -> None:
         another_topic(root)
-        sha = git(root, "rev-parse", "HEAD:README.md").strip()
-        stages = "".join(f"100644 {sha} {stage}\tREADME.md\n" for stage in (1, 2, 3))
-        git(root, "update-index", "--force-remove", "README.md")
+        sha = git(root, "rev-parse", f"HEAD:{path}").strip()
+        stages = "".join(f"100644 {sha} {stage}\t{path}\n" for stage in (1, 2, 3))
+        git(root, "update-index", "--force-remove", path)
         subprocess.run(
             ["git", "update-index", "--index-info"],
             cwd=root,
@@ -327,7 +336,7 @@ def test_a_conflict_stops_before_the_commit(copy: Path) -> None:
         )
 
     shell = Shell(conflict)
-    with pytest.raises(AnswerError, match="a conflict in README") as error:
+    with pytest.raises(AnswerError, match=f"a conflict in {path}") as error:
         change(copy, ["topics=a, b"], run=shell)
     # The rest of the commands, for after the conflict.
     assert "\n  git add --all\n  git commit --signoff" in str(error.value)
@@ -352,11 +361,75 @@ def test_a_command_that_fails_names_what_is_left(copy: Path) -> None:
     assert str(error.value).endswith("go on with:\n  gh pr create --fill")
 
 
-def test_a_repository_too_large_for_the_command_line_of_windows(copy: Path) -> None:
+@pytest.fixture
+def large(copy: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The repository, as one whose files Copier couldn't name on Windows."""
+    monkeypatch.setattr(answers, "WINDOWS", True)
+    monkeypatch.setattr(answers, "LONGEST", 10)
+    return copy
+
+
+def test_the_files_of_a_large_project_stay_aside_while_copier_runs(large: Path) -> None:
+    # Copier names each of them on one command line of git, and some 600 are more than
+    # Windows takes: [WinError 206].
+    seen: list[str] = []
+
+    def copier(root: Path) -> None:
+        assert git(root, "status", "--porcelain") == ""
+        seen.extend(git(root, "ls-files").splitlines())
+        assert not (root / "src").exists()
+        # It writes a file of the project anew that is missing.
+        another_topic(root, "README.md")
+
+    shell = Shell(copier)
+
+    assert change(large, ["topics=a, b"], run=shell) == PULL
+
+    assert seen == [".copier-answers.yml", ".github/workflows/ci.yml"]
+    # The pull request changes the answer alone, on top of main.
+    assert pushed(large, "answer-topics") == ["M .copier-answers.yml"]
+    assert git(large, "log", "--format=%s", "origin/main..FETCH_HEAD").splitlines() == [
+        "chore: change the answers of the blueprint"
+    ]
+    assert (large / "README.md").read_text(encoding="utf-8") == README
+    assert git(large, "status", "--porcelain") == ""
+
+
+def test_the_files_of_a_large_project_come_back_after_a_failure(large: Path) -> None:
     shell = Shell(another_topic)
-    shell.fails["uvx --from"] = "FileNotFoundError: [WinError 206] The filename or"
-    with pytest.raises(AnswerError, match="run the command in WSL 2"):
-        change(copy, ["topics=a, b"], run=shell)
+    shell.fails["uvx --from"] = "no release today"
+    with pytest.raises(AnswerError, match="no release today"):
+        change(large, ["topics=a, b"], run=shell)
+
+    assert git(large, "status", "--porcelain") == ""
+    assert git(large, "rev-parse", "HEAD") == git(large, "rev-parse", "origin/main")
+    assert (large / "src/demo.py").is_file()
+
+
+def test_files_that_git_cannot_set_aside_stop_the_change(large: Path) -> None:
+    shell = Shell(another_topic)
+    shell.fails["git --literal-pathspecs rm"] = "the index is locked"
+    with pytest.raises(AnswerError, match="the index is locked"):
+        change(large, ["topics=a, b"], run=shell)
+
+    assert not [call for call in shell.calls if "--defaults" in call]
+
+
+def test_a_small_project_and_one_without_the_list_need_nothing_aside(
+    copy: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(answers, "WINDOWS", True)
+    assert answers.too_many(Shell(another_topic), copy) == []
+    monkeypatch.setattr(answers, "LONGEST", 10)
+    assert "src/demo.py" in answers.too_many(Shell(another_topic), copy)
+    (copy / ".github/blueprint/owned.txt").unlink()
+    assert answers.too_many(Shell(another_topic), copy) == []
+
+
+def test_copier_keeps_every_file_that_it_writes() -> None:
+    # What the template renders is of the blueprint, by its list, or of the project, which
+    # an update never changes, but for these.
+    assert {".copier-answers.yml", *reference.OWNED_EXCEPTIONS} == answers.WRITTEN
 
 
 def test_no_branch_to_go_back_to(copy: Path) -> None:

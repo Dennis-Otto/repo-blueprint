@@ -4601,6 +4601,7 @@ def test_the_events_of_a_workflow_read_as_words() -> None:
         "workflow_call": None,
         "merge_group": None,
         "release": {"types": ["published"]},
+        "repository_dispatch": {"types": ["release-published"]},
     }
 
     workflow = steps.Workflow("x.yml", "X", (), events, (), (), ())
@@ -4611,6 +4612,7 @@ def test_the_events_of_a_workflow_read_as_words() -> None:
         "when another workflow calls it",
         "the merge queue",
         "a release",
+        "an event that another workflow or an app sends",
     ]
     assert steps.Workflow("x.yml", "X", (), {"push": None}, (), (), ()).when(
         "de", {}

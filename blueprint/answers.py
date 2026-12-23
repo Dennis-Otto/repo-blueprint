@@ -10,6 +10,8 @@ diff, by blueprint/project_files.py:
   stays deleted, though Copier writes it anew.
 - With sample_code=false, the files that the sample brought stay, though Copier deletes
   them: they are the code of the project by then.
+- On Windows, a repository with hundreds of files of its own is too large for one
+  command of Copier: those files stay aside while Copier runs.
 - With another owner or project_slug, the website and the addresses in the files of the
   project follow, such as the badges of the README. A release app stays with its owner,
   since a private app installs only on the account that owns it.
@@ -21,12 +23,14 @@ it was on before.
 
 from __future__ import annotations
 
+import contextlib
+import os
 import re
 import shlex
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 
-from blueprint import project_files
+from blueprint import ownership, project_files
 from blueprint.app import (
     COPIERS,
     TOOL,
@@ -53,13 +57,15 @@ DATA = re.compile(r"([a-z][a-z0-9_]*)=(.*)", re.DOTALL)
 # The questions that an answers file names, at the start of their lines; what Copier
 # itself writes there starts with an underscore.
 QUESTION = re.compile(r"^([a-z][a-z0-9_]*): *(.*)$", re.MULTILINE)
-# Copier names each file of the project that differs from the sample on one command line
-# of git, which Windows cuts off at 32,767 characters: some 600 files.
-TOO_LONG = "WinError 206"
-ELSEWHERE = (
-    "Copier can't name so many files on Windows; run the command in WSL 2, in a clone"
-    " there. The steps are:"
-)
+# Copier names each file of the project that its template doesn't render on one command
+# line of git, as --exclude="path". Windows takes 32,767 characters, some 600 files; the
+# rest is for the files that git ignores, which are on it as well.
+WINDOWS = os.name == "nt"
+LONGEST = 20_000
+EACH = len('--exclude="" ')
+ASIDE = "The files of the project stay aside while Copier runs"
+# What Copier writes beside the files of the blueprint, which its list leaves out.
+WRITTEN = frozenset({ANSWERS, ".vale.ini"})
 OWNER, NAME, HOMEPAGE, APP = "owner", "project_slug", "homepage", "release_app"
 
 
@@ -148,6 +154,47 @@ def settle(
     return said
 
 
+def too_many(run: Runner, root: Path) -> list[str]:
+    """The files of the project, when Copier couldn't name them all on Windows: those
+    that git tracks and the list of the blueprint leaves out; none otherwise."""
+    owned = ownership.load(root) if WINDOWS else None
+    if owned is None:
+        return []
+    tracked = project_files.names(run, root, ["ls-files", "-z"])
+    own = [path for path in tracked if path not in owned | WRITTEN]
+    return own if sum(len(path) + EACH for path in own) > LONGEST else []
+
+
+@contextlib.contextmanager
+def aside(run: Runner, root: Path, own: Sequence[str]) -> Iterator[None]:
+    """Keep files of the project out of the commit and the folder while Copier runs, and
+    bring them back however it ends. Copier changes none of them: the answers file and
+    the files of the blueprint are what an answer changes, and a file of the project that
+    it writes because it is missing gives way to the one of the project."""
+    if not own:
+        yield
+        return
+    listed = "".join(f"{path}\0" for path in own)
+    from_stdin = ["--pathspec-from-file=-", "--pathspec-file-nul"]
+    literal = ["git", "--literal-pathspecs"]
+
+    def do(step: Sequence[str], stdin: str = "") -> str:
+        result = run(step, root, stdin)
+        if result.returncode != 0:
+            raise AnswerError(f"{shlex.join(step)} failed: {problem(result)}")
+        return result.stdout.strip()
+
+    before = do(["git", "rev-parse", "HEAD"])
+    try:
+        do([*literal, "rm", "--quiet", *from_stdin], listed)
+        do(["git", "commit", "--quiet", "--no-verify", "--no-gpg-sign", "-m", ASIDE])
+        yield
+    finally:
+        # Not git reset, which refuses while Copier's conflicts are in the index.
+        do(["git", "update-ref", "HEAD", before])
+        do([*literal, "checkout", "--quiet", before, *from_stdin], listed)
+
+
 def branch_of(words: Sequence[str]) -> str:
     """The branch of the pull request, by the answers that the command line names, so
     that one that is still open doesn't keep another answer from its own."""
@@ -193,15 +240,16 @@ def change(
     print("Changing the answers of the blueprint, in a pull request:")
     for place, step in enumerate(steps):
         print(f"  {shlex.join(step)}", flush=True)
-        result = runner(step, root)
+        updates = step[: len(copier)] == copier
+        with aside(runner, root, too_many(runner, root) if updates else []):
+            result = runner(step, root)
         if result.returncode != 0:
-            said = problem(result)
-            fix = ELSEWHERE if TOO_LONG in said else "Fix that, and go on with:"
             raise AnswerError(
-                f"{shlex.join(step)} failed: {said}\n{fix}\n{left(steps[place:])}"
+                f"{shlex.join(step)} failed: {problem(result)}\n"
+                f"Fix that, and go on with:\n{left(steps[place:])}"
             )
         pull = result.stdout.strip()
-        if step[: len(copier)] != copier:
+        if not updates:
             continue
         for line in settle(runner, root, data, known):
             print(f"    {line}")

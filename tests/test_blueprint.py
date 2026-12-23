@@ -27,7 +27,11 @@ from blueprint import cli
 from blueprint.checklist import (
     APP_NAME_LIMIT,
     BOT_TOOLS,
+    GROUPS,
+    NEEDED,
+    NICE,
     NO_RELEASE_APP,
+    ONCE,
     RELEASE_APP_PERMISSIONS,
     Step,
     applied_step,
@@ -5980,12 +5984,17 @@ def test_a_private_repository_lacks_more_than_its_plan(
 def test_a_step_that_is_done_says_nothing_more() -> None:
     steps = [
         Step("One", True, "how"),
+        Step("Badge", True, "how", NICE),
         Step("Two", False, "first\nsecond"),
         Step("Three", None, "look"),
         Step("Four", False),
+        Step("Upload", None, "", ONCE),
     ]
 
+    # Each step in its group, by what hangs on it, and then the one that comes next.
     assert describe_steps(steps).splitlines() == [
+        "",
+        "Needed for the bots and the releases: 2 of 4 left, 1 to check yourself",
         "  ✔ One",
         "  ✘ Two",
         "      first",
@@ -5993,7 +6002,59 @@ def test_a_step_that_is_done_says_nothing_more() -> None:
         "  · Three",
         "      look",
         "  ✘ Four",
+        "",
+        "Once, as only a person can: 1 to check yourself",
+        "  · Upload",
+        "",
+        "Nice to have: all done",
+        "  ✔ Badge",
+        "",
+        "Next: Two",
     ]
+
+
+@pytest.mark.parametrize(
+    ("done", "said"),
+    [
+        (True, "What the bots and the releases need is done."),
+        (
+            None,
+            "What the bots and the releases need is done, as far as GitHub can tell; look"
+            " at the steps of the first group marked with · yourself.",
+        ),
+    ],
+)
+def test_a_badge_that_is_left_keeps_no_release_from_going_out(
+    done: bool | None, said: str
+) -> None:
+    steps = [Step("App", True), Step("Store", done), Step("Badge", False, "", NICE)]
+
+    assert describe_steps(steps).splitlines()[-1] == said
+
+
+def test_the_checklist_of_a_new_repository_says_what_hangs_on_each_step(
+    github: FakeGitHub, root: Path
+) -> None:
+    # A stranger sees that the app and the secrets are enough to begin, not twenty steps
+    # of which the optional ones stand between the others.
+    settings = Settings.load(root / ".github/repository.toml")
+
+    steps = checklist(Api(github), REPO, settings, root, reuse=lambda repo: False)
+
+    assert {step.group for step in steps} == set(GROUPS)
+    of = {group: [s.text for s in steps if s.group == group] for group in GROUPS}
+    assert [text.partition(" named in ")[0] for text in of[NEEDED]] == [
+        "Release app Iv23client",
+        "Settings as code applied",
+        "Secrets of the environments set",
+        "No classic branch protection of main, only the rulesets",
+        "Release app installed on the repository",
+        "Renovate runs: it has opened a pull request",
+        "The dependency review allows the licenses of the blueprint bot's tools",
+        "Trusted publisher on PyPI: workflow release.yml, environment pypi",
+    ]
+    assert [text for text in of[NICE] if "badge" not in text] == []
+    assert any("Social preview" in text for text in of[ONCE])
 
 
 def test_the_checklist_leaves_a_switch_that_github_keeps_off_neutral(
@@ -6059,8 +6120,6 @@ def test_the_checklist_tells_secrets_and_the_community_profile_apart(
     assert lines[community + 1].strip() == (
         "add license: https://github.com/Dennis-Otto/demo/community"
     )
-    assert community == secrets + 2
-
     set_secrets(github)
     assert run(github, root, "checklist") == 1
     out = capsys.readouterr().out
@@ -6273,12 +6332,12 @@ def test_the_checklist_of_a_named_release_app_links_its_installation(
     )
     # Which app the Release workflow closes the accepted Dependabot alerts as, and
     # the permission that it needs, which no API tells.
-    assert lines[installed + 2] == (
+    alerts = lines.index(
         "  · The settings app, or the release app without one, may write the Dependabot"
         " alerts, so that the Release workflow closes those that osv-scanner.toml"
         " accepts"
     )
-    assert "set Dependabot alerts to Read and write" in lines[installed + 3]
+    assert "set Dependabot alerts to Read and write" in lines[alerts + 1]
     # Its owner is no question once it is named.
     assert ("GET", "users/Dennis-Otto") not in github.calls
 

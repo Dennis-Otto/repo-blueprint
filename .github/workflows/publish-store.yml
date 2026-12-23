@@ -3,9 +3,8 @@ name: Chrome Web Store
 # Delivers each release of a Chrome extension to the Chrome Web Store, where Google
 # reviews it and then publishes it, and looks after it every day until the users have
 # it (decision 0085). The release bot publishes a release with the GITHUB_TOKEN, whose
-# events start no workflow, so this one starts after every run of the Release workflow
-# that a push or a start by hand began, every day from the schedule, and by hand with a
-# tag. It runs where the repository variable PUBLISH_TO is chrome-web-store: in a
+# events start no workflow, so this one starts once Release verification has passed what
+# the Release workflow published, every day from the schedule, and by hand with a tag. It runs where the repository variable PUBLISH_TO is chrome-web-store: in a
 # repository of the kind chrome-extension, never in the blueprint or a fork.
 #
 # The job "status" signs in, asks the store for the state of the item and lets
@@ -35,7 +34,7 @@ name: Chrome Web Store
 
 on:
   workflow_run:
-    workflows: [Release]
+    workflows: [Release verification]
     types: [completed]
     branches: [main]
   schedule:
@@ -66,13 +65,14 @@ env:
 jobs:
   status:
     name: the state of the store
-    # A failed run of the Release workflow published no release, and its runs from the
-    # schedule publish none either; the daily run here looks after those. A fork has
-    # none of the variables of the repository, so PUBLISH_TO keeps it out too.
+    # Only the verification of a release that the Release workflow published, not that of
+    # the week or one started by hand; the daily run here looks after a release whose
+    # verification failed. A fork has none of the variables of the repository, so
+    # PUBLISH_TO keeps it out too.
     if: >-
       vars.PUBLISH_TO == 'chrome-web-store' && (
         github.event_name != 'workflow_run' ||
-        (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event != 'schedule')
+        (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'repository_dispatch')
       )
     runs-on: ubuntu-24.04
     timeout-minutes: 5

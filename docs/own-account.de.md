@@ -132,14 +132,20 @@ Mit `issue_assistant_ai` analysiert der Issue-Assistent jedes neue Issue mit Cla
 python3 .github/blueprint.py checklist
 ```
 
-Sie zeigt, was für einen Menschen bleibt und welche Schritte erledigt sind: die Release-App, die Einstellungen, die Secrets, die Installation, Renovate, das Community-Profil, die Social-Preview, hochgeladen und aktuell, und die Badges. Ein privates Repository bekommt dazu den Schritt *GitHub Code Security on*, neutral ohne sie, da der Plan seines Eigentümers sie vielleicht nicht bietet, und sein Schritt der Social-Preview bleibt neutral, bis das Repository öffentlich ist, da GitHub die Social-Preview nur für ein öffentliches zeigt. Sobald jeder Schritt seinen Haken hat, kümmert sich das Repository um sich selbst. Darauf musst du nicht warten: [die erste Änderung](#9-die-erste-änderung-und-das-erste-release) kann jetzt beginnen.
+Sie zeigt, welche Schritte erledigt sind und was für einen Menschen bleibt, in drei Gruppen, jede mit der Zahl dessen, was offen ist, und nennt den Schritt, der als Nächstes kommt:
+
+- **Needed for the bots and the releases,** nötig für die Bots und die Releases: die Release-App und ihre Installation, die Einstellungen, die Secrets, Renovate und was die Registry oder der Store deiner Art von Projekt vor dem ersten Release verlangt.
+- **Once, as only a person can,** einmal und nur von einem Menschen: das Community-Profil, die Social-Preview, hochgeladen und aktuell, und die Einstellungen von GitHub, die keine API bietet. Nichts wartet auf sie.
+- **Nice to have,** schön zu haben: die Badges und die Sponsorships.
+
+Ein privates Repository bekommt dazu den Schritt *GitHub Code Security on*, neutral ohne sie, da der Plan seines Eigentümers sie vielleicht nicht bietet, und sein Schritt der Social-Preview bleibt neutral, bis das Repository öffentlich ist, da GitHub die Social-Preview nur für ein öffentliches zeigt. Sobald die erste Gruppe ihre Haken hat, kümmert sich das Repository um sich selbst. Darauf musst du nicht warten: [die erste Änderung](#9-die-erste-änderung-und-das-erste-release) kann jetzt beginnen.
 
 ## 8. Die Settings-App (optional)
 
 Die Release-App kann alles, was die Bots brauchen, auch die Verwaltung jedes Repositorys: seine Rulesets, Environments, Variablen und die Actions, die laufen dürfen. Eine zweite App, die **Settings-App**, kann die Verwaltung übernehmen, damit die Release-App, die die meisten Workflows nutzen, sie abgeben kann: Ein gestohlener Schlüssel der Release-App kann dann kein Ruleset mehr ändern und keine neue Action zulassen.
 
 - **Der Settings-Bot** wendet die Einstellungen als Settings-App an, jede Woche und nach jeder Änderung an ihnen.
-- **Der Release-Workflow** schließt nach jedem Push auf `main` und jeden Tag die Dependabot-Alerts der Advisories, die eine `osv-scanner.toml` akzeptiert, mit dem Grund und dem Ende der Akzeptanz, und öffnet jeden, den er geschlossen hat, wieder, sobald die Akzeptanz weg ist: Das Token eines Workflows kann die Dependabot-Alerts nicht lesen.
+- **Der Release-Workflow** schließt jeden Tag und nach einem Push auf `main`, der eine `osv-scanner.toml` ändert, die Dependabot-Alerts der Advisories, die eine solche Datei akzeptiert, mit dem Grund und dem Ende der Akzeptanz, und öffnet jeden, den er geschlossen hat, wieder, sobald die Akzeptanz weg ist: Das Token eines Workflows kann die Dependabot-Alerts nicht lesen.
 - **Der Blueprint-Bot** lässt die Actions eines neuen Releases des Blueprints starten, bevor er das Update pusht: Er ergänzt die Liste der erlaubten Actions auf GitHub um die Muster aus `[actions.selected]` des Releases und nimmt keines weg, sodass die Prüfungen des Update-Pull-Requests ohne ein `settings apply` von seinem Branch starten. Der Settings-Bot verengt die Liste nach dem Merge auf die Einstellungen.
 - **Die Release-App** braucht dann kein *Administration*, *Pages*, *Variables*, *Environments* und *Secrets* mehr.
 

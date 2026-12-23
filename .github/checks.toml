@@ -355,7 +355,8 @@ decision of a maintainer; the next update of the blueprint brings it back."""
 [check."conventional title"]
 title = "The title of the pull request"
 problem = """The title of the pull request is no Conventional Commit, such as
-`feat(settings): add a dark mode` or `fix: keep the token secret`.
+`feat(settings): add a dark mode` or `fix: keep the token secret`, or it holds words in
+brackets at which GitHub starts no workflow for the merge, such as *skip ci*.
 When the step *Make sure that Harden-Runner blocks* stopped the job, Harden-Runner
 had no agent that blocks, mostly because an outage of GitHub kept it from downloading
 it, or because its agent took itself away again after a lookup of a host that it
@@ -364,7 +365,8 @@ annotation names: that is no problem of the change, and the check passes when it
 runs again."""
 why = """The pull request becomes one commit named after its title. The release bot
 reads these titles to choose the next version, `fix` a patch, `feat` a minor and `!`
-a major one, and to write the changelog."""
+a major one, and to write the changelog. A commit on `main` with the words that skip the
+runs would start neither its checks nor the release."""
 fix = """Edit the title of the pull request: a type, which is feat, fix, docs, perf,
 refactor, test, ci, build, chore, style or revert, a scope in parentheses if you like,
 `!` for a breaking change, a colon and what the change does. The check runs again by

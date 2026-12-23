@@ -4,7 +4,8 @@ wait until the release is about to merge (decision 1472).
 release-please builds the release pull request anew with every merge that changes its
 notes, and each time all its checks ran, for a head that the next merge replaced. It
 merges once a day, or when somebody wants it to, so its checks run then: when auto-merge
-is on for it, in the run that merges it, in the daily run and in one that a person starts.
+is on for it, in the run that merges it, in the daily run and in one that a person starts,
+or an app for them, such as the pager, with the input wanted, which merges nothing itself.
 
 Until then, its last commit ends with the words at which GitHub starts no run of the
 events push and pull_request. The required checks stay missing, and GitHub merges nothing
@@ -56,6 +57,10 @@ NO_PULL = "No release pull request is open."
 MERGES = "The checks of #{number} run now, as the release merges once they pass."
 AUTO_MERGE = "The checks of #{number} run now, as auto-merge is on for it."
 BY_HAND = "The checks of #{number} run now, as a person started this run."
+ASKED = (
+    "The checks of #{number} run now, as {actor} asked for them with this run, which"
+    " merges nothing."
+)
 ONCE_A_DAY = (
     "The checks of #{number} run now, in the daily run, so that whoever merges the"
     " release finds them."
@@ -143,14 +148,22 @@ def wanted(event: str, actor: str, merge: str, merges: bool, auto_merge: bool) -
 
 
 def decide(
-    api: Api, repo: str, event: str, actor: str, merge: str, merges: bool
+    api: Api,
+    repo: str,
+    event: str,
+    actor: str,
+    merge: str,
+    merges: bool,
+    asked: bool = False,
 ) -> Verdict:
-    """Whether the checks of the open release pull request run in this run."""
+    """Whether the checks of the open release pull request run in this run. Asked is the
+    input with which an app starts it for somebody who wants the release."""
     pull = release_pull(api, repo)
     if pull is None:
         return Verdict(True, NO_PULL)
     number = pull["number"]
-    why = wanted(event, actor, merge, merges, pull.get("auto_merge") is not None)
+    auto_merge = pull.get("auto_merge") is not None
+    why = ASKED if asked else wanted(event, actor, merge, merges, auto_merge)
     base = default_branch(api, repo)
     try:
         required = rules_of(api, repo, base).checks - ALWAYS_REPORTED
@@ -161,7 +174,7 @@ def decide(
         )
     warning = REACHES_MAIN.format(base=base) if words_reach_main(api, repo) else ""
     if why:
-        return Verdict(True, why.format(number=number), warning)
+        return Verdict(True, why.format(number=number, actor=actor), warning)
     if not required:
         return Verdict(True, NOT_REQUIRED.format(number=number, base=base), warning)
     return Verdict(False, WAITS.format(number=number), warning)

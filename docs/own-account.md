@@ -132,14 +132,20 @@ With `issue_assistant_ai`, the issue assistant analyzes each new issue with Clau
 python3 .github/blueprint.py checklist
 ```
 
-It shows what is left for a person and which steps are done: the release app, the settings, the secrets, the installation, Renovate, the community profile, the social preview, uploaded and current, and the badges. A private repository also gets the step *GitHub Code Security on*, neutral without it, since the plan of its owner may not offer it, and its step of the social preview stays neutral until the repository is public, since GitHub shows the social preview only for a public one. Once every step has its tick, the repository looks after itself. You needn't wait for that: [the first change](#9-the-first-change-and-the-first-release) can start now.
+It shows which steps are done and what is left for a person, in three groups, each with the count of what is left, and names the step that comes next:
+
+- **Needed for the bots and the releases:** the release app and its installation, the settings, the secrets, Renovate, and what the registry or the store of your kind of project asks for before the first release.
+- **Once, as only a person can:** the community profile, the social preview, uploaded and current, and the settings of GitHub that no API offers. Nothing waits for them.
+- **Nice to have:** the badges and the sponsorships.
+
+A private repository also gets the step *GitHub Code Security on*, neutral without it, since the plan of its owner may not offer it, and its step of the social preview stays neutral until the repository is public, since GitHub shows the social preview only for a public one. Once the first group has its ticks, the repository looks after itself. You needn't wait for that: [the first change](#9-the-first-change-and-the-first-release) can start now.
 
 ## 8. The settings app (optional)
 
 The release app can do everything that the bots need, the administration of each repository included: its rulesets, environments, variables and the actions that may run. A second app, the **settings app**, can take the administration over, so that the release app, which most workflows use, can give it up: a stolen key of the release app then can't change a ruleset or let a new action run.
 
 - **The settings bot** applies the settings as the settings app, every week and after each change of them.
-- **The Release workflow,** after every push to `main` and every day, closes the Dependabot alerts of the advisories that an `osv-scanner.toml` accepts, with the reason and the end of the acceptance, and opens again each one that it closed once the acceptance is gone: the token of a workflow can't read the Dependabot alerts.
+- **The Release workflow,** every day and after a push to `main` that changes an `osv-scanner.toml`, closes the Dependabot alerts of the advisories that such a file accepts, with the reason and the end of the acceptance, and opens again each one that it closed once the acceptance is gone: the token of a workflow can't read the Dependabot alerts.
 - **The blueprint bot** lets the actions of a new release of the blueprint start before it pushes the update: it adds the patterns of the release's `[actions.selected]` to the list of the allowed actions on GitHub, and takes none away, so the checks of the update's pull request start without a `settings apply` from its branch. The settings bot narrows the list to the settings after the merge.
 - **The release app** then needs no *Administration*, *Pages*, *Variables*, *Environments* and *Secrets* any more.
 

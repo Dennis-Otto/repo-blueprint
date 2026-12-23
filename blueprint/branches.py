@@ -130,6 +130,8 @@ RELEASE_WORKFLOW = "release.yml"
 NO_RUNS = "[skip ci]"
 # Renovate builds a branch of its own that conflicts with the default branch anew.
 RENOVATE_BRANCH = "renovate/"
+# How Renovate ends the title of an update that fixes a vulnerability.
+SECURITY = "[security]"
 # What the description of a pull request of Renovate says of its automerge, in the
 # part about its configuration, which comes after the notes of the releases: the last
 # such line is Renovate's own. Enabled with GitHub's auto-merge off means that Renovate
@@ -158,7 +160,7 @@ PICTURES = frozenset({"bot/screenshots", "bot/pictures"})
 GIVES_WAY = timedelta(days=1)
 # What the bot needs of each open pull request, in one request.
 FIELDS = (
-    "number,headRefName,headRefOid,autoMergeRequest,isCrossRepository,"
+    "number,title,headRefName,headRefOid,autoMergeRequest,isCrossRepository,"
     "maintainerCanModify,mergeable,labels,reviewDecision,statusCheckRollup,author,"
     "body,createdAt"
 )
@@ -336,6 +338,8 @@ class Pull:
     # its auto-merge is off, as the bot turns it off while another one is in flight.
     gives_way: bool = False
     off: bool = False
+    # Whether it brings the fix of a vulnerability, which goes before every other one.
+    security: bool = False
 
     @classmethod
     def of(cls, data: Mapping[str, Json], now: datetime) -> Pull:
@@ -364,6 +368,7 @@ class Pull:
             every_check=itself,
             gives_way=pictures and now - datetime.fromisoformat(created) < GIVES_WAY,
             off=pictures and not auto_merge,
+            security=fixes_a_vulnerability(data),
         )
 
     def counted(self, required: frozenset[str]) -> dict[str, State]:
@@ -410,6 +415,18 @@ def login_of(author: Mapping[str, Json]) -> str:
     return login
 
 
+def fixes_a_vulnerability(data: Mapping[str, Json]) -> bool:
+    """Whether a pull request, as gh lists it, is an update of Renovate that fixes a
+    vulnerability: one of its own branches of this repository, whose title it ends with
+    [security]. A title of anyone else says nothing, as it would move them up the line."""
+    return (
+        not data.get("isCrossRepository")
+        and login_of(data.get("author") or {}).endswith("[bot]")
+        and str(data.get("headRefName") or "").startswith(RENOVATE_BRANCH)
+        and str(data.get("title") or "").endswith(SECURITY)
+    )
+
+
 def renovate_merges(data: Mapping[str, Json]) -> bool:
     """Whether Renovate merges a pull request itself, as gh lists it: one of its own
     branches of this repository, whose description says that its automerge is enabled,
@@ -443,7 +460,8 @@ def waiting(api: Api, repo: str, base: str, now: datetime) -> list[Pull]:
     """The pull requests of the repository into base that wait for auto-merge, those
     that Renovate merges itself and those with pictures, whose auto-merge the bot may
     have turned off, in the order in which their auto-merge was turned on or they were
-    opened, and those that give way at the end: the line."""
+    opened, the fixes of vulnerabilities at the front and those that give way at the
+    end: the line."""
     listed = api.command(
         [
             "pr",
@@ -466,7 +484,13 @@ def waiting(api: Api, repo: str, base: str, now: datetime) -> list[Pull]:
         if data.get("autoMergeRequest") or renovate_merges(data) or only_pictures(data)
     ]
     return sorted(
-        pulls, key=lambda pull: (pull.gives_way, pull.enabled_at, pull.number)
+        pulls,
+        key=lambda pull: (
+            not pull.security,
+            pull.gives_way,
+            pull.enabled_at,
+            pull.number,
+        ),
     )
 
 

@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import ast
 import base64
+import dataclasses
+import hashlib
 import io
 import json
 import re
@@ -647,6 +649,16 @@ TESTED = {
     ): "test_workflow_steps.py",
     (
         "release.yml",
+        "publish",
+        "Hand the public release over to its verification",
+    ): "test_workflow_steps.py",
+    (
+        "release.yml",
+        "hand-over",
+        "Start the verification of the release",
+    ): "test_workflow_steps.py",
+    (
+        "verify-release.yml",
         "followers",
         "Start the bots that follow a release",
     ): "test_workflow_steps.py",
@@ -1801,10 +1813,11 @@ def decide_on_the_merge(
 def test_the_merge_runs_in_every_run_without_a_new_release() -> None:
     decision = step("release.yml", "release-please", DECIDES)
 
-    # Also in the run of the schedule, where release-please changed nothing.
+    # Also in the run of the schedule, where release-please changed nothing; only a run
+    # that asks for the checks alone merges nothing.
     assert decision["if"] == (
         "steps.app.outputs.token != '' && "
-        "steps.release.outputs.release_created != 'true'"
+        "steps.release.outputs.release_created != 'true' && !inputs.wanted"
     )
     merge = step("release.yml", "release-please", MERGE_STEP)
     assert merge["if"] == (
@@ -1856,6 +1869,7 @@ def test_blueprint_py_decides_whether_the_checks_of_the_release_run(
             "GH_TOKEN": "app-token",
             "MERGES": "true",
             "RELEASE_MERGE": "daily",
+            "WANTED": "true",
             "GITHUB_EVENT_NAME": "schedule",
             "GITHUB_TRIGGERING_ACTOR": "octocat",
         },
@@ -1866,7 +1880,7 @@ def test_blueprint_py_decides_whether_the_checks_of_the_release_run(
     [call] = done.stubbed
     assert call.startswith(
         f"python3 {script} --repo o/r release checks --event schedule --actor octocat "
-        "--merge daily --merges true --output "
+        "--merge daily --merges true --wanted true --output "
     )
     assert done.summary == "The reason.\n"
 
@@ -1884,6 +1898,7 @@ def test_a_failure_of_the_decision_about_the_checks_fails_the_run(
             "GH_TOKEN": "a-token",
             "MERGES": "",
             "RELEASE_MERGE": "",
+            "WANTED": "",
             "GITHUB_EVENT_NAME": "push",
             "GITHUB_TRIGGERING_ACTOR": "octocat",
         },
@@ -2257,6 +2272,39 @@ def test_npm_gets_the_package_of_the_release_and_a_beta_only_as_next(
     assert done.stubbed == [
         f"npm publish ./{package} --provenance --access public --tag {channel}"
     ]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node reads the package")
+@pytest.mark.parametrize("same", [True, False])
+def test_npm_gets_no_package_a_second_time(tmp_path: Path, same: bool) -> None:
+    # npm answered an error for a version that it took all the same, and the job runs
+    # again: npm takes no version twice, so the job would never pass.
+    held = io.BytesIO()
+    with tarfile.open(fileobj=held, mode="w:gz") as package:
+        text = b'{"name": "demo", "version": "1.4.0"}'
+        info = tarfile.TarInfo("package/package.json")
+        info.size = len(text)
+        package.addfile(info, io.BytesIO(text))
+    workspace = tmp_path / "checkout"
+    workspace.mkdir()
+    (workspace / "demo-1.4.0.tgz").write_bytes(held.getvalue())
+    digest = base64.b64encode(hashlib.sha512(held.getvalue()).digest()).decode()
+    done = run_step(
+        tmp_path,
+        "release.yml",
+        "npm",
+        "Publish the package of the release",
+        answers=[Answer(r"release download .*")],
+        env={"TAG": "v1.4.0", "SHOWN": f"sha512-{digest}" if same else ""},
+        stubs={"npm": recording("npm", '[ "$1" != view ] || echo "$SHOWN"')},
+        workspace=workspace,
+    )
+
+    assert done.returncode == 0, done.stderr
+    asked = "npm view demo@1.4.0 dist.integrity"
+    published = "npm publish ./demo-1.4.0.tgz --provenance --access public --tag latest"
+    assert done.stubbed == ([asked] if same else [asked, published])
+    assert ("npm has demo@1.4.0 already" in done.summary) == same
 
 
 def test_npm_gets_nothing_when_the_release_has_no_package(tmp_path: Path) -> None:
@@ -4747,7 +4795,7 @@ def test_the_title_sets_the_labels_of_its_kind_of_change(
         "pull-request-title.yml",
         "title",
         "Check the title",
-        env={"TITLE": title, "BRANCH": branch},
+        env={"TITLE": title, "BRANCH": branch, "BODY": ""},
     )
 
     # The title alone decides, without a question to GitHub.
@@ -4889,13 +4937,47 @@ def test_a_title_that_is_no_conventional_commit_fails_without_a_label(
         "pull-request-title.yml",
         "title",
         "Check the title",
-        env={"TITLE": "Update stuff", "BRANCH": "patch-1"},
+        env={"TITLE": "Update stuff", "BRANCH": "patch-1", "BODY": ""},
     )
 
     assert done.returncode == 1
     assert done.stdout.startswith("::error::Use a Conventional Commit title")
     assert done.outputs == {}
     assert done.calls == []
+
+
+@pytest.mark.parametrize(
+    "words", ["skip ci", "ci skip", "no ci", "skip actions", "actions skip"]
+)
+@pytest.mark.parametrize(
+    ("title", "body", "code", "said"),
+    [
+        ("fix: keep the token [{}]", "", 1, "::error::The title holds [{}]"),
+        # Renovate quotes release notes, whose commits may hold the words: a warning, as
+        # nobody can change them before the bot writes them anew.
+        ("fix(deps): update x", "chore(release): 1.2.3 [{}]", 0, "The description"),
+        ("docs: say what {} does", "GitHub reads {} in brackets.", 0, ""),
+    ],
+)
+def test_a_title_that_would_start_no_workflow_on_main_fails(
+    tmp_path: Path, words: str, title: str, body: str, code: int, said: str
+) -> None:
+    done = run_step(
+        tmp_path,
+        "pull-request-title.yml",
+        "title",
+        "Check the title",
+        env={
+            "TITLE": title.format(words),
+            "BRANCH": "fix/x",
+            "BODY": body.format(words),
+        },
+    )
+
+    assert done.returncode == code, done.stderr
+    assert said.format(words) in done.stdout
+    assert bool(done.stdout) == bool(said)
+    assert ("labels" in done.outputs) == (code == 0)
 
 
 # What brings back a test that reads a workflow as text, or a fake gh of its own (#288):
@@ -5114,7 +5196,7 @@ def start_the_followers(
 ) -> StepResult:
     done = run_step(
         tmp_path,
-        "release.yml",
+        "verify-release.yml",
         "followers",
         FOLLOWERS,
         answers=answers,
@@ -5122,7 +5204,6 @@ def start_the_followers(
             "GH_TOKEN": "job-token",
             "GH_REPO": "o/r",
             "TAG": f"v{version}",
-            "VERSION": version,
             "BETA": beta,
         },
         stubs={"sleep": recording("sleep")},
@@ -5215,6 +5296,147 @@ def test_a_bot_that_github_does_not_start_is_a_warning(tmp_path: Path) -> None:
         " after v1.3.0; its weekly run renders the pictures."
     ) in done.stdout
     assert "started after" not in done.summary
+
+
+# What hands a public release over to its verification, in a run of its own.
+HANDED_OVER = (
+    (
+        "publish",
+        "Hand the public release over to its verification",
+        "api --method POST repos/o/r/dispatches -f event_type=release-published"
+        " -f client_payload[tag]=v1.3.0-beta.2 -f client_payload[beta]=true",
+        {"BETA": "true"},
+    ),
+    (
+        "hand-over",
+        "Start the verification of the release",
+        "api --method POST repos/o/r/actions/workflows/verify-release.yml/dispatches"
+        " -f ref=main -f inputs[tag]=v1.3.0-beta.2 -f inputs[released]=beta",
+        {"RELEASED": "beta"},
+    ),
+)
+
+
+@pytest.mark.parametrize(("name", "step_name", "call", "env"), HANDED_OVER)
+@pytest.mark.parametrize(
+    ("failures", "sleeps"),
+    [(0, []), (2, ["sleep 10", "sleep 20"]), (3, ["sleep 10", "sleep 20"])],
+)
+def test_a_public_release_is_handed_over_to_its_verification(
+    tmp_path: Path,
+    name: str,
+    step_name: str,
+    call: str,
+    env: dict[str, str],
+    failures: int,
+    sleeps: list[str],
+) -> None:
+    refused = exact(call, code=1, err="gh: Server Error (HTTP 502)")
+    done = run_step(
+        tmp_path,
+        "release.yml",
+        name,
+        step_name,
+        answers=[
+            *[dataclasses.replace(refused, once=True)] * failures,
+            exact(call),
+        ],
+        env={"GH_TOKEN": "job-token", "GH_REPO": "o/r", "TAG": "v1.3.0-beta.2"} | env,
+        stubs={"sleep": recording("sleep")},
+    )
+
+    assert done.commands == [call] * min(failures + 1, 3)
+    assert done.stubbed == sleeps
+    # A release that nothing verifies turns the run red, so that the job runs again.
+    assert done.returncode == (failures == 3), done.stdout + done.stderr
+    assert ("*Release verification* checks v1.3.0-beta.2" in done.summary) == (
+        failures < 3
+    )
+    assert ("::error title=The release isn't verified::" in done.stdout) == (
+        failures == 3
+    )
+
+
+# Which jobs of the release workflow have work, which the release bot looks up.
+SCRIPT_OF_THE_ASSETS = (
+    "api repos/o/r/contents/scripts/release-assets.sh?ref=abc --silent"
+)
+PUSHED = r"api repos/o/r/compare/before\.\.\.after --jq .*"
+
+
+def look_for_work(
+    tmp_path: Path, *answers: Answer, event: str = "push", sha: str = ""
+) -> dict[str, str]:
+    done = run_step(
+        tmp_path,
+        "release.yml",
+        "release-please",
+        "Look which jobs have work",
+        answers=answers,
+        env={
+            "GITHUB_EVENT_NAME": event,
+            "GITHUB_SHA": "after",
+            "BEFORE": "before",
+            "SHA": sha,
+        },
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    return done.outputs
+
+
+@pytest.mark.parametrize(
+    ("answer", "outputs"),
+    [
+        (exact(SCRIPT_OF_THE_ASSETS), {"project-assets": "true"}),
+        (
+            exact(SCRIPT_OF_THE_ASSETS, code=1, err="gh: Not Found (HTTP 404)\n"),
+            {"project-assets": "false"},
+        ),
+        # Without an answer, the job runs and finds out itself.
+        (exact(SCRIPT_OF_THE_ASSETS, code=1, err="gh: Bad Gateway (HTTP 502)\n"), {}),
+    ],
+)
+def test_the_assets_of_a_project_take_a_runner_only_with_their_script(
+    tmp_path: Path, answer: Answer, outputs: dict[str, str]
+) -> None:
+    assert look_for_work(tmp_path, answer, event="schedule", sha="abc") == outputs
+
+
+@pytest.mark.parametrize(
+    ("answer", "outputs"),
+    [
+        (Answer(PUSHED, "true\n"), {"acceptances": "true"}),
+        (Answer(PUSHED, "false\n"), {"acceptances": "false"}),
+        # The first push of a repository, or a moment in which GitHub fails.
+        (Answer(PUSHED, code=1, err="gh: Not Found (HTTP 404)\n"), {}),
+    ],
+)
+def test_the_alerts_take_a_runner_only_after_a_change_of_what_is_accepted(
+    tmp_path: Path, answer: Answer, outputs: dict[str, str]
+) -> None:
+    assert look_for_work(tmp_path, answer) == outputs
+
+
+@pytest.mark.skipif(shutil.which("jq") is None, reason="the filter of gh needs jq")
+@pytest.mark.parametrize(
+    ("files", "changed"),
+    [
+        ([{"filename": "README.md"}], "false"),
+        ([{"filename": "docs/osv-scanner.toml.md"}], "false"),
+        ([{"filename": "README.md"}, {"filename": "osv-scanner.toml"}], "true"),
+        ([{"filename": "stacks/node/osv-scanner.toml"}], "true"),
+        ([{"filename": "old.toml", "previous_filename": "osv-scanner.toml"}], "true"),
+        ([], "false"),
+        # GitHub names no more than 300 files.
+        ([{"filename": f"{number}.md"} for number in range(300)], "true"),
+    ],
+)
+def test_a_push_changes_what_is_accepted_by_its_files(
+    tmp_path: Path, files: list[dict[str, str]], changed: str
+) -> None:
+    answer = Answer(PUSHED, json={"status": "ahead", "files": files})
+
+    assert look_for_work(tmp_path, answer) == {"acceptances": changed}
 
 
 # The plans of the two bots of pictures.
