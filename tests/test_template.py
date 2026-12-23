@@ -29377,6 +29377,20 @@ def test_a_set_up_of_the_php_tests_tries_twice(job_id: str) -> None:
     assert names.index("Run the tests") < names.index(said["name"])
 
 
+@pytest.mark.parametrize("job_id", ["newest", "oldest"])
+def test_php_tests_that_hang_fail_before_the_time_of_their_job_is_up(
+    job_id: str,
+) -> None:
+    # GitHub cancels a step at the time limit of its job, and the report leaves the
+    # issue alone for tests that were cancelled, so nobody heard of the PHP with which
+    # they hang. At a limit of its own, a step fails, and the issue names the PHP, as
+    # those of the newest Python and Node do for a check that ran out of time.
+    job = workflow_steps.job("newest-php.yml", job_id)
+    limit = step_in(job, "Run the tests")["timeout-minutes"]
+    # The rest is for the set-up before them.
+    assert 10 <= limit <= job["timeout-minutes"] - 3
+
+
 def setup_php_lists(tmp_path: Path, *latest: str) -> Path:
     """The workspace of a runner whose folder of actions holds setup-php with a list of
     versions for each latest; returns RUNNER_WORKSPACE."""

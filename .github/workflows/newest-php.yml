@@ -139,6 +139,10 @@ jobs:
       # annotation at the line where it failed.
       - name: Run the tests
         id: phpunit
+        # At this limit, GitHub fails the step, and the report names the PHP with which the
+        # tests hang. At the limit of the job, it would cancel the step, and the report
+        # leaves the issue alone for tests that were cancelled.
+        timeout-minutes: 12
         run: |
           if ! vendor/bin/phpunit --no-coverage --log-junit build/phpunit.xml; then
             script=.github/blueprint.py
@@ -308,6 +312,8 @@ jobs:
       - name: Run the tests
         id: phpunit
         if: steps.php.outputs.oldest != steps.php.outputs.tools
+        # As with the newest PHP, before the limit of the job.
+        timeout-minutes: 12
         run: |
           if ! vendor/bin/phpunit --no-coverage --log-junit build/phpunit.xml; then
             script=.github/blueprint.py
