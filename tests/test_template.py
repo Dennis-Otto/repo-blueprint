@@ -16106,19 +16106,20 @@ def test_every_release_of_the_blueprint_rolls_out_one_repository_at_a_time(
 
 
 def test_renovate_runs_one_release_everywhere() -> None:
-    pins = set()
+    pins = {}
     for name in ("renovate.yml", "variants.yml"):
         text = (ROOT / ".github/workflows" / name).read_text(encoding="utf-8")
-        pins |= set(
-            re.findall(
-                r"ghcr\.io/renovatebot/renovate:[\w.]+@sha256:[0-9a-f]{64}", text
-            )
-        )
-        pins |= {
-            f"ghcr.io/renovatebot/renovate:{version}"
-            for version in re.findall(r"renovate-version: (\S+)", text)
+        # Every image of Renovate, so that one without its digest is a pin of its own.
+        pins[name] = {
+            *re.findall(r"ghcr\.io/renovatebot/renovate:\S+", text),
+            *(
+                f"ghcr.io/renovatebot/renovate:{version}"
+                for version in re.findall(r"renovate-version: (\S+)", text)
+            ),
         }
-    assert len(pins) == 1, pins
+    assert all(pins.values()), pins
+    [pin] = set().union(*pins.values())
+    assert re.fullmatch(r"\S+/renovate:[\d.]+@sha256:[0-9a-f]{64}", pin), pin
 
 
 def test_copier_updates_without_the_maintenance_of_git_in_the_background(
@@ -18257,6 +18258,7 @@ def test_the_readme_shows_no_badge_of_the_issue_assistant_without_the_ai(
 ) -> None:
     project = render(
         tmp_path / "project",
+        only=["README.md"],
         project_name="Demo Project",
         description="A project without the AI.",
         project_type=kind,
@@ -18666,20 +18668,13 @@ HOSTILE_DESCRIPTION = (
     "Reads $HOME & <tags> with 'single quotes', `backticks`, {braces} and an"
     ' ending "quote"'
 )
+# A maintainer with the same, a comment of YAML and an escape, and a website with the
+# & of a query, which XML escapes.
+HOSTILE_AUTHOR = 'Ann "Quoted" O\'Brien & <Sons>: Ltd # 1 \\ Co'
+HOSTILE_HOMEPAGE = "https://demo.example/a/?x=1&y=2;z=$HOME#top"
 
 
-@pytest.mark.parametrize(
-    "kind",
-    [
-        "home-assistant",
-        "nextcloud-app",
-        "github-action",
-        "python-package",
-        "node-package",
-        "chrome-extension",
-        "container",
-    ],
-)
+@pytest.mark.parametrize("kind", KINDS)
 def test_names_with_quotes_and_markup_render_files_that_parse(
     tmp_path: Path, kind: str
 ) -> None:
@@ -18688,7 +18683,14 @@ def test_names_with_quotes_and_markup_render_files_that_parse(
         project_name=HOSTILE_NAME,
         description=HOSTILE_DESCRIPTION,
         project_type=kind,
+        author=HOSTILE_AUTHOR,
+        homepage=HOSTILE_HOMEPAGE,
     )
+
+    def parsed(name: str) -> Any:
+        """A file of JSON of the project, without the lines of its comments."""
+        text = (project / name).read_text(encoding="utf-8")
+        return json.loads(re.sub(r"^\s*//.*\n", "", text, flags=re.MULTILINE))
 
     for path in text_files(project):
         text = path.read_text(encoding="utf-8")
@@ -18702,13 +18704,44 @@ def test_names_with_quotes_and_markup_render_files_that_parse(
         elif path.suffix in (".yml", ".yaml"):
             # Its syntax, with the tags of MkDocs, such as !!python/name, as they are.
             list(yaml.compose_all(text, yaml.SafeLoader))
-        elif path.name in ("package.json", "manifest.json", "composer.json"):
-            json.loads(text)
+        elif path.suffix in (".json", ".jsonc"):
+            parsed(name)
     settings = tomllib.loads(
         (project / ".github/repository.toml").read_text(encoding="utf-8")
     )
     assert settings["repository"]["description"] == HOSTILE_DESCRIPTION
+    assert settings["repository"]["homepage"] == HOSTILE_HOMEPAGE
+    website = load_yaml((project / "mkdocs.yml").read_text(encoding="utf-8"))
+    assert website["site_name"] == HOSTILE_NAME
+    assert website["copyright"].endswith(f" {HOSTILE_AUTHOR}")
+    if kind in NODE:
+        package = parsed("package.json")
+        assert package["description"] == HOSTILE_DESCRIPTION
+        assert package["author"] == HOSTILE_AUTHOR
+        assert package["homepage"] == HOSTILE_HOMEPAGE
+    if kind == "electron-app":
+        builder = load_yaml(
+            (project / "electron-builder.yml").read_text(encoding="utf-8")
+        )
+        assert builder["productName"] == HOSTILE_NAME
+        page = (project / "src/renderer/index.html").read_text(encoding="utf-8")
+        shown_name = (
+            "Demo &#34;Quoted&#34; &amp; &lt;Tagged&gt; $USER Project of Paperless"
+            " Documents"
+        )
+        assert f"<title>{shown_name}</title>" in page
+        assert f"<h1>{shown_name}</h1>" in page
+    if kind == "github-action":
+        action = load_yaml((project / "action.yml").read_text(encoding="utf-8"))
+        assert action["name"] == HOSTILE_NAME
+        assert action["description"] == HOSTILE_DESCRIPTION
+        assert action["author"] == HOSTILE_AUTHOR
     if kind == "python-package":
+        pyproject = tomllib.loads(
+            (project / "pyproject.toml").read_text(encoding="utf-8")
+        )
+        assert pyproject["project"]["authors"] == [{"name": HOSTILE_AUTHOR}]
+        assert pyproject["project"]["urls"]["Homepage"] == HOSTILE_HOMEPAGE
         module = project / "src/demo_quoted_tagged_user_project_of_paperless_documents"
         docstring = ast.get_docstring(
             ast.parse((module / "__init__.py").read_text(encoding="utf-8"))
@@ -18750,6 +18783,8 @@ def test_names_with_quotes_and_markup_render_files_that_parse(
         info = ElementTree.parse(project / "appinfo/info.xml").getroot()
         assert info.findtext("name") == HOSTILE_NAME
         assert info.findtext("summary") == HOSTILE_DESCRIPTION
+        assert info.findtext("author") == HOSTILE_AUTHOR
+        assert info.findtext("website") == HOSTILE_HOMEPAGE
         assert (info.findtext("description") or "").strip() == HOSTILE_DESCRIPTION
         # The id of a long name, cut to the 32 characters that the App Store takes.
         assert info.findtext("id") == "demo_quoted_tagged_user_project"
@@ -21796,6 +21831,7 @@ def test_chrome_for_testing_takes_only_a_version_and_an_address_of_its_list(
     assert not folder.exists()
 
 
+@pytest.mark.skipif(BASH is None, reason="the script runs in bash, Git Bash on Windows")
 @WITH_NODE
 def test_chrome_for_testing_downloads_again_what_a_stopped_run_left_in_part(
     projects: dict[str, Path], tmp_path: Path
@@ -22719,6 +22755,12 @@ def release_as(root: Path, version: str) -> None:
         edit_json(root / name, lambda data: data.update(version=version))
 
 
+def without_languages(root: Path) -> None:
+    """An extension whose manifest has its texts itself, and no listing."""
+    shutil.rmtree(root / "extension/_locales")
+    (root / "store/listing.en.md").unlink()
+
+
 def listing_without(text: str, line: str) -> str:
     assert line in text
     return text.replace(line, "")
@@ -22746,6 +22788,38 @@ MANIFEST_PROBLEMS: list[tuple[str, Callable[[Path], object], str]] = [
         ),
         "asks for https://example.com/*, which host_permissions of"
         " store/permissions.json gives no reason",
+    ),
+    (
+        "an optional permission without its reason",
+        lambda root: edit_json(
+            root / "extension/manifest.json",
+            lambda manifest: manifest.update(optional_permissions=["tabs"]),
+        ),
+        "asks for tabs, which permissions of store/permissions.json gives no reason",
+    ),
+    (
+        "an optional host without its reason",
+        lambda root: edit_json(
+            root / "extension/manifest.json",
+            lambda manifest: manifest.update(
+                optional_host_permissions=["https://example.com/*"]
+            ),
+        ),
+        "asks for https://example.com/*, which host_permissions of"
+        " store/permissions.json gives no reason",
+    ),
+    (
+        "a file that every page may load without its reason",
+        lambda root: edit_json(
+            root / "extension/manifest.json",
+            lambda manifest: manifest.update(
+                web_accessible_resources=[
+                    {"resources": ["page.js"], "matches": ["https://example.com/*"]}
+                ]
+            ),
+        ),
+        "asks for page.js, which web_accessible_resources of store/permissions.json"
+        " gives no reason",
     ),
     (
         "a reason of a permission that the manifest doesn't ask for",
@@ -22793,6 +22867,14 @@ MANIFEST_PROBLEMS: list[tuple[str, Callable[[Path], object], str]] = [
         "has the key key",
     ),
     (
+        "updates from elsewhere than the store",
+        lambda root: edit_json(
+            root / "extension/manifest.json",
+            lambda manifest: manifest.update(update_url="https://example.com/"),
+        ),
+        "has the key update_url",
+    ),
+    (
         "a default language that the extension doesn't speak",
         lambda root: edit_json(
             root / "extension/manifest.json",
@@ -22807,6 +22889,14 @@ MANIFEST_PROBLEMS: list[tuple[str, Callable[[Path], object], str]] = [
             lambda messages: messages["extDescription"].update(message="x" * 133),
         ),
         "has 133 characters in en; the store takes 132 at most",
+    ),
+    (
+        "a name over the limit of the store",
+        lambda root: edit_json(
+            root / "extension/_locales/en/messages.json",
+            lambda messages: messages["extName"].update(message="x" * 76),
+        ),
+        "has 76 characters in en; the store takes 75 at most",
     ),
     (
         "a name without its text",
@@ -22859,6 +22949,18 @@ MANIFEST_PROBLEMS: list[tuple[str, Callable[[Path], object], str]] = [
         "The short description of store/listing.en.md has 133 characters",
     ),
     (
+        "a listing without its short description",
+        lambda root: (root / "store/listing.en.md").write_text(
+            "## Permission justifications\n\n- storage: why.\n", encoding="utf-8"
+        ),
+        'store/listing.en.md has no text under "## Short description"',
+    ),
+    (
+        "an extension without languages and without a listing",
+        without_languages,
+        "store/ has no listing",
+    ),
+    (
         "no allowlist",
         lambda root: (root / "store/permissions.json").unlink(),
         "store/permissions.json is missing",
@@ -22893,6 +22995,51 @@ def test_the_check_of_the_manifest_finds_what_the_store_would_hold_up(
 
     assert found.returncode == 1
     assert problem in found.stdout
+
+
+def rendered_file(name: str, **answers: str) -> str:
+    """The one template of this name, such as listing.en.md.jinja, for the answers that
+    it asks for: without the rest of the project, in no time."""
+    (template,) = [
+        path
+        for path in (ROOT / "template").rglob("*.jinja")
+        if path.name == name or f"%]{name.removesuffix('.jinja')}[%" in path.name
+    ]
+    return (
+        blueprint_environment()
+        .get_template(template.relative_to(ROOT).as_posix())
+        .render(**answers)
+    )
+
+
+@WITH_NODE
+@pytest.mark.parametrize("over", [0, 1], ids=["at the limits", "over the limits"])
+def test_a_new_extension_fits_the_store_whatever_the_length_of_its_name(
+    projects: dict[str, Path], tmp_path: Path, over: int
+) -> None:
+    # The store takes a name of 75 characters and a description of 132: what fits stays
+    # as it is, and a longer one is cut at a word, so that a new extension passes its
+    # own check.
+    folder = the_extension(projects["chrome-extension"], tmp_path / "extension")
+    name = "a" + " b" * 37 + "c" * over
+    description = "ab" + " c" * 65 + "d" * over
+    for file, template in (
+        ("extension/_locales/en/messages.json", "messages.json.jinja"),
+        ("store/listing.en.md", "listing.en.md.jinja"),
+    ):
+        text = rendered_file(template, project_name=name, description=description)
+        (folder / file).write_text(text, encoding="utf-8")
+
+    found = check_manifest(folder)
+    assert found.returncode == 0, found.stdout
+    messages = json.loads(
+        (folder / "extension/_locales/en/messages.json").read_text(encoding="utf-8")
+    )
+    shown_texts = [messages[key]["message"] for key in ("extName", "extDescription")]
+    if over:
+        assert shown_texts == ["a" + " b" * 36 + "…", "ab" + " c" * 64 + "…"]
+    else:
+        assert shown_texts == [name, description]
 
 
 def package_extension(
@@ -23145,6 +23292,14 @@ STORE_STATES: list[tuple[str, dict[str, Any], dict[str, str], bool, bool, str]] 
         "has taken 9 days, longer than 7",
     ),
     (
+        "a review of seven days",
+        {"submittedItemRevisionStatus": revision("1.2.2", "PENDING_REVIEW")},
+        {"SUBMITTED_AT": days_ago(7), "SUBMITTED_FROM": "release"},
+        False,
+        False,
+        "pending for 7 days, since the release on",
+    ),
+    (
         "the release rejected",
         {"submittedItemRevisionStatus": revision("1.2.3", "REJECTED")},
         {},
@@ -23175,6 +23330,14 @@ STORE_STATES: list[tuple[str, dict[str, Any], dict[str, str], bool, bool, str]] 
         False,
         False,
         "was cancelled in the Developer Dashboard",
+    ),
+    (
+        "the release cancelled, given by hand again",
+        {"submittedItemRevisionStatus": revision("1.2.3", "CANCELLED")},
+        {"EXPLICIT": "true"},
+        True,
+        False,
+        "The release v1.2.3 goes to the Chrome",
     ),
     (
         "the release staged",
@@ -23306,12 +23469,70 @@ def test_the_store_tells_an_outage_from_a_repository_without_a_release(
     assert down.stubbed == ["sleep 10", "sleep 20"]
 
 
+@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+@pytest.mark.parametrize(
+    ("state", "draft", "code", "said"),
+    [
+        ("release", False, 0, ""),
+        # The tag that a person gave: a beta is for its testers alone.
+        ("prerelease", False, 0, "The prerelease v1.2.3 stays off the store."),
+        ("draft", True, 1, "::error::The release v1.2.3 is still a draft."),
+    ],
+)
+def test_the_store_gets_no_prerelease_and_no_draft(
+    tmp_path: Path, state: str, draft: bool, code: int, said: str
+) -> None:
+    call = r"release view v1\.2\.3 --json isDraft,isPrerelease .*"
+    release = {"isDraft": draft, "isPrerelease": state == "prerelease"}
+    # The JSON of GitHub through the filter of the step where there is a jq, as on the
+    # runners of the CI, and what the filter makes of it elsewhere.
+    answer = Answer(call, json=release) if JQ else Answer(call, f"{state}\n")
+
+    done = find_the_latest_release(tmp_path, answer, tag="v1.2.3")
+
+    assert done.returncode == code, done.stderr
+    assert said in done.stdout.splitlines() or not said
+    assert ("tag" in done.outputs) == (state == "release")
+
+
+@pytest.mark.parametrize(
+    ("event", "run", "starts"),
+    [
+        ("schedule", {}, True),
+        ("workflow_dispatch", {}, True),
+        ("workflow_run", {"event": "push", "conclusion": "success"}, True),
+        ("workflow_run", {"event": "workflow_dispatch", "conclusion": "success"}, True),
+        # A failed run published no release, and one of the schedule publishes none.
+        ("workflow_run", {"event": "push", "conclusion": "failure"}, False),
+        ("workflow_run", {"event": "schedule", "conclusion": "success"}, False),
+    ],
+)
+def test_the_store_workflow_starts_after_what_can_have_made_a_release(
+    event: str, run: dict[str, str], starts: bool
+) -> None:
+    condition = condition_of(workflow_steps.job("publish-store.yml", "status"))
+    for target in ("chrome-web-store", "npm"):
+        runs = job_expression(
+            condition.replace("vars.PUBLISH_TO", f"'{target}'").replace(
+                "github.event_name", f"'{event}'"
+            )
+        )
+        assert runs(run) == (starts and target == "chrome-web-store"), target
+
+
 def test_the_store_workflow_signs_in_alike_and_only_where_it_talks_to_the_store() -> (
     None
 ):
     store = workflow_steps.workflow("publish-store.yml")
     jobs = store["jobs"]
     assert list(jobs) == ["status", "package", "store"]
+    # An item that Google warned fails the job status, and the release that may fix it
+    # goes to the store all the same: GitHub skips a job after a failed one, unless its
+    # condition asks for the state of the run.
+    assert [condition_of(jobs[job_id]) for job_id in ("package", "store")] == [
+        "${{ !cancelled() && needs.status.outputs.tag != '' }}",
+        "${{ !cancelled() && needs.package.result == 'success' }}",
+    ]
     # Only in a repository that delivers to the store; never in the blueprint itself
     # or a fork, which have no such variable.
     assert workflow_steps.condition_of(jobs["status"]).startswith(
@@ -23426,6 +23647,7 @@ STORE_SET_UPS: list[tuple[str, dict[str, str], str | None, list[str]]] = [
 ]
 
 
+@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
 @pytest.mark.parametrize(
     ("given", "sign_in", "said"),
     [case[1:] for case in STORE_SET_UPS],
@@ -23581,6 +23803,7 @@ def test_an_upload_that_the_store_refuses_says_why_and_what_fixes_it(
     assert "::error title=Chrome Web Store::" in result.stdout
 
 
+@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
 @pytest.mark.parametrize(
     ("manifest", "zips", "passes"),
     [
