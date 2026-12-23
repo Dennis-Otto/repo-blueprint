@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 from shared import (
     load_yaml,
+    set_up_of,
 )
 from shell import BASH, in_bash
 
@@ -63,7 +64,7 @@ def test_the_checks_fail_while_git_would_skip_a_hook(
     repository = tmp_path / "repository"
     (repository / "scripts").mkdir(parents=True)
     # Its set-up, such as set -euo pipefail and the folder it runs in, and the step.
-    script = check[: check.index('step "Text files"')] + hooks_step(check)
+    script = set_up_of(check) + hooks_step(check)
     (repository / "scripts/hooks.sh").write_text(script, encoding="utf-8", newline="\n")
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / "gitconfig"))
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
@@ -122,8 +123,10 @@ def test_the_checks_fail_while_git_would_skip_a_hook(
 
 def text_step(check: str) -> str:
     """The step Text files, with the function before it that lists the files of git."""
-    start = check.index("# The files of git, tracked or new, each once")
-    return check[start : check.index('step "Diagrams"', start)]
+    before = set_up_of(check)
+    function = before[before.index("# The files of git, tracked or new, each once") :]
+    start = check.index('step "Text files"')
+    return function + check[start : check.index('step "Diagrams"', start)]
 
 
 def shell_step(check: str) -> str:
@@ -364,7 +367,7 @@ def test_the_ci_never_skips_shellcheck(
     projects: dict[str, Path], tmp_path: Path
 ) -> None:
     check = (projects["generic"] / "scripts/check.sh").read_text(encoding="utf-8")
-    script = check[: check.index('step "Text files"')] + shell_step(check)
+    script = set_up_of(check) + shell_step(check)
     repository = tmp_path / "repository"
     subprocess.run(["git", "init", "--quiet", str(repository)], check=True)
     (repository / "tool.sh").write_text("echo tool\n", encoding="utf-8", newline="\n")
@@ -490,7 +493,7 @@ def the_ci_steps(project: Path, *steps: Callable[[str], str]) -> str:
     tool = (project / ".github/blueprint.py").as_posix()
     python = Path(sys.executable).as_posix()
     return "".join(
-        [check[: check.index('step "Text files"')], f"python={python}\ntool={tool}\n"]
+        [set_up_of(check), f"python={python}\ntool={tool}\n"]
         + [step(check) for step in steps]
     )
 
@@ -598,7 +601,7 @@ def test_a_path_of_the_taint_analysis_fails_the_ci_too(
         newline="\n",
     )
     psalm.chmod(0o755)
-    script = check[: check.index('step "Text files"')] + step
+    script = set_up_of(check) + step
     result = run_the_steps(
         repository, script, ci=True, variables={"GITHUB_WORKFLOW": "CI (PHP)"}
     )
@@ -805,7 +808,7 @@ def test_the_checks_fail_on_a_page_with_columns_side_by_side(
     project = shutil.copytree(projects["generic"], tmp_path / "repository")
     check = (project / "scripts/check.sh").read_text(encoding="utf-8")
     # Its set-up, such as set -euo pipefail and the folder it runs in, and the step.
-    script = check[: check.index('step "Text files"')] + pages_step(check)
+    script = set_up_of(check) + pages_step(check)
     (project / "scripts/pages.sh").write_text(script, encoding="utf-8", newline="\n")
     subprocess.run(["git", "init", "--quiet", str(project)], check=True)
     # The Python of the tests first, without the variables of a run of the CI.
@@ -877,7 +880,7 @@ def test_the_checks_take_no_python_without_its_standard_library(
     project = shutil.copytree(projects["nextcloud-app"], tmp_path / "repository")
     subprocess.run(["git", "init", "--quiet", str(project)], check=True)
     check = (project / "scripts/check.sh").read_text(encoding="utf-8")
-    script = check[: check.index('step "Text files"')] + python_step(check)
+    script = set_up_of(check) + python_step(check)
     minimal = tmp_path / "minimal"
     minimal.mkdir()
     (minimal / "shutil.py").write_text(
@@ -1028,11 +1031,7 @@ def test_the_translations_of_a_new_repository_pass_their_check(
     subprocess.run(["git", "init", "--quiet", str(project)], check=True)
     check = (project / "scripts/check.sh").read_text(encoding="utf-8")
     # Its set-up, the step of the pages, which finds the Python, and the step.
-    script = (
-        check[: check.index('step "Text files"')]
-        + python_step(check)
-        + translations_step(check)
-    )
+    script = set_up_of(check) + python_step(check) + translations_step(check)
 
     result = run_the_steps(project, script, ci=True)
 
@@ -1108,11 +1107,7 @@ def test_the_checks_fail_on_two_records_of_one_number(
     project = shutil.copytree(projects["generic"], tmp_path / "repository")
     check = (project / "scripts/check.sh").read_text(encoding="utf-8")
     # Its set-up, the step of the pages, which finds the Python, and the step.
-    script = (
-        check[: check.index('step "Text files"')]
-        + python_step(check)
-        + decisions_step(check)
-    )
+    script = set_up_of(check) + python_step(check) + decisions_step(check)
     (project / "scripts/decisions.sh").write_text(
         script, encoding="utf-8", newline="\n"
     )
@@ -1311,11 +1306,7 @@ def test_the_checks_fail_on_rules_that_osv_scanner_toml_does_not_have(
     assert BASH
     project = shutil.copytree(projects["generic"], tmp_path / "repository")
     check = (project / "scripts/check.sh").read_text(encoding="utf-8")
-    script = (
-        check[: check.index('step "Text files"')]
-        + python_step(check)
-        + advisories_step(check)
-    )
+    script = set_up_of(check) + python_step(check) + advisories_step(check)
     (project / "scripts/advisories.sh").write_text(
         script, encoding="utf-8", newline="\n"
     )
@@ -1415,11 +1406,7 @@ def test_the_checks_fail_on_a_lock_file_that_renovate_skips(
     assert BASH
     project = shutil.copytree(projects["generic"], tmp_path / "repository")
     check = (project / "scripts/check.sh").read_text(encoding="utf-8")
-    script = (
-        check[: check.index('step "Text files"')]
-        + python_step(check)
-        + locks_step(check)
-    )
+    script = set_up_of(check) + python_step(check) + locks_step(check)
     (project / "scripts/locks.sh").write_text(script, encoding="utf-8", newline="\n")
     subprocess.run(["git", "init", "--quiet", str(project)], check=True)
     environment = {
@@ -1477,11 +1464,7 @@ def test_the_checks_fail_on_a_fragment_that_the_release_cannot_take_in(
     project = shutil.copytree(projects["generic"], tmp_path / "repository")
     check = (project / "scripts/check.sh").read_text(encoding="utf-8")
     # Its set-up, the step of the pages, which finds the Python, and the step.
-    script = (
-        check[: check.index('step "Text files"')]
-        + python_step(check)
-        + fragments_step(check)
-    )
+    script = set_up_of(check) + python_step(check) + fragments_step(check)
     (project / "scripts/fragments.sh").write_text(
         script, encoding="utf-8", newline="\n"
     )
@@ -1558,7 +1541,7 @@ def test_the_tests_keep_their_temporary_folders_in_memory_on_a_linux_runner(
     project = shutil.copytree(projects["python-package"], tmp_path / "repository")
     check = (project / "scripts/check.sh").read_text(encoding="utf-8")
     (project / "scripts/tests.sh").write_text(
-        check[: check.index('step "Text files"')] + step_of_the_tests(check),
+        set_up_of(check) + step_of_the_tests(check),
         encoding="utf-8",
         newline="\n",
     )
@@ -1614,7 +1597,7 @@ def test_the_tests_of_a_python_project_run_on_every_core(
     check = (project / "scripts/check.sh").read_text(encoding="utf-8")
     # Its set-up, such as set -euo pipefail and the folder it runs in, and the step.
     (project / "scripts/tests.sh").write_text(
-        check[: check.index('step "Text files"')] + step_of_the_tests(check),
+        set_up_of(check) + step_of_the_tests(check),
         encoding="utf-8",
         newline="\n",
     )

@@ -3799,7 +3799,7 @@ def test_the_checklist_of_a_repository_without_the_release_app_asks_for_none(
     assert step.how.count("release app") == 1
     assert "once the app is installed" not in step.how
     assert MEND_INSTALL in step.how
-    assert "--data renovate_runner=mend" in step.how
+    assert "blueprint.py answer renovate_runner=mend" in step.how
 
 
 @pytest.mark.parametrize(
@@ -5081,6 +5081,13 @@ def test_create_makes_the_repository_then_applies_the_settings_and_shows_the_che
         f"The set-up of {REPO}:"
     )
     assert "✔ Settings as code applied" in out
+    # The list is long, and none of it has to wait for the first change.
+    assert out.endswith(f"None of it holds up your first change: {cli.FIRST_CHANGE}\n")
+    page, _, section = cli.FIRST_CHANGE.partition("#")
+    walkthrough = (ROOT / "docs/own-account.md").read_text(encoding="utf-8")
+    assert page == "https://dennis-otto.github.io/repo-blueprint/own-account.html"
+    assert "\n## 9. The first change and the first release\n" in walkthrough
+    assert section == "9-the-first-change-and-the-first-release"
 
 
 def test_create_fails_when_github_refuses_a_part_of_the_settings(
@@ -6153,10 +6160,12 @@ def test_the_checklist_of_an_integration_asks_for_the_topics_that_hacs_lists(
     step = listing()
     assert step.done is False
     (why, *rest) = step.how.splitlines()
-    # A branch and the copier of the quick start: main refuses the push of a commit,
-    # and the quick start puts no copier on the PATH.
+    # One command: main refuses the push of a commit, and the quick start puts no
+    # copier on the PATH.
     assert rest == change_answer("topics=home-assistant, hacs")
-    assert "uvx --from copier==" in rest[3]
+    assert rest[1] == (
+        "python3 .github/blueprint.py answer 'topics=home-assistant, hacs'"
+    )
     assert "python3 .github/blueprint.py settings apply" in why
 
 
@@ -6386,7 +6395,7 @@ def test_a_repository_that_took_the_mend_app_needs_no_release_app_for_it(
 
     # The answer is given: nothing to change, only the app to install.
     assert step == renovate(Api(github), REPO, root)
-    assert "--data renovate_runner=mend" not in step.how
+    assert "renovate_runner=mend" not in step.how
 
 
 @pytest.mark.parametrize(
@@ -6408,7 +6417,7 @@ def test_the_checklist_asks_for_the_answer_of_an_app_that_only_the_settings_name
 
     # The rule of the blueprint comes from the answer alone, so without it Renovate
     # would take the commits of this app for someone editing its branches.
-    assert (f"--data release_app={app}" in how) is asked
+    assert (f"answer release_app={app}" in how) is asked
     if asked:
         # By the steps of a new owner, whom main refuses a push and no copier awaits.
         assert "\n".join(change_answer(f"release_app={app}")) in how

@@ -414,13 +414,15 @@ jobs:
               sleep 3
             done
           done
-      # sync_issue_assistant.py, which checks what the job adopt kept, and the workflows
-      # of main, which its description compares with them.
+      # sync_issue_assistant.py, which checks what the job adopt kept, the workflows of
+      # main, which its description compares with them, and blueprint.py, which turns the
+      # auto-merge on.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           sparse-checkout: |
             .github/workflows
+            blueprint
             template/.github/workflows
       - name: Fetch the changes that the job adopt kept
         if: needs.adopt.outputs.changed == 'true'
@@ -523,10 +525,11 @@ jobs:
             fi
             # The same release: the branch bot keeps the pull request current with main.
             # One that conflicts with main it can't, and starts this workflow instead:
-            # then the bot builds the branch anew from main (decision 0118).
+            # then the bot builds the branch anew from main (decision 0118). Auto-merge
+            # comes on once, and never again after a person turned it off (decision 1476).
             if [[ "$title" == "$headline" && "$mergeable" != CONFLICTING ]]; then
-              gh pr merge "$number" --auto --squash
-              echo "#$number brings the issue assistant $TAG already, and merges itself once every check passes." >> "$GITHUB_STEP_SUMMARY"
+              merges="$(python3 blueprint.py --repo "$GH_REPO" auto-merge "$number" --app "$APP_SLUG")"
+              echo "#$number brings the issue assistant $TAG already, and $merges." >> "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
           fi
@@ -561,10 +564,11 @@ jobs:
           if [[ -n "$number" ]]; then
             gh pr edit "$number" --title "$headline" --body-file "$RUNNER_TEMP/body.md"
           else
-            gh pr create --base main --head "$BRANCH" --title "$headline" --body-file "$RUNNER_TEMP/body.md"
+            created="$(gh pr create --base main --head "$BRANCH" --title "$headline" --body-file "$RUNNER_TEMP/body.md")"
+            number="${created##*/}"
           fi
-          gh pr merge "$BRANCH" --auto --squash
-          echo "The pull request of the issue assistant $TAG from $BRANCH has the commit $commit, and merges itself once every check passes." >> "$GITHUB_STEP_SUMMARY"
+          merges="$(python3 blueprint.py --repo "$GH_REPO" auto-merge "$number" --app "$APP_SLUG")"
+          echo "The pull request of the issue assistant $TAG, #$number from $BRANCH, has the commit $commit, and $merges." >> "$GITHUB_STEP_SUMMARY"
       - name: Wait until Harden-Runner has removed Docker
         # Harden-Runner removes Docker with apt-get in the background; a job that ends
         # before it finishes hangs in "Cleaning up orphan processes" until its timeout.

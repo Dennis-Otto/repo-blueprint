@@ -1,0 +1,29 @@
+---
+config:
+  flowchart:
+    wrappingWidth: 400
+---
+flowchart TB
+    accTitle: How an answer changes
+    accDescr: You run python3 .github/blueprint.py answer with the new answer, such as the topics or, after a move, the owner. The command checks what it needs, starts a branch at the main of GitHub and has Copier update the repository on the release that it is on. Then it does what a person would have to see in the diff: a file of the sample that you deleted stays deleted, your code stays when the sample goes, and the addresses in your files follow another owner or name. A conflict stops it before the commit, with the files and the commands that are left. Otherwise it commits, signed, pushes and opens the pull request. You merge it once its checks are green, and the settings bot applies what the answer changes in the settings.
+
+    you(["`**blueprint.py answer**<br>topics=…, or after a move owner=…`"])
+    copier["`**copier update**<br>on a branch from the main of GitHub,<br>on the release that you are on`"]
+    keeps["`**Your files stay yours**<br>deleted samples stay deleted, your code stays,<br>your addresses follow a move`"]
+    conflict{"A conflict?"}
+    stop(["You resolve it, and run<br>the commands that are left"])
+    pull["`**A pull request**<br>one signed commit`"]
+    merge(["You merge it once<br>its checks are green"])
+    applied["The settings bot applies<br>what changed"]
+
+    you --> copier --> keeps --> conflict
+    conflict -->|yes| stop --> pull
+    conflict -->|no| pull
+    pull --> merge --> applied
+
+    classDef bot fill:#526cfe2e,stroke:#526cfe,stroke-width:2px
+    classDef person fill:#f59e0b2e,stroke:#f59e0b,stroke-width:2px
+    classDef done fill:#16a34a2e,stroke:#16a34a,stroke-width:2px
+    class copier,keeps,conflict,pull bot
+    class you,stop,merge person
+    class applied done

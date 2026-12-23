@@ -3960,7 +3960,13 @@ PICTURE_TOOL = recording(
   *"screenshots parts"*) echo 2 ;;
   *"screenshots commit"*) echo "{\\"part\\": \\"${!#}\\"}" ;;
   *"screenshots report"*) echo "The report" ;;
+  *" auto-merge "*) echo "merges as it says" ;;
 esac""",
+)
+# The start of the branch bot, whose event a new head of an open pull request isn't.
+START_BRANCH_BOT = (
+    "api --method POST repos/o/r/actions/workflows/update-branches.yml/dispatches"
+    " -f ref=main"
 )
 
 
@@ -4042,7 +4048,7 @@ def test_a_picture_bot_commits_on_a_branch_of_its_own_and_merges_itself(
                 "https://github.com/o/r/pull/8\n",
             ),
             Answer(rf"pr edit 4 --title {headline} --body-file \S+/body\.md"),
-            Answer(r"pr merge \d+ --auto --squash"),
+            exact(START_BRANCH_BOT),
         ],
         env={
             "GH_TOKEN": "app-token",
@@ -4055,7 +4061,7 @@ def test_a_picture_bot_commits_on_a_branch_of_its_own_and_merges_itself(
 
     assert done.returncode == 0, done.stderr
     number = open_number or "8"
-    refs = [call for call in done.commands if call.startswith("api --method")]
+    refs = [call for call in done.commands if "/git/refs" in call]
     moved = (
         f"api --method PATCH repos/o/r/git/refs/heads/{branch} -f sha=c2 -F force=true"
         if open_number
@@ -4084,8 +4090,17 @@ def test_a_picture_bot_commits_on_a_branch_of_its_own_and_merges_itself(
     assert bool(done.called("pr create")) == (not open_number)
     assert bool(done.called("pr edit")) == bool(open_number)
     assert done.read_by("pr (create|edit)", "--body-file") == ["The report\n"]
-    assert done.commands[-1] == f"pr merge {number} --auto --squash"
-    assert f"#{number} from {branch}, has the commit c2" in done.summary
+    # The tool turns auto-merge on once, which starts the branch bot; a new head of a
+    # pull request that has it starts nothing, so the bot does.
+    assert f"python3 blueprint.py --repo o/r auto-merge {number} --app the-app" in (
+        done.stubbed
+    )
+    assert not done.called("pr merge")
+    assert (done.commands[-1] == START_BRANCH_BOT) is bool(open_number)
+    assert (
+        f"#{number} from {branch}, has the commit c2, and merges as it says."
+        in done.summary
+    )
     assert "python3 blueprint.py --repo o/r screenshots parts" in commits
     # It asked first whether main changed a file of the pull request meanwhile.
     assert done.commands[1] == f"api repos/o/r/compare/{SHA}...main --jq {COMPARED}"

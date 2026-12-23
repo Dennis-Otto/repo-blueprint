@@ -19,6 +19,7 @@ from typing import Any
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
+from shared import set_up_of
 from shell import BASH
 
 import blueprint.coach
@@ -102,7 +103,7 @@ def test_the_blueprint_explains_every_required_check_and_every_step() -> None:
     steps = check_steps(ROOT)
 
     assert "lint" in checks
-    assert steps[0] == "Text files"
+    assert steps[:2] == ["Tools", "Text files"]
     assert "Website" in steps
     # The last one, within its if, as scripts/check.sh runs it only with a
     # scripts/check-project.sh.
@@ -803,7 +804,7 @@ def run_a_step(
     passes, then one that fails as given, in a repository whose blueprint.py only
     says how it was called."""
     check = (ROOT / "scripts/check.sh").read_text(encoding="utf-8")
-    setup = check[: check.index('step "Text files"')]
+    setup = set_up_of(check)
     write(
         tmp_path,
         "scripts/check.sh",
@@ -851,7 +852,8 @@ def check_the_text_files(
 ) -> subprocess.CompletedProcess[str]:
     """The step Text files of scripts/check.sh, in a repository with these files."""
     check = (ROOT / "scripts/check.sh").read_text(encoding="utf-8")
-    write(tmp_path, "scripts/check.sh", check[: check.index('step "Version"')])
+    steps = check[check.index('step "Text files"') : check.index('step "Version"')]
+    write(tmp_path, "scripts/check.sh", set_up_of(check) + steps)
     for name, content in files.items():
         (tmp_path / name).write_bytes(content)
     subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)

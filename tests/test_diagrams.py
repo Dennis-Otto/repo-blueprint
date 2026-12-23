@@ -18,7 +18,7 @@ from typing import Any
 import pytest
 import workflow_steps
 from shell import BASH, in_bash
-from workflow_steps import Answer, StepResult, exact
+from workflow_steps import Answer, StepResult, exact, recording
 
 from blueprint.cli import main
 from blueprint.diagrams import (
@@ -706,8 +706,21 @@ def test_keep_copies_what_drawing_changed(tmp_path: Path) -> None:
         ("docs//README.md", False),
         ("./README.md", False),
         (".git/info/README.md", False),
-        ("docs/a page.md", False),
         ("docs/..md", False),
+        # A person names a page as they like, but a source and a picture are the bot's.
+        ("docs/a page.md", True),
+        ("docs/Über uns/Häufige Fragen (FAQ).md", True),
+        ("docs/diagrams/a source.mmd", False),
+        ("docs/images/diagrams/a picture.svg", False),
+        # A name that ends in a blank, starts with a dash or holds a line break or a
+        # mark of a shell or of Markdown.
+        ("docs/a page .md", True),
+        ("docs /page.md", False),
+        ("docs/-page.md", False),
+        ("docs/a\npage.md", False),
+        ("docs/a`page.md", False),
+        ("docs/$(page).md", False),
+        (".git /page.md", False),
     ],
 )
 def test_the_bot_writes_only_sources_pictures_and_pages(
@@ -1992,12 +2005,13 @@ def bot_answers(
         Answer(r"api --method .*"),
         exact("api users/app[bot] --jq .id", "42\n"),
         Answer(r"api graphql --input .*", "c0ffee\n"),
+        Answer(r"pr create .*", "https://github.com/o/r/pull/9\n"),
         Answer(
             r"pr list --head bot/diagrams --state open"
             r" --json number,isCrossRepository,author --jq .*",
             f"{open_number}\n",
         ),
-        Answer(r"pr (?:comment|create|edit|merge|close) .*"),
+        Answer(r"pr (?:comment|edit|close) .*"),
     ]
 
 
@@ -2675,6 +2689,15 @@ def test_a_push_to_main_draws_only_what_may_have_changed(
         )
 
 
+# The tool of the repository, but for the auto-merge, which tests/test_auto_merge.py
+# tests: on Windows, the tool would start the real gh rather than the fake one.
+SWITCHED = (
+    'if [[ " $* " == *" auto-merge "* ]]; then\n'
+    + recording("python3", 'echo "merges as it says"')
+    + f"exit 0\nfi\n{PYTHON3}"
+)
+
+
 def run_the_bot_of_main(
     tmp_path: Path,
     stale: bool,
@@ -2692,7 +2715,7 @@ def run_the_bot_of_main(
         PULL_REQUEST,
         root,
         tmp_path,
-        {},
+        {"python3": SWITCHED},
         bot_answers(open_number=open_number, exists=exists, left=left),
         APP_SLUG="app",
         STALE="true" if stale else "",
@@ -2730,7 +2753,9 @@ def test_the_bot_of_main_opens_one_pull_request_that_merges_itself(
         "api --method DELETE repos/o/r/git/refs/heads/bot/diagrams-next",
         "pr create --base main --head bot/diagrams --title docs: draw the diagrams"
         f" anew --body-file {(tmp_path / 'runner/body.md').as_posix()}",
-        "pr merge bot/diagrams --auto --squash",
+    ]
+    assert result.stubbed == [
+        "python3 .github/blueprint.py --repo o/r auto-merge 9 --app app"
     ]
     request = request_of(result)
     assert request["variables"]["input"]["branch"]["branchName"] == "bot/diagrams-next"
@@ -2738,8 +2763,8 @@ def test_the_bot_of_main_opens_one_pull_request_that_merges_itself(
     [body] = result.read_by("pr create", "--body-file")
     assert body.startswith("`main` has diagrams that not every reader sees")
     assert result.summary == (
-        "The pull request of the diagrams from bot/diagrams has the commit c0ffee, "
-        "and merges itself once every check passes.\n"
+        "The pull request of the diagrams, #9 from bot/diagrams, has the commit c0ffee,"
+        " and merges as it says.\n"
     )
 
 
@@ -2771,7 +2796,11 @@ def test_the_bot_of_main_updates_its_pull_request(tmp_path: Path) -> None:
     ]
     assert f"pr edit 9 --body-file {(tmp_path / 'runner/body.md').as_posix()}" in made
     assert not result.called("pr create")
-    assert made[-1] == "pr merge bot/diagrams --auto --squash"
+    # Turned on once, and never again after a person turned it off: the tool decides.
+    assert not result.called("pr merge")
+    assert result.stubbed == [
+        "python3 .github/blueprint.py --repo o/r auto-merge 9 --app app"
+    ]
 
 
 @runs_a_copy_of_the_tool

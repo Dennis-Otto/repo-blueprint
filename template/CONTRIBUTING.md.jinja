@@ -103,9 +103,9 @@ The texts of the extension are in `_locales/<language>/messages.json`, and each 
 ```sh
 [% if stack == 'python' %]python3 -m venv .venv
 .venv/bin/pip install --require-hashes -r requirements-dev.txt
-. .venv/bin/activate && bash scripts/check.sh[% elif stack == 'home-assistant' %]python3 -m venv .venv
+bash scripts/check.sh[% elif stack == 'home-assistant' %]python3 -m venv .venv
 .venv/bin/pip install --require-hashes -r requirements-test.txt
-. .venv/bin/activate && bash scripts/check.sh[% elif stack == 'php' %]composer install
+bash scripts/check.sh[% elif stack == 'php' %]composer install
 bash scripts/check.sh[% elif stack == 'node' %]npm ci --ignore-scripts
 bash scripts/check.sh[% else %]bash scripts/check.sh[% endif %]
 ```
@@ -128,8 +128,58 @@ Git runs the hook only when its file is executable. Windows has no such mode and
 <!-- The text of this project about its checks starts below this line, and every update of the blueprint keeps it. -->
 <!-- The text of this project about its checks ends above this line. -->
 
-The dev container in `.devcontainer/` has all of this set up, ShellCheck for the step *Shell scripts* as well, for VS Code and for GitHub Codespaces: open the repository in it, and `bash scripts/check.sh` runs.
+The dev container in `.devcontainer/` has all of this set up, ShellCheck for the step *Shell scripts* as well, for VS Code, for GitHub Codespaces and for the CLI of dev containers: open the repository in it, and `bash scripts/check.sh` runs; the CLI runs it with `npx --yes @devcontainers/cli up --workspace-folder .` and then `npx --yes @devcontainers/cli exec --workspace-folder . bash scripts/check.sh`.
 
+[% if stack in ['python', 'home-assistant'] -%]
+`scripts/check.sh` finds the tools in `.venv` by itself. To run one of them alone, such as `pytest` or `ruff format .`, activate the environment first, with `. .venv/bin/activate`.
+[%- if stack == 'home-assistant' %] `python3` has to be Python {= python_version =}, as Home Assistant asks. Where the system has an older one, such as Ubuntu 24.04, [uv](https://docs.astral.sh/uv/) brings it: `uv venv --python {= python_version =} .venv` and `uv pip install --python .venv --require-hashes -r requirements-test.txt` take the place of the first two commands.
+[%- else %] On Windows, run all of these commands in Git Bash, which comes with Git, not with the `bash` of PowerShell, which is that of WSL, with `py -3` in place of `python3` and `.venv/Scripts/` in place of `.venv/bin/`.
+[%- endif %]
+[%- else -%]
+On Windows, run the checks in Git Bash, which comes with Git, not with the `bash` of PowerShell, which is that of WSL.
+[%- if stack == 'php' %] A PHP older than the one of `config.platform.php` in `composer.json`, such as the 8.3.6 of Ubuntu 24.04, runs everything but Psalm, whose steps it leaves to the CI.[% endif %]
+[%- if project_type == 'electron-app' %] npm ends its install with the number of the vulnerabilities that it knows: those of the tools that build the installers, which nobody who installs the app gets. `osv-scanner.toml` accepts each one by its id, with the reason and a date, and every other one fails the check *osv-scanner*. Leave `npm audit fix --force` out, which takes the tools back to versions that no longer build.[% endif %]
+[%- endif %]
+[% if stack in ['python', 'home-assistant', 'php', 'node'] %]
+## A new dependency
+
+[SECURITY.md](SECURITY.md#dependencies) says when the project takes one: the pull request says why it is needed, and the check *dependency-review* refuses a known vulnerability and a license that `.github/dependency-review.yml` doesn't allow.
+
+[% if project_type == 'python-package' -%]
+- **A package that the code imports** goes into two files: into `dependencies` of `pyproject.toml`, with the lowest version that works, such as `"platformdirs>=4"`, which pip installs with this package, and by its name into `requirements-dev.in`, so that mypy and the tests find it as well.
+- **A tool alone,** such as a plugin of pytest, goes only into `requirements-dev.in`.
+[%- elif project_type == 'github-action' -%]
+- **The action** runs with the Python of the runner and its standard library alone. A package that its code imports, a step of `action.yml` has to install first, from a lock file with hashes, and it goes into `requirements-dev.in` as well, so that mypy and the tests find it.
+- **A tool alone,** such as a plugin of pytest, goes only into `requirements-dev.in`.
+[%- elif stack == 'home-assistant' -%]
+- **A package that the integration imports** goes into two files: into `requirements` of `custom_components/{= ha_domain =}/manifest.json` with its exact version, such as `"pyserial==3.5"`, which Home Assistant installs with the integration, and with the same version into `requirements-test.in`, so that mypy and the tests find it as well. One that Home Assistant brings itself, such as `aiohttp`, needs neither.
+- **A tool alone,** such as a plugin of pytest, goes only into `requirements-test.in`.
+[%- elif stack == 'php' -%]
+- **A package that the app needs:** `composer require vendor/package`, which writes `composer.json` and `composer.lock`. It ships with the app, so it has to run on the oldest PHP of `appinfo/info.xml`, which the step *Oldest PHP* checks.
+- **A tool alone:** `composer require --dev vendor/package`.
+[%- elif project_type == 'chrome-extension' -%]
+- **A tool,** such as the types of a library: `npm install --save-dev --ignore-scripts <name>`, which writes `package.json` and `package-lock.json`.
+- **A package that the extension runs** needs a bundler too: the script `build` of `package.json` only compiles the TypeScript, and Chrome finds no package of `node_modules`. Add a bundler such as esbuild to that script, which writes its result into `extension/lib/`.
+[%- else -%]
+- **A package that the [% if project_type == 'electron-app' %]app[% elif project_type == 'cloudflare-worker' %]Worker[% else %]package[% endif %] needs when it runs:** `npm install --ignore-scripts <name>`, which writes `package.json` and `package-lock.json`.[% if project_type == 'electron-app' %] The main process finds it in the installed app; the page in `src/renderer/`, which nothing bundles, doesn't.[% endif %]
+- **A tool alone:** `npm install --save-dev --ignore-scripts <name>`.
+[%- endif %]
+[%- if stack in ['python', 'home-assistant'] %]
+[%- set lock = 'requirements-dev.txt' if stack == 'python' else 'requirements-test.txt' %]
+
+Then compile the lock file, which needs uv, install from it, and commit both files; on a branch of this repository, the fix bot compiles it as well:
+
+```sh
+python3 .github/blueprint.py locks --compile --fix
+.venv/bin/pip install --require-hashes -r {= lock =}
+```
+[%- else %]
+
+Commit both files: the CI and every machine install exactly what the lock file holds[% if stack == 'node' %], without the install scripts of the packages[% endif %].
+[%- endif %]
+
+Renovate keeps each of them current from then on.
+[% endif %]
 ## When a check fails
 
 A check that fails explains itself.

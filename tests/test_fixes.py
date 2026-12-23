@@ -23,7 +23,7 @@ import pytest
 import workflow_steps
 from hypothesis import given
 from hypothesis import strategies as st
-from shared import in_a_repository
+from shared import in_a_repository, set_up_of
 from shell import BASH
 from workflow_steps import Answer, condition_of, step_in
 
@@ -486,7 +486,8 @@ def test_text_is_what_grep_takes_for_text() -> None:
 def check_the_text_files(root: Path) -> subprocess.CompletedProcess[str]:
     """The step Text files of scripts/check.sh, in the repository root."""
     check = (ROOT / "scripts/check.sh").read_text(encoding="utf-8")
-    write(root, "scripts/check.sh", check[: check.index('step "Diagrams"')])
+    step = check[check.index('step "Text files"') : check.index('step "Diagrams"')]
+    write(root, "scripts/check.sh", set_up_of(check) + step)
     environment = {
         name: value
         for name, value in os.environ.items()
@@ -883,6 +884,8 @@ class FakeGitHub:
         self.commits: dict[str, dict[str, Any]] = {}
         self.graphql: list[dict[str, Any]] = []
         self.graphql_fails = False
+        # Who turned the auto-merge of the pull request of main off.
+        self.off_by = ""
         # What happens to the branches while the bot commits, as a push would.
         self.on_commit: Callable[[FakeGitHub], None] = lambda github: None
         self.truncated = False
@@ -907,6 +910,8 @@ class FakeGitHub:
                 for path, data in self.downloads[(run_id, name)].items():
                     write(target / "files", path, data)
             return subprocess.CompletedProcess(arguments, 0, "", "")
+        if arguments[1] == "graphql":
+            return self.switches(arguments)
         method, path = arguments[3], arguments[4]
         self.calls.append(f"{method} {path}")
         if found := re.fullmatch(rf"repos/{FORK}/git/ref/heads/(.+)", path):
@@ -917,6 +922,28 @@ class FakeGitHub:
         local = path.removeprefix(f"repos/{REPO}/")
         status, data = self.route(method, local, json.loads(body) if body else None)
         return answered(arguments, status, data)
+
+    def switches(self, arguments: Sequence[str]) -> subprocess.CompletedProcess[str]:
+        """Whether the auto-merge of a pull request is on and who turned it off last."""
+        number = re.search(r"pullRequest\(number: (\d+)\)", arguments[3])
+        assert number
+        self.calls.append(f"GET the auto-merge of #{number[1]}")
+        on = [
+            pull.get("auto_merge")
+            for pull in self.pulls
+            if pull["number"] == int(number[1])
+        ]
+        event = {
+            "__typename": "AutoMergeDisabledEvent",
+            "reasonCode": "manually_disabled",
+            "actor": {"__typename": "User", "login": self.off_by},
+        }
+        pull = {
+            "autoMergeRequest": next(iter(on), None),
+            "timelineItems": {"nodes": [event] if self.off_by else []},
+        }
+        text = json.dumps({"data": {"repository": {"pullRequest": pull}}})
+        return subprocess.CompletedProcess(arguments, 0, text, "")
 
     def route(self, method: str, path: str, body: Any) -> tuple[int, Any]:
         paged = r"per_page=(\d+)&page=(\d+)"
@@ -2895,7 +2922,10 @@ def test_main_leaves_a_pull_request_with_the_same_fixes_alone() -> None:
 
     said = heal_main(api_of(github), REPO, SHA, "main", FIXES, "app", "https://run")
 
-    assert said == f"#9 from {BRANCH} holds these fixes of main already.\n"
+    assert said == (
+        f"#9 from {BRANCH} holds these fixes of main already, and merges itself once "
+        "every check passes.\n"
+    )
     assert github.refs[BRANCH] == OTHER
     assert github.graphql == []
     assert github.pulls[0]["body"] == "old"
@@ -2911,11 +2941,32 @@ def test_main_asks_again_for_the_merge_of_a_pull_request_with_the_same_fixes() -
 
     said = heal_main(api_of(github), REPO, SHA, "main", FIXES, "app", "https://run")
 
-    assert said == f"#9 from {BRANCH} holds these fixes of main already.\n"
+    assert said == (
+        f"#9 from {BRANCH} holds these fixes of main already, and merges itself once "
+        "every check passes.\n"
+    )
     assert github.refs[BRANCH] == OTHER
     assert [call for call in github.calls if not call.startswith("GET ")] == [
         f"gh pr merge 9 --repo {REPO} --auto --squash"
     ]
+
+
+@pytest.mark.parametrize("held", [True, False])
+def test_main_leaves_the_auto_merge_off_that_a_person_turned_off(held: bool) -> None:
+    # Also with new fixes, whose commit the pull request takes all the same.
+    github = FakeGitHub()
+    healed_pull(github, SHA, {"app.py": b"x = 2\n" if held else b"x = 3\n"})
+    github.pulls[0]["auto_merge"] = None
+    github.off_by = "Dennis-Otto"
+
+    said = heal_main(api_of(github), REPO, SHA, "main", FIXES, "app", "https://run")
+
+    assert said.endswith(
+        "and waits for a person: `Dennis-Otto` turned its auto-merge off, so the bot "
+        "leaves it off.\n"
+    )
+    assert (github.refs[BRANCH] == OTHER) is held
+    assert not [call for call in github.calls if call.startswith("gh pr merge")]
 
 
 @pytest.mark.parametrize(

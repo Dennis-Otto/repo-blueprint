@@ -17,7 +17,7 @@ import pytest
 from blueprint.app import BRANCH as APP_BRANCH
 from blueprint.app import MESSAGE as APP_MESSAGE
 from blueprint.app import App, naming_steps
-from blueprint.bootstrap import PUSH_AS_GH
+from blueprint.bootstrap import PUSH_AS_GH, SIGNING
 from blueprint.checklist import (
     ANSWER_MESSAGE,
     PINNED,
@@ -153,7 +153,10 @@ def test_the_faq_changes_an_answer_as_the_checklist_says(page: str) -> None:
     """Both tell a new owner the same way, so a change of one can't leave the other
     behind: the steps of app register, with the copier of the quick start."""
     steps = "\n".join(answer_commands("topics=python, pypi, cli")) + "\n"
-    assert steps in blocks(read(page))
+    found = blocks(read(page))
+    # The one command first, and what it runs by hand after it.
+    command = "python3 .github/blueprint.py answer 'topics=python, pypi, cli'\n"
+    assert found.index(command) < found.index(steps)
 
 
 def test_the_checklist_changes_an_answer_on_a_branch_with_the_quick_start() -> None:
@@ -170,11 +173,10 @@ def test_the_checklist_changes_an_answer_on_a_branch_with_the_quick_start() -> N
     # The title of the pull request comes from the commit, and what it says is checked.
     assert re.match(r"chore: ", ANSWER_MESSAGE)
     # The reader learns before the commit that main takes signed commits only.
-    (why, *rest, other) = change_answer("a=b")
-    assert rest == answer_commands("a=b")
-    # The quick start offers pipx and a Copier of your own too, so the line fits them.
-    assert f"pipx run --spec {PINNED}" in other
-    assert "--gpg-sign" in why
+    (why, command) = change_answer("topics=a, b")
+    assert command == "python3 .github/blueprint.py answer 'topics=a, b'"
+    assert "signature" in why
+    assert SIGNING in why
     assert "pull requests" in why
 
 
@@ -290,8 +292,9 @@ def test_the_walkthrough_takes_the_copier_of_the_quick_start(
         for line in commands(read(page))
         if re.search(r"\bcopier (?:copy|update)\b", line)
     ]
-    # Copying, and the two answers to change later: app register names the release app.
-    assert len(runs) == 3
+    # Only copying: app register names the release app, and the command answer changes
+    # every other answer.
+    assert len(runs) == 1
     assert not [line for line in runs if not line.startswith(f"{pinned[1]} ")]
 
 
@@ -305,6 +308,8 @@ def test_the_walkthrough_uses_only_the_tool_of_the_copy(_: str, page: str) -> No
         "python3 .github/blueprint.py app register",
         "python3 .github/blueprint.py app connect --key-file private-key.pem",
         "python3 .github/blueprint.py settings apply",
+        "python3 .github/blueprint.py answer renovate_runner=mend",
+        "python3 .github/blueprint.py answer issue_assistant_ai=false",
         "python3 .github/blueprint.py checklist",
     ]
     # create makes the first commit and the repository, not the reader.

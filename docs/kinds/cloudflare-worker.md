@@ -23,6 +23,7 @@ With [uv](https://docs.astral.sh/uv/) and the GitHub CLI, as [the quick start](.
 - **The steps of `scripts/check.sh` for this kind,** the same on your machine and in the CI: the lock file, Biome, tsc on the types that Wrangler writes from `wrangler.jsonc`, the tests with every line, branch and function covered, and then *Worker*, which bundles the Worker with Wrangler as Cloudflare does, without an upload or a sign-in.
 - **Workflows of this kind:** the newest Node on `main` (`newest-node.yml`); Cloudflare builds and deploys the Worker itself, so no workflow holds a key of Cloudflare.
 - **The steps of every kind:** the text files, the diagrams, the pages in one column, the files of the project, the fragments of the changelog, the accepted advisories, the lock files, the version, the Git hooks, ShellCheck for the shell scripts and the strict build of the website.
+- **On your machine:** Node 24 or newer.
 - **Everything that every repository gets:** the PR coach and the fix bot, the release bot, Renovate, the settings as code, the issue assistant, the website in English and German, the security checks and the blueprint bot, as [the guide](../guide.md#what-a-new-repository-gets) lists them.
 
 ## The checks that a pull request needs

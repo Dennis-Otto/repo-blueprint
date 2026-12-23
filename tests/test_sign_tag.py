@@ -534,6 +534,25 @@ def test_sigstore_that_keeps_failing_leaves_the_tag_unchecked(github: GitHub) ->
     assert "isn't one of the release workflow" not in result.stdout
 
 
+def test_a_wrong_signature_after_a_try_without_an_answer_is_a_wrong_one(
+    github: GitHub,
+) -> None:
+    # The words of the first try stood in the log of the last one, so the tag counted as
+    # one that could not be checked.
+    workflow = "o/r/.github/workflows/ci.yml@refs/heads/main"
+    github.signs("v1.0.0", github.release, workflow=workflow)
+    github.plan("verify", "offline")
+
+    result = github.sign_tag("verify", "v1.0.0", github.release)
+
+    assert result.returncode == 1
+    assert (
+        "::error::The signature of the tag v1.0.0 isn't one of the release workflow."
+        in result.stdout
+    )
+    assert "could not be checked" not in result.stdout
+
+
 @pytest.mark.parametrize(
     ("make", "error"),
     [

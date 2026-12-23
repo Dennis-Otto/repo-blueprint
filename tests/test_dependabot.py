@@ -498,6 +498,47 @@ def test_sync_closes_the_accepted_alerts_and_opens_the_rest_again(
     assert client.patched == ([] if dry_run else expected)
 
 
+@needs_git
+def test_an_alert_whose_acceptance_was_extended_names_the_new_end(
+    tmp_path: Path,
+) -> None:
+    root = repository(
+        tmp_path,
+        {"osv-scanner.toml": PILLOW, "requirements-test.txt": REQUIREMENTS},
+    )
+    before = f"{MARKER}osv-scanner.toml until 2026-10-31: x"
+    client = FakeClient(
+        [
+            alert(1, "Pillow", state="dismissed", comment=before),
+            # The end is the same, whatever the words of the reason.
+            alert(
+                2,
+                "Pillow",
+                state="dismissed",
+                comment=f"{MARKER}osv-scanner.toml until 2026-11-22: other words",
+            ),
+            # Words of a person after the mark name no end.
+            alert(3, "Pillow", state="dismissed", comment=f"{MARKER}a meeting"),
+        ]
+    )
+
+    outcome = sync(client, REPO, root)
+
+    # It opens and closes in one go: GitHub doesn't say that a closed alert takes a
+    # new comment.
+    path = f"repos/{REPO}/dependabot/alerts/1"
+    assert client.patched == [
+        (path, {"state": "open"}),
+        (path, outcome.changes[0].body()),
+    ]
+    assert "until 2026-11-22: " in client.patched[1][1]["dismissed_comment"]
+    assert outcome.kept == 2
+    assert outcome.report(REPO, dry_run=False)[1] == (
+        f"- closed #1 https://github.com/{REPO}/security/dependabot/1: accepted in "
+        "osv-scanner.toml until 2026-11-22, no longer 2026-10-31"
+    )
+
+
 def test_the_report_names_each_alert_by_its_number_and_link() -> None:
     acceptance = Acceptance("stacks/a/osv-scanner.toml", UNTIL, "x")
     outcome = Outcome(

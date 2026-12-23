@@ -1,8 +1,11 @@
 # The development tools: tests, run on every core (pytest-xdist) with their coverage
 # (pytest-cov) and a time limit for each (pytest-timeout), coverage, property tests,
-# type checks, lint and the packaging with its build backend. Renovate keeps this
-# list and the hash-pinned requirements-dev.txt current.
+# type checks, lint and the packaging with its build backend. build and pytest need
+# colorama on Windows alone, so a lock file that is compiled on Linux lacks it, and pip
+# refuses every package there: the list asks for it itself. Renovate keeps this list
+# and the hash-pinned requirements-dev.txt current.
 build
+colorama
 coverage
 hatchling
 hypothesis
