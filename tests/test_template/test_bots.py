@@ -1829,14 +1829,23 @@ def test_the_bot_health_bot_acts_on_runs_of_the_default_branch_only() -> None:
     # The nightly look, also when someone starts the bot by hand, but not for a start
     # that names a run.
     assert condition_of(job_in(text, "sweep")) == (
-        "github.event_name != 'workflow_run' && !inputs.run && "
+        "github.event_name != 'workflow_run' && !inputs.run && !inputs.ended && "
         "!github.event.repository.fork"
     )
+    # A run that the token of a job started, of whose end GitHub makes no event, names
+    # itself once it failed (decision 1485), and gets what every other run gets.
+    assert condition.endswith(
+        " || (github.event_name == 'workflow_dispatch' && inputs.ended != '' && "
+        "!github.event.repository.fork)"
+    )
+    assert on["workflow_dispatch"]["inputs"]["ended"]["default"] == ""
+    assert run["timeout-minutes"] == 10
     # One run at a time per workflow, set on the job: a run that skips, for a pull
     # request, never replaces the waiting one for the default branch.
     assert "concurrency" not in parse(text)
     assert run["concurrency"]["group"] == (
-        "${{ github.workflow }}-${{ github.event.workflow_run.workflow_id }}"
+        "${{ github.workflow }}-"
+        "${{ github.event.workflow_run.workflow_id || inputs.ended }}"
     )
     for name in ("run", "sweep"):
         job = job_in(text, name)
@@ -1857,12 +1866,11 @@ def test_the_bot_health_bot_acts_on_runs_of_the_default_branch_only() -> None:
         # Hundreds of runs a day, of which hardly one has an issue to close.
         ({"event": "push", "conclusion": "success"}, False),
         ({"event": "workflow_run", "conclusion": "success"}, False),
-        ({"event": "repository_dispatch", "conclusion": "success"}, False),
         (
             {
                 "event": "workflow_dispatch",
                 "conclusion": "success",
-                "triggering_actor.login": "github-actions[bot]",
+                "triggering_actor.login": "demo-release[bot]",
             },
             False,
         ),
@@ -1889,14 +1897,6 @@ def test_the_bot_health_bot_acts_on_runs_of_the_default_branch_only() -> None:
         ({"event": "push", "conclusion": "startup_failure"}, True),
         # A second attempt that healed the run, and what comes a few times a day.
         ({"event": "push", "conclusion": "success", "run_attempt": 2}, True),
-        (
-            {
-                "event": "repository_dispatch",
-                "conclusion": "success",
-                "run_attempt": 2,
-            },
-            True,
-        ),
         ({"event": "schedule", "conclusion": "success"}, True),
         ({"event": "workflow_dispatch", "conclusion": "success"}, True),
         (
@@ -1919,10 +1919,79 @@ def test_a_pass_after_a_push_or_another_workflow_takes_no_runner_of_bot_health(
     root = ROOT if project == "blueprint" else projects[project]
     condition = condition_of(workflow_steps.job("bot-health.yml", "run", root))
     event = "github.event_name == 'workflow_run'"
-    assert condition.startswith(f"{event} && ")
-    runs = job_expression(condition.replace(event, "True"))
+    assert condition.startswith(f"({event} && ")
+    by_hand = "github.event_name == 'workflow_dispatch'"
+    runs = job_expression(condition.replace(event, "True").replace(by_hand, "False"))
 
     assert runs(run_of_a_check(name="Release", head_branch="main") | end) is looks
+
+
+# The watched workflows that the token of a job starts after a release: GitHub makes no
+# event for the end of such a run, so a job of their own tells of a failure.
+STARTED_BY_A_JOB = ("verify-release.yml", "rollout.yml", "publish-store.yml")
+
+
+@pytest.mark.parametrize("name", STARTED_BY_A_JOB)
+def test_a_run_that_a_job_started_tells_the_bot_health_bot_of_a_failure(
+    name: str,
+) -> None:
+    parsed = workflow_steps.workflow(name)
+    tell = job_in(parsed, "tell")
+    # After every other job, whatever became of it: a job that ran out of its time ends
+    # as cancelled. Not after a run of a person or of the schedule, whose end GitHub tells.
+    assert set(tell["needs"]) == set(parsed["jobs"]) - {"tell"}
+    assert condition_of(tell) == (
+        "always() && github.event.sender.login == 'github-actions[bot]' && "
+        "(contains(needs.*.result, 'failure') || "
+        "contains(needs.*.result, 'cancelled'))"
+    )
+    assert tell["permissions"] == {"actions": "write"}
+    assert "environment" not in tell
+    start = step_in(tell, "Start the bot-health bot")
+    assert 'gh workflow run bot-health.yml --field ended="$RUN"' in start["run"]
+    assert start["env"]["RUN"] == "${{ github.run_id }}"
+    # The bot watches the workflow, by the name that GitHub gives its runs: one with a
+    # title of their own would have that title as their name.
+    watched = workflow_steps.workflow("bot-health.yml")["on"]["workflow_run"]
+    assert parsed["name"] in watched["workflows"]
+    assert "run-name" not in parsed
+
+
+def test_only_the_bot_health_bot_waits_for_the_end_of_what_a_job_started() -> None:
+    # Such a workflow would never start: neither the Rollout nor the delivery to the
+    # Chrome Web Store did after 1.36.0 and 1.37.0.
+    started = {workflow_steps.workflow(name)["name"] for name in STARTED_BY_A_JOB}
+    for path in (ROOT / ".github/workflows").glob("*.yml"):
+        on = parse(path.read_text(encoding="utf-8"))["on"]
+        after = (on.get("workflow_run") or {}) if isinstance(on, dict) else {}
+        if path.name != "bot-health.yml":
+            assert not started & set(after.get("workflows") or []), path.name
+
+
+@pytest.mark.parametrize("project", ["blueprint", *KINDS])
+def test_the_bot_asks_every_few_hours_whether_what_follows_a_release_ran(
+    projects: dict[str, Path], project: str
+) -> None:
+    root = ROOT if project == "blueprint" else projects[project]
+    job = workflow_steps.job("bot-health.yml", "run", root)
+    asks = step_in(job, "Look whether what follows the last release ran")
+    assert "bot-health after-release" in asks["run"]
+    assert condition_of(asks) == (
+        "github.event.workflow_run.event == 'schedule' && "
+        'contains(fromJSON(\'["Update branches", "Issue assistant sync"]\'), '
+        "github.event.workflow_run.name)"
+    )
+    # The end of the first one starts this job in every repository, every six hours.
+    named = names_of_workflows(root)
+    assert (
+        "Update branches"
+        in parse(named["Bot health"])["on"]["workflow_run"]["workflows"]
+    )
+    [entry] = parse(named["Update branches"])["on"]["schedule"]
+    assert re.fullmatch(r"\d+ \S*\*/6 \* \* \*", entry["cron"]), entry
+    assert (
+        root / f"{'' if root == ROOT else '.github/'}blueprint/after_release.py"
+    ).is_file()
 
 
 def test_a_workflow_whose_passes_the_nightly_look_leaves_out_has_a_schedule(

@@ -25,6 +25,7 @@ import blueprint
 from blueprint import (
     advisories,
     after_checks,
+    after_release,
     annotate,
     best_practices,
     composer_refresh,
@@ -418,6 +419,11 @@ def signatures_command(api: Api, repo: str, arguments: argparse.Namespace) -> in
     return 1
 
 
+NO_RELEASE_TO_FOLLOW = (
+    "No release of the last days, older than two hours, starts anything after it."
+)
+
+
 def bot_health_command(
     api: Api, repo: str, arguments: argparse.Namespace, root: Path
 ) -> int:
@@ -432,9 +438,19 @@ def bot_health_command(
         text, done = watch_stop(api, repo, arguments.run_id)
         print(text)
         return 0 if done else 1
+    if arguments.action == "after-release":
+        print(after_release.look(api, repo, root, now) or NO_RELEASE_TO_FOLLOW)
+        return 0
     if arguments.action == "sweep":
         summary, healthy = sweep(api, repo, root, now, notices=notices)
         print(summary, end="")
+        try:
+            followed = after_release.look(api, repo, root, now)
+        except GitHubError as error:
+            followed = f"Couldn't look: {error}"
+            healthy = healthy and catches_up(error)
+        if followed:
+            print(f"\n#### What follows a release\n\n{followed}")
         for notice in notices:
             print(notice, file=sys.stderr)
         return 0 if healthy else 1
@@ -3183,6 +3199,11 @@ def add_bot_health_parsers(
     )
     stopped_parser.add_argument(
         "run_id", type=int, metavar="RUN", help="the id of the run"
+    )
+    health.add_parser(
+        "after-release",
+        help="whether what follows the last release ran, such as its verification and "
+        "the Rollout; start what is missing and keep an issue",
     )
     health.add_parser(
         "sweep",

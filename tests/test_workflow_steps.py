@@ -469,6 +469,10 @@ TESTED = {
         "Say on the pull request that its accepted alerts stay",
     ): "test_workflow_steps.py",
     **{
+        (name, "tell", "Start the bot-health bot"): "test_workflow_steps.py"
+        for name in ("verify-release.yml", "rollout.yml", "publish-store.yml")
+    },
+    **{
         (name, "bot-health", "Start the bot-health bot"): "test_workflow_steps.py"
         for name in (
             "area-labels.yml",
@@ -651,6 +655,11 @@ TESTED = {
         "release.yml",
         "hand-over",
         "Start the verification of the release",
+    ): "test_workflow_steps.py",
+    (
+        "verify-release.yml",
+        "followers",
+        "Start what brings the release on",
     ): "test_workflow_steps.py",
     (
         "verify-release.yml",
@@ -1534,6 +1543,33 @@ def start_the_bot_health_bot(tmp_path: Path, *answers: Answer) -> StepResult:
         env={"RUN": "77"},
         stubs={"sleep": recording("sleep")},
     )
+
+
+@pytest.mark.parametrize(
+    "name", ["verify-release.yml", "rollout.yml", "publish-store.yml"]
+)
+@pytest.mark.parametrize("failures", [0, 1, 3])
+def test_a_run_that_a_job_started_names_itself_to_the_bot_health_bot(
+    tmp_path: Path, name: str, failures: int
+) -> None:
+    call = "workflow run bot-health.yml --field ended=77"
+    done = run_step(
+        tmp_path,
+        name,
+        "tell",
+        "Start the bot-health bot",
+        answers=[
+            *[Answer(re.escape(call), err="HTTP 502", code=1, once=True)] * failures,
+            exact(call),
+        ],
+        env={"RUN": "77"},
+        stubs={"sleep": recording("sleep")},
+    )
+
+    assert done.returncode == (failures == 3), done.stderr
+    assert done.commands == [call] * min(failures + 1, 3)
+    assert ("keeps an issue" in done.summary) == (failures < 3)
+    assert ("its nightly look reports it." in done.stdout) == (failures == 3)
 
 
 def test_a_bot_whose_job_failed_starts_the_bot_health_bot_with_its_run(
@@ -5392,6 +5428,85 @@ def test_a_bot_that_github_does_not_start_is_a_warning(tmp_path: Path) -> None:
         " after v1.3.0; its weekly run renders the pictures."
     ) in done.stdout
     assert "started after" not in done.summary
+
+
+BRINGS_ON = "Start what brings the release on"
+ROLLS_OUT = (
+    "api --method POST repos/o/r/actions/workflows/rollout.yml/dispatches -f ref=main"
+    " -f inputs[tag]=v1.3.0"
+)
+DELIVERS = (
+    "api --method POST repos/o/r/actions/workflows/publish-store.yml/dispatches"
+    " -f ref=main"
+)
+
+
+def test_the_verification_starts_what_brings_the_release_on_and_where() -> None:
+    # Before the other two bots, so that a second try starts each of them once; in the
+    # blueprint and in an extension alone; and never after the verification of the week
+    # or of a person, by the condition of its job.
+    followers = job("verify-release.yml", "followers")
+    names = [each.get("name") for each in followers["steps"]]
+    assert names.index(BRINGS_ON) == names.index(FOLLOWERS) - 1
+    found = step("verify-release.yml", "followers", BRINGS_ON)
+    assert found["if"] == (
+        "github.repository == 'Dennis-Otto/repo-blueprint' || "
+        "vars.PUBLISH_TO == 'chrome-web-store'"
+    )
+    assert found["env"]["WORKFLOW"] == (
+        "${{ github.repository == 'Dennis-Otto/repo-blueprint' && 'rollout.yml' || "
+        "'publish-store.yml' }}"
+    )
+    assert followers["needs"] == "verify"
+    assert followers["if"] == (
+        "github.event_name == 'repository_dispatch' || inputs.released != ''"
+    )
+
+
+@pytest.mark.parametrize(
+    ("workflow_file", "tag", "call"),
+    [
+        ("rollout.yml", "v1.3.0", ROLLS_OUT),
+        ("publish-store.yml", "v1.3.0", DELIVERS),
+        # A prerelease reaches neither.
+        ("rollout.yml", "v1.3.0-beta.2", ""),
+        ("publish-store.yml", "v2.0.0-rc.1", ""),
+    ],
+)
+def test_a_verified_release_goes_on_its_way(
+    tmp_path: Path, workflow_file: str, tag: str, call: str
+) -> None:
+    done = run_step(
+        tmp_path,
+        "verify-release.yml",
+        "followers",
+        BRINGS_ON,
+        answers=[exact(call)] if call else [],
+        env={"GH_REPO": "o/r", "TAG": tag, "WORKFLOW": workflow_file},
+        stubs={"sleep": recording("sleep")},
+    )
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert done.commands == ([call] if call else [])
+    said = "started after" if call else "is a prerelease"
+    assert said in done.summary
+
+
+def test_a_release_that_goes_no_further_turns_the_run_red(tmp_path: Path) -> None:
+    done = run_step(
+        tmp_path,
+        "verify-release.yml",
+        "followers",
+        BRINGS_ON,
+        answers=[exact(ROLLS_OUT, code=1, err="gh: Server Error (HTTP 502)")],
+        env={"GH_REPO": "o/r", "TAG": "v1.3.0", "WORKFLOW": "rollout.yml"},
+        stubs={"sleep": recording("sleep")},
+    )
+
+    assert done.returncode == 1
+    assert done.commands == [ROLLS_OUT] * 3
+    assert done.stubbed == ["sleep 10", "sleep 20"]
+    assert "::error title=v1.3.0 goes no further::" in done.stdout
 
 
 # What hands a public release over to its verification, in a run of its own.

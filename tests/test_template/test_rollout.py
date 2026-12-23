@@ -44,17 +44,11 @@ def test_every_release_of_the_blueprint_rolls_out_one_repository_at_a_time(
     parsed = parse(rollout)
     plan = job_in(parsed, "plan")
     job = job_in(parsed, "rollout")
-    # Once the verification of a release that the Release workflow published passed, and
-    # only in the blueprint: neither that of the week nor one that a person started, and
-    # no merge, starts a runner.
-    assert parsed["on"]["workflow_run"]["workflows"] == ["Release verification"]
-    assert parsed["on"]["workflow_run"]["branches"] == ["main"]
-    assert condition_of(plan) == (
-        "github.repository == 'Dennis-Otto/repo-blueprint' && ("
-        " github.event_name == 'workflow_dispatch' || ("
-        " github.event.workflow_run.conclusion == 'success' &&"
-        " github.event.workflow_run.event == 'repository_dispatch' ) )"
-    )
+    # By the verification of a release, once it passed, and by hand, only in the blueprint.
+    # By no end of a run: GitHub makes no event for that of the verification, and 1.36.0
+    # and 1.37.0 reached no repository (decision 1485).
+    assert set(parsed["on"]) == {"workflow_dispatch"}
+    assert condition_of(plan) == "github.repository == 'Dennis-Otto/repo-blueprint'"
     assert plan["permissions"] == {"contents": "read"}
     # The blueprint delivers its release nowhere else, so the job that publishes it sends
     # that event, and no start by hand takes its place.
@@ -62,17 +56,11 @@ def test_every_release_of_the_blueprint_rolls_out_one_repository_at_a_time(
         (ROOT / ".github/repository.toml").read_text(encoding="utf-8")
     )
     assert settings["variables"]["PUBLISH_TO"] == "none"
-    # The release that the verification checked, by the title of its run, not the one at
+    # The release that the verification checked, by the tag that it names, not the one at
     # its commit.
     assert "HEAD_SHA" not in rollout
     find = workflow_steps.step_in(plan, "Find the release that the repositories get")
-    assert find["env"]["VERIFIED"] == "${{ github.event.workflow_run.display_title }}"
-    verify = workflow_steps.workflow("verify-release.yml")
-    assert (
-        "format('The release {0}', github.event.client_payload.tag"
-        in (verify["run-name"])
-    )
-    assert '"The release $tag"' in find["run"]
+    assert find["env"]["VERIFIED"] == "${{ inputs.tag }}"
     # One repository after the other, every one of them, each with a token of its own
     # that can only start workflows and read; 15 looks at most before the next one.
     assert job["strategy"] == {
@@ -106,8 +94,6 @@ def test_every_release_of_the_blueprint_rolls_out_one_repository_at_a_time(
         "cancel-in-progress": False,
     }
     assert condition_of(job) == "needs.plan.outputs.repositories != ''"
-    zizmor = (ROOT / ".github/zizmor.yml").read_text(encoding="utf-8")
-    assert "      - rollout.yml\n" in zizmor
     # The bot it starts can be started by hand; a project has no rollout of its own.
     for project in projects.values():
         update = project / ".github/workflows/blueprint-update.yml"
