@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import subprocess
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -436,7 +436,13 @@ def subprocess_of_the_app() -> Any:
         if arguments[0] == "pr":
             return subprocess.CompletedProcess(arguments, 0, "[]", "")
         path = arguments[4]
-        data: Any = {"default_branch": "main"} if path == f"repos/{REPO}" else []
+        # The last commit of main is so fresh that the bot doesn't ask for its release.
+        merged = {"committer": {"date": datetime.now(UTC).isoformat()}}
+        answers: dict[str, Any] = {
+            f"repos/{REPO}": {"default_branch": "main"},
+            f"repos/{REPO}/commits/main": {"sha": "c" * 40, "commit": merged},
+        }
+        data = answers.get(path, [])
         return subprocess.CompletedProcess(
             arguments, 0, f"HTTP/2.0 200 X\r\nA: b\r\n\r\n{json.dumps(data)}", ""
         )

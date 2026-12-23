@@ -27,19 +27,10 @@ from blueprint.branches import RELEASE_BRANCH, checks_wait, rules_of
 from blueprint.coach import paged
 from blueprint.dependency_release import BOT_ACTOR, DAILY, MERGE
 from blueprint.github import Api, GitHubError, Json
-from blueprint.update import graphql
 
 # The checks of the event pull_request_target, which GitHub starts whatever the commit
 # says: a rule that requires only these keeps nothing from merging without the others.
 ALWAYS_REPORTED = frozenset({"area labels", "conventional title", "signed commits"})
-# The setting of the repository with which the message of a squash commit is that of the
-# commits of its pull request, their words that start no run among them.
-COMMIT_MESSAGES = "COMMIT_MESSAGES"
-SETTINGS = """
-query($owner: String!, $name: String!) {
-  repository(owner: $owner, name: $name) { squashMergeCommitMessage }
-}
-"""
 # The commit status on the head of a release pull request whose checks wait, and what it
 # says, in the 140 characters that GitHub takes.
 CONTEXT = "checks of the release"
@@ -78,21 +69,14 @@ WAITS = (
     " is on for it, in the daily run and in one that a person starts. Until then, the"
     " required checks are missing, and GitHub merges nothing without them."
 )
-REACHES_MAIN = (
-    "The setting squash_merge_commit_message of this repository is COMMIT_MESSAGES, so"
-    " the squash commit of the release pull request would bring the words that start no"
-    " run to {base}, and no workflow would start for the merge. Set it to PR_BODY, as the"
-    " blueprint does, with settings apply."
-)
 
 
 @dataclass(frozen=True)
 class Verdict:
-    """Whether the checks run now, why, and what a person should know besides."""
+    """Whether the checks run now, and why."""
 
     run: bool
     text: str
-    warning: str = ""
 
 
 def release_pull(api: Api, repo: str) -> Json | None:
@@ -117,18 +101,6 @@ def message_of_head(api: Api, repo: str, sha: str) -> str:
     """The message of the last commit of the pull request."""
     commit = api.get(f"repos/{repo}/git/commits/{sha}") or {}
     return str(commit.get("message") or "")
-
-
-def words_reach_main(api: Api, repo: str) -> bool:
-    """Whether the squash commit of a pull request takes the messages of its commits. The
-    settings as code say that it doesn't, so no answer is no reason to worry."""
-    owner, name = repo.split("/", 1)
-    try:
-        settings = graphql(api, SETTINGS, {"owner": owner, "name": name})
-    except GitHubError:
-        return False
-    message = (settings.get("repository") or {}).get("squashMergeCommitMessage")
-    return bool(message == COMMIT_MESSAGES)
 
 
 def wanted(event: str, actor: str, merge: str, merges: bool, auto_merge: bool) -> str:
@@ -172,12 +144,11 @@ def decide(
         return Verdict(
             True, UNKNOWN.format(number=number, base=base, error=error.message)
         )
-    warning = REACHES_MAIN.format(base=base) if words_reach_main(api, repo) else ""
     if why:
-        return Verdict(True, why.format(number=number, actor=actor), warning)
+        return Verdict(True, why.format(number=number, actor=actor))
     if not required:
-        return Verdict(True, NOT_REQUIRED.format(number=number, base=base), warning)
-    return Verdict(False, WAITS.format(number=number), warning)
+        return Verdict(True, NOT_REQUIRED.format(number=number, base=base))
+    return Verdict(False, WAITS.format(number=number))
 
 
 def explain(api: Api, repo: str) -> str:

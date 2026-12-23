@@ -620,11 +620,6 @@ TESTED = {
     (
         "release.yml",
         "release-please",
-        "Write the text of Unreleased and of the fragments into the release pull request",
-    ): "test_template/test_changelog.py",
-    (
-        "release.yml",
-        "release-please",
         "Decide whether the release merges itself",
     ): "test_workflow_steps.py",
     (
@@ -4978,6 +4973,107 @@ def test_a_title_that_would_start_no_workflow_on_main_fails(
     assert said.format(words) in done.stdout
     assert bool(done.stdout) == bool(said)
     assert ("labels" in done.outputs) == (code == 0)
+
+
+COMMITS = r"api .*repos/o/r/pulls/7/commits\?per_page=100 .*"
+WORDS = ["skip ci", "Skip CI", "ci skip", "no ci", "skip actions", "actions skip"]
+
+
+def check_the_commits(
+    tmp_path: Path, *looks: list[str], branch: str = "fix/x"
+) -> StepResult:
+    """The step that reads the lines which the squash takes from the commits, with the
+    messages that GitHub lists at each of its looks."""
+    listed = [
+        [
+            {"sha": f"{number:040x}", "commit": {"message": message}}
+            for number, message in enumerate(messages, 1)
+        ]
+        for messages in looks
+    ]
+    return run_step(
+        tmp_path,
+        "pull-request-title.yml",
+        "title",
+        "Check the lines that the merge takes from the commits",
+        answers=[Answer(COMMITS, json=each, once=True) for each in listed],
+        env={"GH_TOKEN": "a", "NUMBER": "7", "BRANCH": branch},
+        stubs={"sleep": recording("sleep")},
+    )
+
+
+@WITH_JQ
+@pytest.mark.parametrize("words", WORDS)
+@pytest.mark.parametrize(
+    "trailer", ["Signed-off-by", "Co-authored-by", "signed-off-by"]
+)
+def test_a_line_of_a_commit_that_would_start_no_workflow_on_main_fails(
+    tmp_path: Path, words: str, trailer: str
+) -> None:
+    done = check_the_commits(
+        tmp_path, ["fix: one", f"fix: two\n\nWhy.\n\n{trailer}: A bot [{words}] <a@b>"]
+    )
+    assert done.returncode == 1
+    assert done.stdout.startswith("::error title=The merge would start no workflow::")
+    # The commit by its name alone: its text is the author's.
+    assert " of 0000000 holds words " in done.stdout
+    assert words not in done.stdout
+    assert done.stubbed == []
+
+
+@WITH_JQ
+@pytest.mark.parametrize(
+    "message",
+    [
+        "fix: one\n\nSigned-off-by: A <a@b>",
+        # The squash leaves the body of a commit behind, as that of the release bot.
+        *(f"chore: release 1.1.0\n\nLater. [{words}]" for words in WORDS),
+        "docs: what Signed-off-by: A [skip ci] does",
+    ],
+)
+def test_the_other_lines_of_a_commit_pass(tmp_path: Path, message: str) -> None:
+    done = check_the_commits(tmp_path, [message])
+    assert (done.returncode, done.stdout) == (0, "")
+
+
+@WITH_JQ
+def test_the_commit_of_release_please_has_a_minute_to_go(tmp_path: Path) -> None:
+    # The release bot puts its own in its place seconds later; when it doesn't, as after
+    # a failure of its run, the check says so.
+    config = json.loads((ROOT / "release-please-config.json").read_text("utf-8"))
+    raw = [f"chore: release 1.1.0\n\nSigned-off-by: {config['signoff']}"]
+    ours = ["chore: release 1.1.0\n\nLater. [skip ci]"]
+    branch = "release-please--branches--main"
+    done = check_the_commits(tmp_path / "a", raw, raw, ours, branch=branch)
+    assert (done.returncode, done.stdout) == (0, "")
+    assert done.stubbed == ["sleep 15"] * 2
+    stays = check_the_commits(tmp_path / "b", *[raw] * 5, branch=branch)
+    assert stays.returncode == 1
+    assert stays.stubbed == ["sleep 15"] * 4
+
+
+@WITH_JQ
+def test_commits_that_github_does_not_list_fail_the_check(tmp_path: Path) -> None:
+    done = run_step(
+        tmp_path,
+        "pull-request-title.yml",
+        "title",
+        "Check the lines that the merge takes from the commits",
+        answers=[Answer(COMMITS, err="HTTP 502", code=1)],
+        env={"GH_TOKEN": "a", "NUMBER": "7", "BRANCH": "fix/x"},
+        stubs={"sleep": recording("sleep")},
+    )
+    assert done.returncode == 1
+    assert "GitHub did not list the commits" in done.stdout
+    assert done.stubbed == ["sleep 10", "sleep 20"]
+
+
+def test_the_pr_coach_explains_a_line_of_a_commit_under_the_title() -> None:
+    found = step("pull-request-title.yml", "title", "Explain the failure")
+    assert (
+        "(steps.title.outcome == 'failure' || steps.commits.outcome == 'failure') && "
+        "'conventional title'" in found["env"]["FAILED"]
+    )
 
 
 # What brings back a test that reads a workflow as text, or a fake gh of its own (#288):

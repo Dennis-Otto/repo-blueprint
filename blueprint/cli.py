@@ -37,6 +37,7 @@ from blueprint import (
     npm_overrides,
     npm_refresh,
     release_checks,
+    release_commit,
     renovate_fix,
     same_files,
     screenshots,
@@ -1552,10 +1553,24 @@ def release_command(
     """Whether the release pull request merges itself in this run of the release bot,
     into the file of the step, with the notice of the daily release (decision 0180);
     whether its checks run in it, or why they wait, as a commit status on its head
-    (decision 1472); or whether its version is one that a release may have, before
-    anything else happens."""
+    (decision 1472); the one commit of its branch (decision 1482); or whether its
+    version is one that a release may have, before anything else happens."""
     if arguments.action == "waiting":
         print(release_checks.explain(api, repo))
+        return 0
+    if arguments.action == "write":
+        named = [each.partition("=") for each in arguments.file]
+        said = release_commit.write(
+            api,
+            repo,
+            arguments.branch,
+            arguments.head,
+            arguments.version,
+            {path: Path(file).read_bytes() for path, _, file in named},
+            json.loads(arguments.deletions),
+            arguments.checks != "false",
+        )
+        print(said)
         return 0
     if arguments.action == "checks":
         verdict = release_checks.decide(
@@ -1569,8 +1584,6 @@ def release_command(
         )
         with Path(arguments.output).open("a", encoding="utf-8") as output:
             output.write(f"run={'true' if verdict.run else 'false'}\n")
-        if verdict.warning:
-            print(f"::warning title=Release::{escape_data(verdict.warning)}")
         print(verdict.text)
         return 0
     if arguments.action == "version":
@@ -2790,6 +2803,31 @@ def add_release_parsers(
         "--output",
         required=True,
         help="the file to add run=true or run=false to",
+    )
+    write_parser = release_actions.add_parser(
+        "write",
+        help="make the branch of the release pull request one commit of the bot, with "
+        "nothing in it that would keep GitHub from starting the workflows of its merge",
+    )
+    write_parser.add_argument("--branch", required=True, help="the branch")
+    write_parser.add_argument(
+        "--head", required=True, help="its last commit, as the files were read"
+    )
+    write_parser.add_argument("--version", required=True, help="the version")
+    write_parser.add_argument(
+        "--checks", default="", help="false while the checks of the release wait"
+    )
+    write_parser.add_argument(
+        "--file",
+        action="append",
+        default=[],
+        metavar="PATH=FILE",
+        help="a file of the branch and the one that has its new content",
+    )
+    write_parser.add_argument(
+        "--deletions",
+        default="[]",
+        help="the files that leave the branch, as a list of JSON",
     )
     release_actions.add_parser(
         "waiting",

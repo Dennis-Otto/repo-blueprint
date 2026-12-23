@@ -583,7 +583,7 @@ jobs:
                 listed='[]'
               fi
               # Without a line end (-j), which the jq.exe of Git Bash writes as CRLF.
-              deletions="$(jq -R . "$RUNNER_TEMP/taken" | jq -scj --argjson listed "$listed" 'map(select(IN($listed[])) | {path: .})')"
+              deletions="$(jq -R . "$RUNNER_TEMP/taken" | jq -scj --argjson listed "$listed" 'map(select(IN($listed[])))')"
               # The index of the branch, as release-please left it from main. Where it
               # can't be read, the commit writes it: the same text again does no harm.
               indexed=false
@@ -595,57 +595,23 @@ jobs:
                   indexed=true
                 fi
               fi
-              headline="chore: write the changelog of $version"
-              written=true
-              if cmp -s "$RUNNER_TEMP/release.md" "$RUNNER_TEMP/branch.md" && [[ "$deletions" == '[]' && "$indexed" == false ]]; then
+              files=()
+              if cmp -s "$RUNNER_TEMP/release.md" "$RUNNER_TEMP/branch.md"; then
                 echo "The changelog of $version is up to date."
-                # The last commit may start no check, as the one of release-please never
-                # does (signoff in release-please-config.json): an empty one starts them.
-                waits=false
-                if [[ "$CHECKS" != false ]]; then
-                  waits="$(gh api --header "$API_VERSION_HEADER" "repos/$GH_REPO/git/commits/$head" --jq '.message | contains("[skip ci]")')"
-                fi
-                if [[ "$waits" != true ]]; then
-                  continue
-                fi
-                echo "An empty commit starts the checks of $version on $branch."
-                headline="chore: run the checks of $version"
-                written=false
               else
                 echo "Writing the changelog of $version into $branch."
+                files+=(--file "CHANGELOG.md=$RUNNER_TEMP/release.md")
               fi
-              # The words at which GitHub starts no run of the events push and
-              # pull_request for this commit (decision 1472).
-              body=""
-              if [[ "$CHECKS" == false ]]; then
-                body="The checks run once the release is about to merge. [skip ci]"
-              fi
-              # The contents of the files go from file to file and never through an
-              # argument of a command: Linux takes none longer than 128 KiB, which a
-              # long changelog in Base64 exceeds. Files, not process substitutions,
-              # which the jq.exe of Git Bash can't open.
-              base64 --wrap=0 "$RUNNER_TEMP/release.md" > "$RUNNER_TEMP/release.b64"
-              jq --null-input -c --rawfile contents "$RUNNER_TEMP/release.b64" --argjson written "$written" \
-                'if $written then [{path: "CHANGELOG.md", contents: $contents}] else [] end' > "$RUNNER_TEMP/additions.json"
               if [[ "$indexed" == true ]]; then
                 echo "The same commit writes the rows of the records of decisions into $index."
-                base64 --wrap=0 "$RUNNER_TEMP/index.md" > "$RUNNER_TEMP/index.b64"
-                jq -c --arg path "$index" --rawfile contents "$RUNNER_TEMP/index.b64" \
-                  '. + [{path: $path, contents: $contents}]' "$RUNNER_TEMP/additions.json" > "$RUNNER_TEMP/both.json"
-                mv "$RUNNER_TEMP/both.json" "$RUNNER_TEMP/additions.json"
+                files+=(--file "$index=$RUNNER_TEMP/index.md")
               fi
-              jq --null-input --arg repo "$GH_REPO" --arg branch "$branch" --arg head "$head" \
-                --arg headline "$headline" --arg body "$body" \
-                --slurpfile additions "$RUNNER_TEMP/additions.json" \
-                --argjson deletions "$deletions" \
-                '{query: "mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid } } }",
-                  variables: {input: {
-                    branch: {repositoryNameWithOwner: $repo, branchName: $branch},
-                    expectedHeadOid: $head,
-                    message: ({headline: $headline} + if $body == "" then {} else {body: $body} end),
-                    fileChanges: ({additions: $additions[0]}
-                      + if $deletions == [] then {} else {deletions: $deletions} end)}}}' |
-                gh api --header "$API_VERSION_HEADER" graphql --input - --jq .data.createCommitOnBranch.commit.oid
+              # The branch becomes one commit of the bot, in the place of the one of
+              # release-please, whose sign-off holds the words at which GitHub starts no
+              # run: the squash of the merge would take that line to main, and no workflow
+              # would start for the release (decision 1482).
+              python3 "$script" --repo "$GH_REPO" release write --branch "$branch" --head "$head" \
+                --version "$version" --checks "$CHECKS" --deletions "$deletions" "${files[@]}"
             done
       # The token of the job sets the status, whose events start no workflow.
       - name: Say on the release pull request why its checks wait

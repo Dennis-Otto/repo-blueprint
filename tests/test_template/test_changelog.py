@@ -20,6 +20,7 @@ from typing import Any, NamedTuple
 
 import pytest
 import workflow_steps
+from release_branch import FakeGit
 from shell import BASH
 from workflow_steps import (
     Answer,
@@ -30,11 +31,13 @@ from workflow_steps import (
     step_in,
 )
 
+from blueprint import cli
 from blueprint.bot_health import (
     Cron,
 )
 from blueprint.branches import NO_RUNS, checks_wait
 from blueprint.changelog import Fragment, release_changelog
+from blueprint.github import Api
 from blueprint.mutation import NOTHING_MATCHES, default_paths
 from test_template.rendering import (
     FEATURE_FRAGMENT,
@@ -103,13 +106,54 @@ def run_a_step_with_the_fake_gh(
         answers=gh_answers(answers),
         env=variables,
         stubs={
-            "python3": f'exec "{Path(sys.executable).as_posix()}" "$@"\n',
+            "python3": workflow_steps.recording("python3", WRITES_DOWN),
             "sleep": workflow_steps.recording("sleep"),
         },
         files=files,
         workspace=checkout,
     )
     return Step(done, done.commands, done.summary, done.outputs, written_by(done))
+
+
+class Commit(NamedTuple):
+    """What the release bot makes of the branch of its pull request: the messages of
+    its commits, the files that they write and those that they delete."""
+
+    messages: list[str]
+    files: dict[str, str]
+    gone: list[str]
+
+
+# Runs blueprint.py as the step does, but writes down the call that makes the commit.
+WRITES_DOWN = (
+    'case " $* " in *" release write "*) exit 0 ;; esac\n'
+    f'exec "{Path(sys.executable).as_posix()}" "$@"\n'
+)
+
+
+def commit_of(step: Step, *messages: str) -> Commit:
+    """The commit of the release bot on the simulated branch with these messages, by the
+    call of blueprint.py that the step made, which runs here as it is."""
+    [call] = [each for each in step.result.stubbed if " release write " in each]
+    arguments = call.split(" ")[2:]
+    github = FakeGit(*(messages or ["chore: release 1.3.0"]))
+    assert arguments[arguments.index("--head") + 1] == "abc123"
+    arguments[arguments.index("--head") + 1] = github.head
+    assert cli.main(arguments, Api(github)) == 0
+    contents = [body["content"] for path, body in github.made if path == "/git/blobs"]
+    entries = [
+        entry
+        for path, body in github.made
+        if path == "/git/trees"
+        for entry in body["tree"]
+    ]
+    written = [entry["path"] for entry in entries if entry["sha"]]
+    texts = [base64.b64decode(each).decode("utf-8") for each in contents]
+    return Commit(
+        github.on_the_branch(),
+        dict(zip(written, texts, strict=True)),
+        [entry["path"] for entry in entries if not entry["sha"]],
+    )
 
 
 def a_checkout_with_the_tool(tmp_path: Path, **fragments: str) -> Path:
@@ -515,8 +559,6 @@ def release_please_answers(branch: str, listed: list[str] | None) -> dict[str, o
         f"repos/o/r/git/ref/heads/{RELEASE_BRANCH}": {"object": {"sha": "abc123"}},
         "repos/o/r/contents/.release-please-manifest.json?ref=abc123": {".": "1.3.0"},
         "repos/o/r/contents/CHANGELOG.md?ref=abc123": branch,
-        "repos/o/r/git/commits/abc123": {"message": "chore: write the changelog"},
-        "graphql": {"data": {"createCommitOnBranch": {"commit": {"oid": "def456"}}}},
     }
     folder = "repos/o/r/contents/changelog.d?ref=abc123"
     if listed is None:
@@ -574,26 +616,16 @@ def test_the_release_bot_writes_the_fragments_into_the_release_and_deletes_them(
     assert (
         f"Writing the changelog of 1.3.0 into {RELEASE_BRANCH}." in step.result.stdout
     )
-    mutation = json.loads(step.written["input"])["variables"]["input"]
-    assert mutation["branch"] == {
-        "repositoryNameWithOwner": "o/r",
-        "branchName": RELEASE_BRANCH,
-    }
-    assert mutation["expectedHeadOid"] == "abc123"
-    assert mutation["message"] == {"headline": "chore: write the changelog of 1.3.0"}
-    changes = mutation["fileChanges"]
-    [addition] = changes["additions"]
-    assert addition["path"] == "CHANGELOG.md"
-    written = base64.b64decode(addition["contents"]).decode("utf-8")
-    assert written == release_changelog(
+    made = commit_of(step)
+    assert made.messages == ["chore: release 1.3.0"]
+    assert list(made.files) == ["CHANGELOG.md"]
+    assert made.files["CHANGELOG.md"] == release_changelog(
         "1.3.0",
         MAIN_CHANGELOG,
         branch,
         [Fragment(f"changelog.d/{name}", texts[name]) for name in fragments],
     )
-    assert changes.get("deletions", []) == [
-        {"path": f"changelog.d/{name}"} for name in deleted
-    ]
+    assert made.gone == [f"changelog.d/{name}" for name in deleted]
     asked = [call for call in step.calls if "contents/changelog.d?" in call]
     assert len(asked) == (1 if fragments else 0)
 
@@ -619,7 +651,7 @@ def test_the_release_bot_leaves_a_release_that_is_written_already(
     )
     assert done.result.returncode == 0, done.result.stderr
     assert "The changelog of 1.3.0 is up to date." in done.result.stdout
-    assert "input" not in done.written
+    assert commit_of(done) == Commit(["chore: release 1.3.0"], {}, [])
 
 
 # In the copy of the mutation tests, the tool is the code with the mutants, which the
@@ -640,10 +672,9 @@ def test_the_commit_of_the_changelog_starts_the_checks_or_not(
         CHECKS=checks,
     )
     assert step.result.returncode == 0, step.result.stderr
-    message = json.loads(step.written["input"])["variables"]["input"]["message"]
-    assert message["headline"] == "chore: write the changelog of 1.3.0"
-    assert checks_wait(message.get("body", "")) is (checks == "false")
-    assert ("body" in message) is (checks == "false")
+    [message] = commit_of(step).messages
+    assert message.partition("\n")[0] == "chore: release 1.3.0"
+    assert checks_wait(message) is (checks == "false")
 
 
 # In the copy of the mutation tests, the tool is the code with the mutants, which the
@@ -662,7 +693,7 @@ def test_the_commit_of_the_changelog_starts_the_checks_or_not(
         ("false", False, False),
     ],
 )
-def test_an_empty_commit_starts_the_checks_of_a_release_that_is_written_already(
+def test_a_new_commit_starts_the_checks_of_a_release_that_is_written_already(
     tmp_path: Path, checks: str, waits: bool, starts: bool
 ) -> None:
     a_checkout_with_the_tool(tmp_path)
@@ -670,38 +701,14 @@ def test_an_empty_commit_starts_the_checks_of_a_release_that_is_written_already(
         "1.3.0", MAIN_CHANGELOG, release_branch_changelog(MAIN_CHANGELOG), []
     )
     answers = release_please_answers(changelog, [])
-    if waits:
-        message = f"chore: write the changelog of 1.3.0\n\nLater. {NO_RUNS}"
-        answers["repos/o/r/git/commits/abc123"] = {"message": message}
+    message = "chore: release 1.3.0" + (f"\n\nLater. {NO_RUNS}" if waits else "")
     step = run_a_step_with_the_fake_gh(
         tmp_path, RELEASE_CHANGELOG, answers, PR="", CHECKS=checks
     )
     assert step.result.returncode == 0, step.result.stderr
     assert "The changelog of 1.3.0 is up to date." in step.result.stdout
-    assert ("input" in step.written) is starts
-    if starts:
-        made = json.loads(step.written["input"])["variables"]["input"]
-        assert made["message"] == {"headline": "chore: run the checks of 1.3.0"}
-        assert made["expectedHeadOid"] == "abc123"
-        assert made["fileChanges"] == {"additions": []}
-
-
-@WITH_JQ
-def test_a_look_at_the_last_commit_that_fails_leaves_no_release_without_its_checks(
-    tmp_path: Path,
-) -> None:
-    a_checkout_with_the_tool(tmp_path)
-    changelog = release_changelog(
-        "1.3.0", MAIN_CHANGELOG, release_branch_changelog(MAIN_CHANGELOG), []
-    )
-    answers = release_please_answers(changelog, [])
-    del answers["repos/o/r/git/commits/abc123"]
-    answers["repos/o/r/git/commits/abc123.error"] = "gh: Server Error (HTTP 502)\n"
-    step = run_a_step_with_the_fake_gh(
-        tmp_path, RELEASE_CHANGELOG, answers, PR="", CHECKS="true"
-    )
-    # Taken for a commit whose checks ran, it would wait for them for ever.
-    assert step.result.returncode != 0
+    made = commit_of(step, message)
+    assert made == Commit(["chore: release 1.3.0" if starts else message], {}, [])
 
 
 # In the copy of the mutation tests, the tool is the code with the mutants, which the
@@ -729,7 +736,7 @@ def test_the_release_bot_stops_when_it_cannot_see_the_fragments_of_the_branch(
     # Rather no commit than a release whose fragments stay for the next one as well.
     assert step.result.returncode != 0
     assert "HTTP 502" in step.result.stderr
-    assert "input" not in step.written
+    assert not any(" release write " in call for call in step.result.stubbed)
 
 
 # The index of the records of decisions on main, which pull requests leave alone: it
@@ -791,12 +798,9 @@ def test_the_release_writes_the_index_of_the_decisions_with_the_changelog(
         "The same commit writes the rows of the records of decisions into "
         "docs/decisions/README.md." in step.result.stdout
     )
-    mutation = json.loads(step.written["input"])["variables"]["input"]
-    assert mutation["message"] == {"headline": "chore: write the changelog of 1.3.0"}
-    changelog, index = mutation["fileChanges"]["additions"]
-    assert changelog["path"] == "CHANGELOG.md"
-    assert index["path"] == "docs/decisions/README.md"
-    assert base64.b64decode(index["contents"]).decode("utf-8") == RELEASE_INDEX
+    made = commit_of(step)
+    assert list(made.files) == ["CHANGELOG.md", "docs/decisions/README.md"]
+    assert made.files["docs/decisions/README.md"] == RELEASE_INDEX
     # The steps after it find main as the checkout brought it.
     written = (checkout / "docs/decisions/README.md").read_text(encoding="utf-8")
     assert written == MAIN_INDEX
@@ -811,7 +815,7 @@ def test_the_release_writes_the_index_of_the_decisions_with_the_changelog(
     [
         # The index that an earlier run wrote: nothing to do.
         ("repos/o/r/contents/docs/decisions/README.md?ref=abc123", RELEASE_INDEX),
-        # An index that can't be read is written again, with the changelog.
+        # An index that can't be read is written again.
         (
             "repos/o/r/contents/docs/decisions/README.md?ref=abc123.error",
             "gh: Server Error (HTTP 502)\n",
@@ -835,15 +839,9 @@ def test_the_release_writes_the_index_of_the_decisions_only_where_it_differs(
     assert step.result.returncode == 0, step.result.stderr
     if not key.endswith(".error"):
         assert "The changelog of 1.3.0 is up to date." in step.result.stdout
-        assert "input" not in step.written
+        assert commit_of(step).files == {}
         return
-    additions = json.loads(step.written["input"])["variables"]["input"]["fileChanges"][
-        "additions"
-    ]
-    assert [addition["path"] for addition in additions] == [
-        "CHANGELOG.md",
-        "docs/decisions/README.md",
-    ]
+    assert commit_of(step).files == {"docs/decisions/README.md": RELEASE_INDEX}
 
 
 # In the copy of the mutation tests, the tool is the code with the mutants, which the
@@ -867,9 +865,7 @@ def test_the_release_warns_about_records_that_need_a_person_and_goes_on(
     assert step.result.returncode == 0, step.result.stderr
     assert "1040 is the number of 2 records" in step.result.stdout
     assert "::warning title=Records of decisions::" in step.result.stdout
-    mutation = json.loads(step.written["input"])["variables"]["input"]
-    [_, index] = mutation["fileChanges"]["additions"]
-    written = base64.b64decode(index["contents"]).decode("utf-8")
+    written = commit_of(step).files["docs/decisions/README.md"]
     assert "| [1040](1040-another-way.md) | Another way |  |\n" in written
 
 
@@ -909,15 +905,15 @@ def test_the_release_writes_a_changelog_and_an_index_longer_than_an_argument(
     )
 
     assert step.result.returncode == 0, step.result.stderr
-    mutation = json.loads(step.written["input"])["variables"]["input"]
-    changelog, index = mutation["fileChanges"]["additions"]
-    assert len(changelog["contents"]) + len(index["contents"]) > 1.5 * ARGUMENT_LIMIT
-    assert len(index["contents"]) > ARGUMENT_LIMIT / 3
-    written = base64.b64decode(changelog["contents"]).decode("utf-8")
+    made = commit_of(step)
+    written, index = made.files["CHANGELOG.md"], made.files["docs/decisions/README.md"]
+    assert len(written) + len(index) > ARGUMENT_LIMIT
+    assert len(index) > ARGUMENT_LIMIT / 4
+    # The call of blueprint.py names files, and holds none of their text.
+    assert max(map(len, step.result.stubbed)) < 2000
     assert written.startswith("# Changelog\n\n## Unreleased\n\n## [1.3.0]")
     assert written.endswith(older.rstrip("\n") + "\n")
-    rows = base64.b64decode(index["contents"]).decode("utf-8").splitlines()
-    assert len([row for row in rows if row.startswith("| [")]) == 186
+    assert len([row for row in index.splitlines() if row.startswith("| [")]) == 186
 
 
 @pytest.mark.parametrize("kind", KINDS)
