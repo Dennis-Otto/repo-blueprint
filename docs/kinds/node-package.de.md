@@ -22,6 +22,7 @@ Mit [uv](https://docs.astral.sh/uv/) und der GitHub CLI, wie [der Schnellstart](
 - **Die Schritte von `scripts/check.sh` für diese Art,** auf deinem Rechner wie in der CI: die Lock-Datei, die zu `package.json` passen muss, Biome für Lint und Format, tsc für die Typen, node:test mit jeder Zeile, jedem Zweig und jeder Funktion abgedeckt und seinem Bericht im PR-Coach, und `npm pack`; npm installiert ohne die Skripte der Pakete. Biome lässt die Diagramme aus, die `scripts/diagrams.sh` zeichnet, weil die nächste Zeichnung sie neu schreibt, und die Dateien des Blueprints, etwa `tsconfig.json`, die die Prüfung *lint* mit dem Biome des Blueprints prüft.
 - **Workflows dieser Art:** dreimal in der Woche das neueste Node auf `main` (`newest-node.yml`), während die CI das Node aus `.nvmrc` prüft.
 - **Die Schritte jeder Art:** die Textdateien, die Diagramme, die Seiten in einer Spalte, die Dateien des Projekts, die Fragmente des Changelogs, die akzeptierten Advisories, die Lock-Dateien, die Version, die Git-Hooks, ShellCheck für die Shell-Skripte und der strenge Build der Website.
+- **Auf deinem Rechner:** Node 24 oder neuer.
 - **Alles, was jedes Repository bekommt:** den PR-Coach und den Fix-Bot, den Release-Bot, Renovate, die Einstellungen als Code, den Issue-Assistenten, die Website auf Deutsch und Englisch, die Sicherheitsprüfungen und den Blueprint-Bot, wie [die Anleitung](../guide.md#was-ein-neues-repository-bekommt) sie nennt.
 
 ## Die Prüfungen, die ein Pull Request braucht
@@ -35,7 +36,7 @@ Das Ruleset *Protect main* aus `.github/repository.toml` lässt einen Pull Reque
 
 Der Merge des Release-Pull-Requests veröffentlicht das Paket auf npm mit Provenance, per Trusted Publishing aus dem Environment `npm`, ohne Token, und hängt es an das Release, mit seiner SBOM und der signierten Provenance nach SLSA Build Level 3.
 
-Ein Paket, das niemand von npm installiert, etwa ein privates oder eine Browser-Erweiterung, die man aus einem Zip lädt, beantwortet [`publish_package`](../reference/questions.md#publish_package) mit Nein, oder später mit `uvx --from copier==9.19.1 copier update --defaults --vcs-ref=:current: --data publish_package=false`. Das geschieht auf dem Update-Pull-Request des Release, das die Frage gebracht hat, denn auf einem älteren Release ändert der Befehl nichts, und mit den Standard-Topics kommt `--data "topics=typescript, nodejs"` dazu. Das Release liefert es dann nirgendwohin aus und trägt seine SBOMs, seine Provenance und das, was `scripts/release-assets.sh` baut; `package.json` eines neuen Repositorys ist `private`, und `SECURITY.md`, `GOVERNANCE.md` und `CONTRIBUTING.md` sprechen nicht mehr von npm oder einem `*.tgz`.
+Ein Paket, das niemand von npm installiert, etwa ein privates oder eine Browser-Erweiterung, die man aus einem Zip lädt, beantwortet [`publish_package`](../reference/questions.md#publish_package) mit Nein, oder später mit `python3 .github/blueprint.py answer publish_package=false`, bei den Standard-Topics mit `"topics=typescript, nodejs"` dazu. Das Release liefert es dann nirgendwohin aus und trägt seine SBOMs, seine Provenance und das, was `scripts/release-assets.sh` baut; `package.json` eines neuen Repositorys ist `private`, und `SECURITY.md`, `GOVERNANCE.md` und `CONTRIBUTING.md` sprechen nicht mehr von npm oder einem `*.tgz`.
 
 ## Einmal von Hand
 

@@ -322,6 +322,10 @@ def test_the_step_of_a_project_annotates_what_the_pull_request_changes(
     made = projects["python-package"] / ".github"
     shutil.copytree(made / "blueprint", repository / ".github/blueprint")
     shutil.copy(made / "blueprint.py", repository / ".github/blueprint.py")
+    (repository / ownership.UPDATES).parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy(
+        projects["python-package"] / ownership.UPDATES, repository / ownership.UPDATES
+    )
     (repository / ownership.LIST).write_text(
         "lychee.toml\ndocs/guide.md\nCHANGELOG.md\n", encoding="utf-8"
     )
@@ -361,6 +365,7 @@ def test_the_step_of_a_project_annotates_what_the_pull_request_changes(
         ("SUPPORT.md", ownership.SUPPORT_END, "## What happens with your issue"),
         ("SUPPORT.md", ownership.ISSUES_END, "## What happens with your issue"),
         ("SECURITY.md", ownership.SECURITY_END, "## What happens next"),
+        ("GOVERNANCE.md", ownership.MAINTAINERS_END, "## Maintainers and access"),
         ("GOVERNANCE.md", ownership.DECISIONS_END, "## Reviews"),
         (".gitignore", ownership.IGNORED_END, "/.venv-docs/"),
     ],
@@ -386,7 +391,8 @@ def test_the_step_of_a_project_leaves_its_part_of_the_guide_alone(
     repository.mkdir()
     shutil.copytree(made / ".github/blueprint", repository / ".github/blueprint")
     shutil.copy(made / ".github/blueprint.py", repository / ".github/blueprint.py")
-    for each in ownership.PARTS:
+    (repository / ownership.UPDATES).parent.mkdir()
+    for each in (*ownership.PARTS, ownership.UPDATES.as_posix()):
         shutil.copy(made / each, repository / each)
     guide = (made / name).read_text(encoding="utf-8")
 

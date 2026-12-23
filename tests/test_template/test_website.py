@@ -1578,7 +1578,10 @@ def test_every_project_draws_its_diagrams_as_pictures(
     # Its branch moves from an older main to the newest, across changes of workflows.
     assert app_permissions(opener)["workflows"] == "write"
     scripts = "\n".join(step.get("run", "") for step in opener["steps"])
-    assert '\ngh pr merge "$BRANCH" --auto --squash\n' in f"\n{scripts}"
+    # Auto-merge goes on by the tool alone, which leaves it off after a person turned it
+    # off (decision 1476).
+    assert 'python3 "$tool" --repo "$GH_REPO" auto-merge "$open"' in scripts
+    assert "gh pr merge" not in scripts
     assert "${{" not in scripts
     # The website shows the pictures, and GitHub folds them in diffs.
     hooks = (project / ".github/mkdocs_blueprint.py").read_text(encoding="utf-8")

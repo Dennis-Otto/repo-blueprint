@@ -94,7 +94,10 @@ def upstream(
             "DRY_RUN": "true" if dry_run else "false",
         },
         stubs={
-            "python3": 'exec "$FAKE_GH_PYTHON" "$@"\n',
+            # The tool of the repository, which tests/test_auto_merge.py tests.
+            "python3": 'if [[ "$1" == .github/blueprint.py ]]; then\n'
+            + recording("python3", 'echo "merges as it says"')
+            + 'else exec "$FAKE_GH_PYTHON" "$@"; fi\n',
             "git": recording("git", f'[[ "$1" != rev-parse ]] || echo {MAIN}'),
         },
         files={"appinfo/info.xml": info},
@@ -186,13 +189,22 @@ def test_an_open_pull_request_stays_as_it_is(tmp_path: Path) -> None:
         ({"dry_run": True}, False),
     ],
 )
-def test_an_open_pull_request_that_waits_without_auto_merge_gets_it(
+def test_an_open_pull_request_that_waits_without_auto_merge_gets_it_once(
     tmp_path: Path, change: dict[str, Any], merges: bool
 ) -> None:
     done = upstream(tmp_path, pull(autoMergeRequest=None), **change)
 
     assert done.returncode == 0, done.stdout + done.stderr
-    assert changed(done) == (["pr merge 7 --auto --squash"] if merges else [])
+    # Every week, the bot turned it on again after a person had turned it off.
+    assert changed(done) == []
+    asked = [call for call in done.stubbed if " auto-merge " in call]
+    if merges:
+        assert asked == [
+            "python3 .github/blueprint.py --repo o/r auto-merge 7 --app release-app"
+        ]
+        assert "#7 merges as it says.\n" in done.stdout
+    else:
+        assert asked == []
 
 
 def test_the_pull_request_of_a_person_gets_no_auto_merge(tmp_path: Path) -> None:

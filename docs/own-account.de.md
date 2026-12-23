@@ -4,7 +4,7 @@ description: Repo Blueprint für dein eigenes GitHub-Konto oder deine Organisati
 
 # Dein eigenes Konto
 
-Der Blueprint funktioniert für jedes Konto und jede Organisation auf GitHub. Ein Repository daraus nennt nichts vom Eigentümer des Blueprints außer den Links auf den Blueprint und seine Werkzeuge, und jeder Bot läuft als eine App von dir. Diese Seite führt durch ein neues eigenes Repository, von der Kopie bis zu einer Checkliste ohne Kreuz.
+Der Blueprint funktioniert für jedes Konto und jede Organisation auf GitHub. Ein Repository daraus nennt nichts vom Eigentümer des Blueprints außer den Links auf den Blueprint und seine Werkzeuge, und jeder Bot läuft als eine App von dir. Diese Seite führt durch ein neues eigenes Repository, von der Kopie bis zu einer Checkliste ohne Kreuz und [dem ersten Release](#9-die-erste-änderung-und-das-erste-release).
 
 ## Was du mitbringst und was optional ist
 
@@ -120,11 +120,11 @@ Jeder Weg liest dieselben Regeln, die des Blueprints in `.github/renovate-bluepr
   - Ein Pull Request, der die Regeln oder eine Lock-Datei ändert, zeigt in seiner Prüfung *renovate rules*, ob Renovate sie weiter annimmt und liest, und [die Fehlerbehebung](troubleshooting.md#die-prüfung-renovate-rules-scheitert) erklärt ein Scheitern.
 - **`mend`, die Mend-Renovate-App:** Installiere die [Mend-Renovate-App](https://github.com/apps/renovate) auf dem Repository. Sie liest dieselben Regeln, kommt bei jedem Push statt nach einem Zeitplan und braucht keinen Workflow und kein Token von dir. Der Branch-Bot und der Fix-Bot aktualisieren ihre Branches als deine Release-App, was Renovate für eine Bearbeitung durch jemand anderen hielte. Deshalb nehmen die Regeln des Blueprints die Commits deiner App als Renovates eigene, mit einem Muster aus dem Namen in deinen Antworten, und du musst nichts eintragen ([Entscheidung 0104](decisions/0104-renovate-takes-the-commits-of-the-release-app-for-its-own.md)). Nennst du die App nur in `.github/repository.project.toml`, bittet dich die Checkliste, auch ihren Namen zu beantworten.
 
-Um die Antwort später zu ändern, führ `uvx --from copier==9.19.1 copier update --defaults --vcs-ref=:current: --data renovate_runner=mend` auf einem Branch aus und merge das Update mit einem Pull Request, wie in [Schritt 3](#3-die-release-app-registrieren).
+Um die Antwort später zu ändern, führ `python3 .github/blueprint.py answer renovate_runner=mend` aus und merge den Pull Request, den es öffnet.
 
 ## 6. Der Issue-Assistent
 
-Mit `issue_assistant_ai` analysiert der Issue-Assistent jedes neue Issue mit Claude, und die Checkliste fragt nach seinem Token, als Secret `CLAUDE_CODE_OAUTH_TOKEN` des Environments `issue-assistant`. Ohne sie setzt `.github/repository.toml` die Variable `ISSUE_ASSISTANT_AI` auf `off`, das Environment fragt nach keinem Secret, `SUPPORT.md` sagt den Meldenden, dass keine KI ihre Issues liest, und die README zeigt kein Badge des Issue-Assistenten; Labels, Erinnerungen, Schließen und die Befehle des Maintainers funktionieren wie bisher. `uvx --from copier==9.19.1 copier update --defaults --vcs-ref=:current: --data issue_assistant_ai=true`, auf einem Branch wie in [Schritt 3](#3-die-release-app-registrieren), schaltet die KI später ein. Die README gehört dir, deshalb fügt das Update das Badge nicht hinzu: kopiere seine Zeile aus der [README des Issue-Assistenten](https://github.com/Dennis-Otto/issue-assistant#show-that-you-use-it).
+Mit `issue_assistant_ai` analysiert der Issue-Assistent jedes neue Issue mit Claude, und die Checkliste fragt nach seinem Token, als Secret `CLAUDE_CODE_OAUTH_TOKEN` des Environments `issue-assistant`: `claude setup-token` von [Claude Code](https://code.claude.com/docs) erzeugt es für ein Claude-Abo, und ein API-Schlüssel von Anthropic tut es auch, als Secret `ANTHROPIC_API_KEY`. Ohne die KI setzt `.github/repository.toml` die Variable `ISSUE_ASSISTANT_AI` auf `off`, das Environment fragt nach keinem Secret, `SUPPORT.md` sagt den Meldenden, dass keine KI ihre Issues liest, und die README zeigt kein Badge des Issue-Assistenten; Labels, Erinnerungen, Schließen und die Befehle des Maintainers funktionieren wie bisher. `python3 .github/blueprint.py answer issue_assistant_ai=false` schaltet die KI später aus und `=true` wieder ein. Die README gehört dir, deshalb fügt das Update das Badge nicht hinzu: kopiere seine Zeile aus der [README des Issue-Assistenten](https://github.com/Dennis-Otto/issue-assistant#show-that-you-use-it).
 
 ## 7. Die Checkliste
 
@@ -132,7 +132,7 @@ Mit `issue_assistant_ai` analysiert der Issue-Assistent jedes neue Issue mit Cla
 python3 .github/blueprint.py checklist
 ```
 
-Sie zeigt, was für einen Menschen bleibt und welche Schritte erledigt sind: die Release-App, die Einstellungen, die Secrets, die Installation, Renovate, das Community-Profil, die Social-Preview, hochgeladen und aktuell, und die Badges. Ein privates Repository bekommt dazu den Schritt *GitHub Code Security on*, neutral ohne sie, da der Plan seines Eigentümers sie vielleicht nicht bietet, und sein Schritt der Social-Preview bleibt neutral, bis das Repository öffentlich ist, da GitHub die Social-Preview nur für ein öffentliches zeigt. Sobald jeder Schritt seinen Haken hat, kümmert sich das Repository um sich selbst.
+Sie zeigt, was für einen Menschen bleibt und welche Schritte erledigt sind: die Release-App, die Einstellungen, die Secrets, die Installation, Renovate, das Community-Profil, die Social-Preview, hochgeladen und aktuell, und die Badges. Ein privates Repository bekommt dazu den Schritt *GitHub Code Security on*, neutral ohne sie, da der Plan seines Eigentümers sie vielleicht nicht bietet, und sein Schritt der Social-Preview bleibt neutral, bis das Repository öffentlich ist, da GitHub die Social-Preview nur für ein öffentliches zeigt. Sobald jeder Schritt seinen Haken hat, kümmert sich das Repository um sich selbst. Darauf musst du nicht warten: [die erste Änderung](#9-die-erste-änderung-und-das-erste-release) kann jetzt beginnen.
 
 ## 8. Die Settings-App (optional)
 
@@ -188,3 +188,28 @@ Ohne Settings-App funktioniert alles wie bisher: Die Release-App wendet die Eins
 7. **Nimm der Release-App die Berechtigungen,** sobald der Settings-Bot in jedem Repository als Settings-App gelaufen ist: auf der Einstellungsseite der Release-App unter *Permissions & events* *Administration*, *Pages*, *Variables*, *Environments* und *Secrets* auf *No access* und *Dependabot alerts* auf *Read-only*. Ihre übrigen Berechtigungen bleiben, für den Release-Bot, Renovate, den Blueprint-Bot und die anderen.
 
 `gh variable delete SETTINGS_APP_CLIENT_ID` gibt die Einstellungen an die Release-App zurück, die dann ihre Berechtigungen wieder braucht.
+
+## 9. Die erste Änderung und das erste Release
+
+Keiner der Schritte oben hält deine Arbeit auf: Die Prüfungen laufen ab dem ersten Pull Request, und nur ein Release wartet auf die Release-App.
+
+1. **Richte die Werkzeuge ein,** wie es *Checks* in `CONTRIBUTING.md` deines Repositorys für seine Art zeigt, und führe einmal `bash scripts/check.sh` aus. In einem neuen Repository läuft es durch.
+2. **Ersetze das Beispiel** auf einem Branch, etwa `git switch --create feat/first-steps`. Es zeigt, wo der Code und seine Tests hingehören, und jede Zeile des Codes braucht einen Test; eine Datei davon, die du löschst, bleibt gelöscht.
+3. **Sag, was sich für Nutzer ändert,** in einer neuen Datei wie `changelog.d/first-steps.md`, mit einer Zeile `### Features` darüber.
+4. **Öffne den Pull Request** und lass ihn sich selbst mergen, sobald seine Prüfungen bestehen:
+
+    ```sh
+    git add --all
+    git commit --signoff --gpg-sign --message 'feat: the first steps'
+    git push --set-upstream origin HEAD
+    gh pr create --fill
+    gh pr merge --auto --squash
+    ```
+
+    Fragt git beim Push nach einem Passwort, meldet `gh auth setup-git` es einmalig als GitHub CLI an.
+
+    Der Titel des Pull Requests sagt, was das Release daraus macht: `feat: …` eine neue Minor-Version, `fix: …` einen Patch und `docs: …` oder `chore: …` keins. Scheitert eine Prüfung, sagt der Kommentar des PR-Coachs, warum und wie du es behebst, und der Fix-Bot committet, was ein Befehl beheben kann.
+
+5. **Veröffentliche es.** Nach dem Merge öffnet der Release-Bot den Pull Request *chore: release 0.1.0* und hält ihn aktuell. Merge ihn, wenn deine Nutzer bekommen sollen, was er auflistet: Das signiert den Tag, baut das Release und liefert es aus, sobald die Schritte [deiner Art von Projekt](guide.md#arten-von-projekten) erledigt sind, etwa der Trusted Publisher.
+
+Von hier an haben die Fragen und Antworten den Rest: [eine andere Antwort](faq.md#wie-ändere-ich-später-eine-antwort), [ein zweiter Maintainer](faq.md#wie-betreue-ich-das-repository-zu-zweit), [ein anderer Name oder Eigentümer](faq.md#wie-benenne-ich-das-repository-um-oder-gebe-es-einem-anderen-eigentümer) und [der Weg hinaus](faq.md#wie-verlasse-ich-den-blueprint).

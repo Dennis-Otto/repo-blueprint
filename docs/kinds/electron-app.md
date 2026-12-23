@@ -23,6 +23,7 @@ With [uv](https://docs.astral.sh/uv/) and the GitHub CLI, as [the quick start](.
 - **The installers:** `scripts/build-installers.sh` builds those of the system that runs it with [electron-builder](https://www.electron.build/), by `electron-builder.yml`: an `.exe` of NSIS for Windows, a `.dmg` and the zip of the updates for macOS on Apple silicon and on Intel, and an AppImage for Linux, each with the `latest*.yml` from which an installed app learns of a release. They are unsigned until the secrets of a signature are set; `docs/releases.md` of the new repository says how to open them and what a signature needs.
 - **Workflows of this kind:** *Installers* (`installers.yml`), which builds the installers in the release pull request, and by hand for any branch, on Windows, macOS and Linux, starts the installed app there and keeps them for a week as artifacts, and the newest Node on `main` (`newest-node.yml`).
 - **The steps of every kind:** the text files, the diagrams, the pages in one column, the files of the project, the fragments of the changelog, the accepted advisories, the lock files, the version, the Git hooks, ShellCheck for the shell scripts and the strict build of the website.
+- **On your machine:** Node 24 or newer.
 - **Everything that every repository gets:** the PR coach and the fix bot, the release bot, Renovate, the settings as code, the issue assistant, the website in English and German, the security checks and the blueprint bot, as [the guide](../guide.md#what-a-new-repository-gets) lists them.
 
 ## The checks that a pull request needs

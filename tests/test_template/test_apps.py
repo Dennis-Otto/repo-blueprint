@@ -2395,6 +2395,47 @@ def test_the_store_tells_an_outage_from_a_repository_without_a_release(
     assert down.stubbed == ["sleep 10", "sleep 20"]
 
 
+STATE_OF_THE_TAG = r"release view v1\.2\.3 --json isDraft,isPrerelease .*"
+
+
+@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+@pytest.mark.parametrize(
+    ("answer", "code", "said", "waits"),
+    [
+        (
+            Answer(STATE_OF_THE_TAG, err="HTTP 502\n", code=1, once=True),
+            0,
+            "",
+            ["sleep 10"],
+        ),
+        (
+            Answer(STATE_OF_THE_TAG, err="HTTP 502\n", code=1),
+            1,
+            "GitHub didn't say whether the release v1.2.3 is public",
+            ["sleep 10", "sleep 20"],
+        ),
+        # A person mistyped the tag of a start by hand.
+        (
+            Answer(STATE_OF_THE_TAG, err="release not found\n", code=1),
+            1,
+            "There is no release v1.2.3. Start the run again",
+            [],
+        ),
+    ],
+    ids=["for a moment", "an outage", "no such tag"],
+)
+def test_the_store_asks_for_the_state_of_the_tag_three_times(
+    tmp_path: Path, answer: Answer, code: int, said: str, waits: list[str]
+) -> None:
+    # One 502 ended the run of a release with only the error of gh.
+    done = find_the_latest_release(tmp_path, answer, tag="v1.2.3")
+
+    assert done.returncode == code, done.stderr
+    assert done.stubbed == waits
+    assert (f"::error title=Chrome Web Store::{said}" in done.stdout) is bool(said)
+    assert ("tag" in done.outputs) is not bool(said)
+
+
 @pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
 @pytest.mark.parametrize(
     ("state", "draft", "code", "said"),
@@ -2408,11 +2449,14 @@ def test_the_store_tells_an_outage_from_a_repository_without_a_release(
 def test_the_store_gets_no_prerelease_and_no_draft(
     tmp_path: Path, state: str, draft: bool, code: int, said: str
 ) -> None:
-    call = r"release view v1\.2\.3 --json isDraft,isPrerelease .*"
     release = {"isDraft": draft, "isPrerelease": state == "prerelease"}
     # The JSON of GitHub through the filter of the step where there is a jq, as on the
     # runners of the CI, and what the filter makes of it elsewhere.
-    answer = Answer(call, json=release) if JQ else Answer(call, f"{state}\n")
+    answer = (
+        Answer(STATE_OF_THE_TAG, json=release)
+        if JQ
+        else Answer(STATE_OF_THE_TAG, f"{state}\n")
+    )
 
     done = find_the_latest_release(tmp_path, answer, tag="v1.2.3")
 

@@ -441,14 +441,23 @@ jobs:
           point "$BRANCH" "$head"
           gh api --header "$API_VERSION_HEADER" --method DELETE "repos/$GH_REPO/git/refs/heads/$scratch" > /dev/null
           python3 blueprint.py --repo "$GH_REPO" screenshots report "$kept" --sha "$SHA" --run "$URL" --script "$SCRIPT" > "$RUNNER_TEMP/body.md"
+          created=""
           if [[ -n "$open" ]]; then
             gh pr edit "$open" --title "$HEADLINE" --body-file "$RUNNER_TEMP/body.md"
           else
             created="$(gh pr create --base main --head "$BRANCH" --title "$HEADLINE" --body-file "$RUNNER_TEMP/body.md")"
             open="${created##*/}"
           fi
-          gh pr merge "$open" --auto --squash
-          echo "The pull request of the pictures, #$open from $BRANCH, has the commit $head, and merges itself once every check passes." >> "$GITHUB_STEP_SUMMARY"
+          # Auto-merge once, and never again after a person turned it off (decision 1476).
+          merges="$(python3 blueprint.py --repo "$GH_REPO" auto-merge "$open" --app "$APP_SLUG")"
+          echo "The pull request of the pictures, #$open from $BRANCH, has the commit $head, and $merges." >> "$GITHUB_STEP_SUMMARY"
+          if [[ -z "$created" ]]; then
+            # The new head starts no event for the branch bot, which lets pictures give
+            # way to a pull request that is about to merge, and brings this one up to
+            # date again once main moved on (decision 1476).
+            GH_TOKEN="$ACTIONS_TOKEN" gh api --header "$API_VERSION_HEADER" --method POST \
+              "repos/$GH_REPO/actions/workflows/update-branches.yml/dispatches" -f ref=main
+          fi
       - name: Wait until Harden-Runner has removed Docker
         # Harden-Runner removes Docker with apt-get in the background; a job that ends
         # before it finishes hangs in "Cleaning up orphan processes" until its timeout.

@@ -12,6 +12,7 @@ import logging
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import threading
@@ -1287,9 +1288,55 @@ def test_every_font_of_the_stylesheet_is_pinned_and_nothing_else() -> None:
     assert re.fullmatch(r"[0-9a-f]{64}", pinned["mermaid"]["sha256"])
     # The text and the code, as Material names them with fonts of Google Fonts.
     assert (
-        ':root {\n  --md-text-font: "Roboto";\n  --md-code-font: "Roboto Mono";' in css
-    )
-    assert set(re.findall(r"font-family: '([^']+)'", css)) == {"Roboto", "Roboto Mono"}
+        ':root {\n  --md-text-font: "Roboto", "Roboto Fallback";\n'
+        '  --md-code-font: "Roboto Mono", "Roboto Mono Fallback";\n}'
+    ) in css
+
+
+def test_the_fonts_move_no_text_and_load_for_no_single_sign() -> None:
+    css = (ROOT / ".github/mkdocs-blueprint-fonts.css").read_text(encoding="utf-8")
+    faces = [
+        dict(re.findall(r"^  ([\w-]+): (.+);$", face, re.M))
+        for face in re.findall(r"@font-face \{(.*?)\}", css, re.S)
+    ]
+    loaded = [face for face in faces if "url(" in face["src"]]
+    instead = [face for face in faces if "url(" not in face["src"]]
+    # One rule for each file, which holds every weight.
+    assert len({face["src"] for face in loaded}) == len(loaded) > 0
+    weights = {(face["font-family"], face["font-weight"]) for face in loaded}
+    assert weights == {("'Roboto'", "300 700"), ("'Roboto Mono'", "400 700")}
+    # Until Roboto is there, a font of the system has its width and its height, so that
+    # the lines break where they will.
+    heights = {
+        "'Roboto Fallback'": (95.02, 25),
+        "'Roboto Mono Fallback'": (104.79, 27.1),
+    }
+    shapes = [
+        (face["font-family"], face["font-weight"], face["font-style"])
+        for face in instead
+    ]
+    assert shapes == [
+        ("'Roboto Fallback'", "300 500", "normal"),
+        ("'Roboto Fallback'", "600 700", "normal"),
+        ("'Roboto Fallback'", "300 700", "italic"),
+        ("'Roboto Mono Fallback'", "400 500", "normal"),
+        ("'Roboto Mono Fallback'", "600 700", "normal"),
+    ]
+    for face in instead:
+        assert re.fullmatch(r"local\('[\w -]+'\)(?:, local\('[\w -]+'\))*", face["src"])
+        size = float(face["size-adjust"].rstrip("%")) / 100
+        assert 0.9 < size < 1.1
+        ascent, descent = heights[face["font-family"]]
+        for name, height in (("ascent", ascent), ("descent", descent)):
+            shown = float(face[f"{name}-override"].rstrip("%")) * size
+            assert shown == pytest.approx(height, abs=0.02)
+    # The system has the arrows, the check marks and the like: Google Fonts keeps them in
+    # two files of their own, 20 and 41 KB for a single one of them.
+    for face in loaded:
+        for each in face["unicode-range"].split(", "):
+            first, _, last = each.removeprefix("U+").partition("-")
+            signs = range(int(first, 16), int(last or first, 16) + 1)
+            assert not any(ord(sign) in signs for sign in "→←↔✓⌘₂"), each
 
 
 def test_the_stylesheet_fixes_what_the_accessibility_check_found() -> None:
@@ -1407,11 +1454,191 @@ def test_the_first_picture_loads_first_and_the_others_as_the_reader_comes(
         ' fetchpriority="high"></p>\n'
         '<p><img alt="Elsewhere" src="https://example.org/picture.svg"'
         ' loading="lazy" decoding="async"></p>\n'
-        '<p><img src="images/card.png" width="40" alt="Card" loading="lazy"'
-        ' decoding="async"></p>\n'
+        # With the width that the page names, the height that belongs to it.
+        '<p><img src="images/card.png" width="40" alt="Card" height="20"'
+        ' loading="lazy" decoding="async"></p>\n'
         '<p><img src="images/steps.svg" alt="Steps" loading="lazy"'
         ' decoding="async"></p>\n'
     )
+
+
+def jpeg(width: int, height: int, marker: int = 0xC2, before: bytes = b"") -> bytes:
+    """The start of a JPEG of this size, whose frame begins with the marker."""
+    exif = b"\xff\xe1" + struct.pack(">H", 3000) + b"\xff\xc0" * 1499
+    frame = b"\xff" + bytes([marker]) + struct.pack(">HBHH", 17, 8, height, width)
+    return b"\xff\xd8" + exif + before + frame + b"\x03" + bytes(9)
+
+
+@pytest.mark.parametrize(
+    ("name", "data", "wide", "shown"),
+    [
+        # A JPEG names its size after its other parts, such as a preview of itself.
+        ("a.jpg", jpeg(1600, 900), "", ' width="1600" height="900"'),
+        ("a.jpg", jpeg(1600, 900, 0xC0), ' width="400"', ' width="400" height="225"'),
+        # Its tables are no frame, and one that ends before its frame has no size.
+        (
+            "a.jpg",
+            jpeg(8, 4, before=b"\xff\xc4" + struct.pack(">H", 9) + bytes(7)),
+            "",
+            ' width="8" height="4"',
+        ),
+        ("a.jpg", jpeg(8, 4)[:3000], "", ""),
+        # A width that is a part of the column, or no width, says nothing of the height.
+        ("a.png", png(4, 2), ' width="50%"', ' width="50%"'),
+        ("a.png", png(4, 2), ' width="auto"', ' width="auto"'),
+        ("a.png", png(4, 2), ' width="20.4px"', ' width="20.4px" height="10"'),
+        # A page that names the height keeps it, and a broken picture gets none.
+        ("a.png", png(4, 2), ' height="20"', ' height="20"'),
+        ("a.gif", b"GIF89a" + bytes(24), "", ""),
+    ],
+)
+def test_a_picture_keeps_its_place_while_it_loads(
+    tmp_path: Path, name: str, data: bytes, wide: str, shown: str
+) -> None:
+    html = f'<img src="{name}"{wide}>'
+
+    assert pictures(tmp_path, html, {name: data}, page="guide.html") == (
+        f'<img src="{name}"{shown} fetchpriority="high">'
+    )
+
+
+def test_the_picture_for_a_phone_keeps_its_own_place_while_it_loads(
+    tmp_path: Path,
+) -> None:
+    # The browser took the shape of the wide picture for the tall one of a phone, and
+    # everything below it moved once that one was there.
+    html = (
+        "<picture>"
+        '<source media="(max-width: 600px)" srcset="phone.webp">'
+        '<source media="(max-width: 900px)" srcset="gone.webp">'
+        '<source media="print" srcset="phone.webp" width="1" height="2">'
+        '<img src="wide.webp" alt="A">'
+        "</picture>"
+    )
+    media = {"wide.webp": webp(960, 392), "phone.webp": webp(560, 1245)}
+
+    assert pictures(tmp_path, html, media, page="guide.html") == (
+        "<picture>"
+        '<source media="(max-width: 600px)" srcset="phone.webp" width="560" height="1245">'
+        '<source media="(max-width: 900px)" srcset="gone.webp">'
+        '<source media="print" srcset="phone.webp" width="1" height="2">'
+        '<img src="wide.webp" alt="A" width="960" height="392" fetchpriority="high">'
+        "</picture>"
+    )
+
+
+def noisy(mode: str = "RGBA", **options: Any) -> bytes:
+    """A PNG that is large enough for a WebP in its place, with colours under pixels
+    that are transparent."""
+    image = Image.frombytes("RGBA", (64, 64), os.urandom(64 * 64 * 4)).convert(mode)
+    data = io.BytesIO()
+    image.save(data, "PNG", **options)
+    return data.getvalue()
+
+
+def shown_in(root: Path, module: Any, html: str, names: tuple[str, ...]) -> Any:
+    """The content of a page that shows files of docs/ in the repository at root, and
+    the files of the website, once the hooks have waited for the pictures."""
+    docs = root / "docs"
+    files = [File(name, str(docs), str(root / "site"), False) for name in names]
+    settings = config(root / "site")
+    settings.config_file_path = str(root / "mkdocs.yml")
+    settings.docs_dir, settings.use_directory_urls = str(docs), False
+    page = SimpleNamespace(
+        file=SimpleNamespace(src_uri="guide.md", dest_uri="guide.html"), meta={}
+    )
+    html = module.on_page_content(html, page, settings, files)
+    module.on_env(None, settings, files)
+    return html, {file.dest_uri: file.abs_src_path for file in files}
+
+
+def test_a_page_shows_a_large_png_as_a_webp_with_the_same_pixels(
+    tmp_path: Path,
+) -> None:
+    docs = tmp_path / "docs/images"
+    docs.mkdir(parents=True)
+    names = ("images/a.png", "images/b.dark.png", "images/small.png", "images/a.webp")
+    (docs / "a.png").write_bytes(noisy(icc_profile=b"profile"))
+    (docs / "b.dark.png").write_bytes((docs / "a.png").read_bytes())
+    (docs / "small.png").write_bytes(png())
+    (docs / "a.webp").write_bytes(webp(4, 2))
+    html = (
+        '<img src="images/a.png" alt="A"><img src="images/b.dark.png#only-dark">'
+        '<img src="images/small.png"><img src="images/a.webp"><img src="gone.png">'
+        '<img src="images/a.png">'
+    )
+    module = hooks()
+
+    shown, files = shown_in(tmp_path, module, html, names)
+
+    size = 'width="64" height="64"'
+    lazy = 'loading="lazy" decoding="async"'
+    assert shown == (
+        f'<img src="images/a.png.webp" alt="A" {size} fetchpriority="high">'
+        f'<img src="images/b.dark.png.webp#only-dark" {size} {lazy}>'
+        f'<img src="images/small.png" width="4" height="2" {lazy}>'
+        f'<img src="images/a.webp" width="4" height="2" {lazy}>'
+        f'<img src="gone.png" {lazy}>'
+        f'<img src="images/a.png.webp" {size} {lazy}>'
+    )
+    # The PNG stays for the links that lead to it, and two equal ones share one WebP.
+    assert files["images/a.png"] == str(docs / "a.png")
+    made = Path(files["images/a.png.webp"])
+    assert files["images/b.dark.png.webp"] == str(made)
+    assert made.parent == tmp_path / ".cache/plugin/blueprint/pictures"
+    assert [path.name for path in made.parent.iterdir()] == [made.name]
+    with Image.open(docs / "a.png") as before, Image.open(made) as after:
+        assert after.format == "WEBP"
+        assert after.convert("RGBA").tobytes() == before.convert("RGBA").tobytes()
+        assert after.info["icc_profile"] == b"profile"
+    # The next build takes it from the cache.
+    made.write_bytes(b"kept")
+    shown_in(tmp_path, hooks(), html, names)
+    assert made.read_bytes() == b"kept"
+
+
+def test_a_png_that_a_webp_cant_hold_stays_a_png(tmp_path: Path) -> None:
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    frame = Image.frombytes("RGB", (64, 64), os.urandom(64 * 64 * 3))
+    frame.save(docs / "moves.png", save_all=True, append_images=[frame.rotate(90)])
+    Image.frombytes("I;16", (99, 99), os.urandom(99 * 99 * 2)).save(docs / "deep.png")
+    Image.frombytes("L", (1, 16_384), os.urandom(16_384)).save(docs / "long.png")
+    names = ("moves.png", "deep.png", "long.png")
+    for name in names:
+        assert (docs / name).stat().st_size > steps.HEAVY
+        shown, files = shown_in(tmp_path, hooks(), f'<img src="{name}">', names)
+        assert f'src="{name}"' in shown
+        assert set(files) == set(names)
+
+
+def test_a_picture_that_makes_no_webp_warns(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    (tmp_path / "docs").mkdir()
+    broken = tmp_path / "docs/a.png"
+    broken.write_bytes(noisy()[:-5000])
+
+    shown_in(tmp_path, hooks(), '<img src="a.png">', ("a.png",))
+
+    [record] = caplog.records
+    assert record.levelname == "WARNING"
+    assert record.getMessage().startswith(f"Couldn't make the WebP of {broken}: ")
+    assert not list((tmp_path / ".cache/plugin/blueprint/pictures").glob("*.webp"))
+
+
+def test_without_pillow_a_page_keeps_its_png(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs/a.png").write_bytes(noisy())
+    module = hooks()
+    monkeypatch.setattr(module.importlib.util, "find_spec", lambda name: None)
+
+    shown, files = shown_in(tmp_path, module, '<img src="a.png">', ("a.png",))
+
+    assert shown == '<img src="a.png" width="64" height="64" fetchpriority="high">'
+    assert set(files) == {"a.png"}
 
 
 def test_a_picture_that_says_how_it_loads_stays_as_it_is(tmp_path: Path) -> None:
@@ -1469,7 +1696,7 @@ def test_a_translated_page_leads_its_html_pictures_from_its_source(
         '<img src="../images/b.png?v=2#top" alt="B" width="4" height="2"'
         ' loading="lazy" decoding="async">'
         '<video class="blueprint-video" src="../images/c.mp4" width="6" height="3"'
-        ' controls muted loop playsinline preload="none" aria-label="C"></video>'
+        ' controls muted loop playsinline preload="none" loading="lazy" aria-label="C"></video>'
     )
 
 
@@ -1526,7 +1753,7 @@ def test_a_gif_with_a_video_beside_it_plays_as_the_video(tmp_path: Path) -> None
     assert pictures(tmp_path, html, media, page="de/index.html") == (
         '<p><video class="blueprint-video" src="../images/copy.mp4"'
         ' poster="../images/copy.webp" width="1320" height="720" controls muted'
-        ' loop playsinline preload="none" aria-label="copier copy in the terminal"'
+        ' loop playsinline preload="none" loading="lazy" aria-label="copier copy in the terminal"'
         ' title="A copy"></video></p>'
     )
 
@@ -1543,9 +1770,9 @@ def test_a_video_takes_a_png_until_it_plays_or_shows_nothing(tmp_path: Path) -> 
 
     assert pictures(tmp_path, html, media, page="index.html") == (
         '<video class="blueprint-video" src="a.mp4" poster="a.png" controls muted'
-        ' loop playsinline preload="none" aria-label="A"></video>'
+        ' loop playsinline preload="none" loading="lazy" aria-label="A"></video>'
         '<video class="blueprint-video" src="b.mp4" width="6" height="3" controls'
-        ' muted loop playsinline preload="none"></video>'
+        ' muted loop playsinline preload="none" loading="lazy"></video>'
     )
 
 
@@ -1562,9 +1789,9 @@ def test_a_gif_of_each_scheme_plays_as_the_video_of_that_scheme(tmp_path: Path) 
     assert pictures(tmp_path, html, media) == (
         '<video class="blueprint-video blueprint-only-light" src="images/a.mp4"'
         ' poster="images/a.webp" width="6" height="3" controls muted loop playsinline'
-        ' preload="none" aria-label="A"></video>'
+        ' preload="none" loading="lazy" aria-label="A"></video>'
         '<video class="blueprint-video blueprint-only-dark" src="images/a.dark.mp4"'
-        ' width="6" height="3" controls muted loop playsinline preload="none"'
+        ' width="6" height="3" controls muted loop playsinline preload="none" loading="lazy"'
         ' aria-label="A"></video>'
     )
 
@@ -1577,7 +1804,7 @@ def test_a_scheme_without_a_video_keeps_its_gif_beside_the_video_of_the_other(
 
     assert pictures(tmp_path, html, media) == (
         '<video class="blueprint-video blueprint-only-light" src="a.mp4" width="6"'
-        ' height="3" controls muted loop playsinline preload="none" aria-label="A">'
+        ' height="3" controls muted loop playsinline preload="none" loading="lazy" aria-label="A">'
         '</video><img src="a.dark.gif#only-dark" alt="A" width="6" height="3"'
         ' loading="lazy" decoding="async">'
     )
@@ -1603,7 +1830,7 @@ def test_a_video_is_as_wide_as_its_picture_says(
         tmp_path, f'<img src="a.gif" {given}>', {"a.gif": gif(), "a.mp4": b""}
     ) == (
         f'<video class="blueprint-video" src="a.mp4" width="6" height="3"{style}'
-        ' controls muted loop playsinline preload="none"></video>'
+        ' controls muted loop playsinline preload="none" loading="lazy"></video>'
     )
 
 
@@ -1859,7 +2086,7 @@ def test_a_source_of_a_picture_comes_from_the_checkout_too(tmp_path: Path) -> No
     assert shown == (
         "<picture>"
         f'<source type="image/webp" srcset="{CHECKOUT}/a.webp 1x,'
-        f' {CHECKOUT}/a@2x%20%26%201.webp 2x, ">'
+        f' {CHECKOUT}/a@2x%20%26%201.webp 2x, " width="4" height="2">'
         '<source srcset="">'
         '<img src="https://example.com/a.png" alt="A" fetchpriority="high">'
         "</picture>"
@@ -1892,7 +2119,7 @@ def test_a_gif_from_main_plays_as_the_video_beside_it_in_the_checkout(
     assert shown == (
         f'<p><video class="blueprint-video" src="{CHECKOUT}/demo.mp4"'
         f' poster="{CHECKOUT}/demo.png" width="6" height="3" controls muted loop'
-        ' playsinline preload="none" aria-label="Demo"></video></p>'
+        ' playsinline preload="none" loading="lazy" aria-label="Demo"></video></p>'
     )
     # The poster that git doesn't track stays out, as main won't have it.
     assert sorted(served(files)) == [
@@ -2713,7 +2940,7 @@ def test_the_search_and_search_engines_leave_out_copies_and_templates() -> None:
     assert template.meta["search"] == {"boost": 2, "exclude": True}
     assert hidden.meta["search"] == {"exclude": True}
     assert copy.meta["search"] == {"exclude": True}
-    assert "search" not in translated.meta
+    assert translated.meta["search"] == {"boost": 2}
     assert module.BUILT.unlisted == {
         SITE + "decisions/0000-template.html",
         SITE + "draft.html",
@@ -3389,9 +3616,229 @@ def test_the_preview_card_of_a_home_page_names_the_website() -> None:
     assert home.meta == card
     assert de_home.meta == card
     assert own.meta["social"]["cards_layout_options"] == {"title": "Own"}
-    assert guide.meta == {}
+    assert guide.meta == {"search": {"boost": 2}}
     # Without the social plugin, no page has a card.
     assert without.meta == {}
+
+
+@pytest.mark.parametrize(
+    ("path", "search", "meta"),
+    [
+        # What a reader needs first comes first, also in a folder.
+        ("installation.md", None, {"boost": 2}),
+        ("help/faq.md", None, {"boost": 2}),
+        # What is for the maintainers comes last, its titles too, which count a
+        # thousand times a text.
+        ("decisions/0005-install-from-the-store.md", None, {"boost": 0.0003}),
+        ("security/decisions/README.md", {}, {"boost": 0.0003}),
+        ("changelog.md", None, {"boost": 0.0003}),
+        ("automation.md", {"exclude": False}, {"boost": 0.0003, "exclude": False}),
+        # The front matter of the page wins, and any other page counts as it is.
+        ("changelog.md", {"boost": 1}, {"boost": 1}),
+        ("decisions.md", None, None),
+        ("index.md", None, None),
+    ],
+)
+def test_the_search_finds_the_guide_before_the_records(
+    path: str, search: dict[str, Any] | None, meta: dict[str, Any] | None
+) -> None:
+    page = page_of(
+        path.replace(".md", ".html"), meta={} if search is None else {"search": search}
+    )
+
+    hooks().on_page_markdown("# Page", page, SimpleNamespace(plugins={}), [])
+
+    assert page.file.src_uri == path
+    assert page.meta.get("search") == meta
+
+
+def test_the_index_of_a_folder_is_at_the_address_of_the_folder() -> None:
+    module = hooks()
+    pages = [page_of(url) for url in ("index.html", "de/index.html", "guide.html")]
+    nowhere = SimpleNamespace(canonical_url=None)
+
+    for page in (*pages, nowhere):
+        assert module.on_pre_page(page, bilingual(), []) is page
+
+    assert [page.canonical_url for page in pages] == [
+        SITE,
+        SITE + "de/",
+        SITE + "guide.html",
+    ]
+    assert nowhere.canonical_url is None
+    # The addresses of its versions as well, which the i18n plugin leads to the files.
+    home = page_of(
+        "index.html", en=version("en", "index.html"), de=version("de", "de/index.html")
+    )
+    head = HEAD.format(canonical=SITE, en="index.html", de="de/index.html")
+    output = module.on_post_page(head, home, bilingual())
+    assert (
+        f'<link rel="canonical" href="{SITE}">\n'
+        f'<link rel="alternate" href="{SITE}" hreflang="en">'
+        f'<link rel="alternate" href="{SITE}de/" hreflang="de">'
+        f'<link rel="alternate" href="{SITE}" hreflang="x-default">\n'
+    ) in output
+    # And that of the page which an untranslated one shows.
+    copy = page_of(
+        "de/log/index.html",
+        en=version("en", "log/index.html"),
+        de=version("en", "de/log/index.html"),
+    )
+    head = HEAD.format(
+        canonical=SITE + "de/log/", en="../../log/index.html", de="index.html"
+    )
+    output = module.on_post_page(head, copy, bilingual("de"))
+    assert f'<link rel="canonical" href="{SITE}log/">' in output
+
+
+LIGHTBOX = (
+    '<link href="assets/stylesheets/glightbox.min.css" rel="stylesheet">'
+    '<script src="assets/javascripts/glightbox.min.js"></script>'
+    '<style id="glightbox-style">.gslide-desc { color: #666; }</style>'
+)
+START = '<script id="init-glightbox">const lightbox = GLightbox({});</script>'
+
+
+def test_the_lightbox_holds_up_no_first_paint() -> None:
+    def page(inside: str, start: str = START) -> str:
+        return f"<head>{LIGHTBOX}</head><body><article>{inside}</article>{start}</body>"
+
+    one = SimpleNamespace(site_url=SITE, plugins={})
+    guide = page_of("guide.html")
+    enlarged = '<a class="glightbox" href="a.png"><img src="a.png"></a>'
+
+    # Its script waits at the end of the page, right before the one that starts it, and
+    # its stylesheet loads beside the page, in its place before its rules.
+    assert hooks().on_post_page(page(enlarged), guide, one) == (
+        '<head><link href="assets/stylesheets/glightbox.min.css" rel="stylesheet"'
+        ' media="print" onload="this.media=\'all\'">'
+        '<style id="glightbox-style">.gslide-desc { color: #666; }</style></head>'
+        f"<body><article>{enlarged}</article>"
+        f'<script src="assets/javascripts/glightbox.min.js"></script>{START}</body>'
+    )
+    # A page without a picture to enlarge loads none of it, also one that names it.
+    for inside in ("<p>Text.</p>", '<img class="off-glb" src="glightbox.png">'):
+        assert hooks().on_post_page(page(inside), guide, one) == (
+            f"<head></head><body><article>{inside}</article></body>"
+        )
+    # A page without the plugin stays as it is, and so does one whose script waits
+    # already.
+    assert hooks().on_post_page(page(enlarged, ""), guide, one) == page(enlarged, "")
+    waits = f"<head></head><article>{enlarged}</article>{START}{LIGHTBOX}"
+    assert hooks().on_post_page(waits, guide, one) == waits
+
+
+LOGO = '<img src="logo.svg" width="96">'
+PAIR = '<img src="a.png.webp#only-light" alt="A"><img src="a.dark.png.webp#only-dark">'
+FILMS = (
+    '<video class="blueprint-video blueprint-only-light" src="a.mp4" poster="a.webp">'
+    '</video><video class="blueprint-video blueprint-only-dark" src="a.dark.mp4"'
+    ' poster="a.dark.webp"></video>'
+)
+
+
+@pytest.mark.parametrize(
+    ("inside", "named"),
+    [
+        # The pair of pictures below the logo, each for the scheme of the system.
+        (LOGO + PAIR, {"light": "a.png.webp", "dark": "a.dark.png.webp"}),
+        (FILMS + LOGO, {"light": "a.webp", "dark": "a.dark.webp"}),
+        ('<video src="a.mp4" poster="a.webp"></video>', {"": "a.webp"}),
+        # A page without one of them near its top, or with half a pair.
+        (LOGO * 2 + PAIR, {}),
+        ("<p>Text.</p>", {}),
+        ('<img src="a.svg#only-light">', {}),
+        # A video without a picture, such as one that a script of the project gives it.
+        ('<video class="blueprint-only-light" src="a.mp4"></video>' + PAIR, {}),
+        # On a phone, a <picture> may show another one, in place of the pair after it.
+        (f'<picture><source srcset="p.webp"><img src="w.webp"></picture>{PAIR}', {}),
+    ],
+)
+def test_the_picture_that_shows_first_loads_beside_the_stylesheets(
+    inside: str, named: dict[str, str]
+) -> None:
+    one = SimpleNamespace(site_url=SITE, plugins={})
+    page = f'<head></head><article class="md-content__inner">{inside}</article>'
+
+    output = hooks().on_post_page(page, page_of("guide.html"), one)
+
+    media = {scheme: f' media="(prefers-color-scheme: {scheme})"' for scheme in named}
+    media[""] = ""
+    links = "".join(
+        f'<link rel="preload" as="image" href="{address}"{media[scheme]}>'
+        for scheme, address in named.items()
+    )
+    assert output == page.replace("</head>", f"{links}</head>")
+
+
+def test_the_dialog_of_the_search_has_the_name_of_its_input() -> None:
+    dialog = '<div class="md-search" data-md-component="search" role="dialog"{}>'
+    form = (
+        '<label class="md-search__overlay" for="__search"></label><form name="search">'
+        '<input type="text" class="md-search__input" aria-label="{}"></form></div>'
+    )
+    one = SimpleNamespace(site_url=SITE, plugins={}, theme={})
+    page = dialog.format("") + form.format("Suche")
+
+    named = dialog.format(' aria-label="Suche"') + form.format("Suche")
+    assert hooks().on_post_page(page, page_of("guide.html"), one) == named
+    # The 404 page too, and a dialog without an input stays as it is.
+    assert hooks().on_post_template(page, "404.html", one) == named
+    other = dialog.format("") + '<form></form></div><input aria-label="Name">'
+    assert hooks().on_post_page(other, page_of("guide.html"), one) == other
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="the script runs in Node")
+def test_the_search_index_loads_once_the_reader_goes_to_the_search() -> None:
+    def ran(steps_: str, *, query: str = "", features: str = "search.suggest") -> Any:
+        source = script("../search/search_index.json", "../search/search_index.de.json")
+        source = source.removeprefix("<script>").removesuffix("</script>")
+        program = (
+            "const sent=[],on={};"
+            "globalThis.location={href:'https://a.example/demo/de/guide.html',"
+            f"search:{json.dumps(query)}}};"
+            "globalThis.XMLHttpRequest=class{"
+            "open(m,u,...r){this.url=new URL(u,location.href).pathname;this.rest=r}"
+            "send(b){sent.push([this.url,this.rest,b??null]);return 'sent'}};"
+            "globalThis.document={"
+            "addEventListener:(n,f)=>{(on[n]??=[]).push(f)},"
+            "getElementById:()=>({textContent:"
+            f"{json.dumps(json.dumps({'features': [features]}))}}})}};"
+            f"{source};"
+            "const ask=(u,b)=>{const x=new XMLHttpRequest;x.open('GET',u,true);"
+            "return x.send(b)};"
+            "const go=(n,inside)=>{for(const f of on[n])f({target:{closest:(s)=>"
+            "s==='.md-search,[for=__search]'&&inside?{}:null}})};"
+            "const every='https://a.example/demo/search/search_index.json';"
+            f"{steps_};"
+            "console.log(JSON.stringify(sent))"
+        )
+        result = subprocess.run(
+            ["node", "-e", program], capture_output=True, text=True, check=True
+        )
+        return json.loads(result.stdout)
+
+    index = ["/demo/search/search_index.de.json", [True], None]
+    # Nobody searches: the index stays where it is, wherever else the reader goes.
+    assert ran("ask(every);go('focusin',false);go('pointerdown',false)") == []
+    # The keyboard, a finger and the pointer bring it, once, with what asked for it.
+    for name in ("focusin", "pointerdown", "pointerover"):
+        assert ran(f"ask(every);go('{name}',true);go('{name}',true)") == [index]
+    assert ran("go('focusin',true);ask(every)") == [index]
+    # A page that a search led to marks its words at once.
+    for query in ("?h=kerf", "?a=1&q=kerf"):
+        assert ran("ask(every)", query=query) == [index]
+    assert ran("ask(every)", query="?hide=1") == []
+    # Every other request leaves at once, as it is.
+    assert ran("ask('other.json','body')") == [
+        ["/demo/de/other.json", [True], "body"],
+    ]
+    # Nobody needs the sitemap that Material asks for, except with instant loading.
+    sitemap = "ask('../sitemap.xml');go('focusin',true)"
+    assert ran(sitemap) == []
+    assert ran(sitemap, features="navigation.instant.prefetch") == [
+        ["/demo/sitemap.xml", [True], None]
+    ]
 
 
 def test_a_website_in_one_language_only_keeps_templates_from_search_engines() -> None:
@@ -3400,10 +3847,13 @@ def test_a_website_in_one_language_only_keeps_templates_from_search_engines() ->
     one = SimpleNamespace(site_url=SITE, plugins={"material/search": object()})
     head = "<head></head>"
 
+    # Its search waits for the reader as well, for the only index that it has.
+    waits = script("search/search_index.json", "search/search_index.json")
+    above = script("../search/search_index.json", "../search/search_index.json")
     assert hooks().on_post_page(head, template, one) == (
-        '<head><meta name="robots" content="noindex, follow"></head>'
+        f'<head>{above}<meta name="robots" content="noindex, follow"></head>'
     )
-    assert hooks().on_post_page(head, page, one) == head
+    assert hooks().on_post_page(head, page, one) == f"<head>{waits}</head>"
     # Without the search, no script asks for an index.
     assert hooks().on_post_page(head, page, bilingual(search=False)) == head
 

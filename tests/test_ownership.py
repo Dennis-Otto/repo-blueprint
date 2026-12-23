@@ -38,6 +38,8 @@ from blueprint.ownership import (
     LABEL_COLOR,
     LABEL_DESCRIPTION,
     LIST,
+    MAINTAINERS_END,
+    MAINTAINERS_START,
     MOST_NAMED,
     PARTS,
     RELEASES_END,
@@ -50,6 +52,7 @@ from blueprint.ownership import (
     SUPPORT,
     SUPPORT_END,
     SUPPORT_START,
+    UPDATES,
     WEBSITE_END,
     WEBSITE_START,
     changed_lines,
@@ -90,6 +93,9 @@ def a_repository(tmp_path: Path, *owned: str) -> Path:
         encoding="utf-8",
         newline="\n",
     )
+    # The blueprint bot, without which a repository has left the blueprint.
+    (tmp_path / UPDATES).parent.mkdir(parents=True)
+    (tmp_path / UPDATES).write_text("name: Blueprint update\n", encoding="utf-8")
     return tmp_path
 
 
@@ -366,6 +372,21 @@ def test_the_variable_makes_it_a_failure(
         "::error file=a.yml",
         "::error file=b.yml",
     ]
+
+
+def test_a_repository_that_left_the_blueprint_hears_nothing_more(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # As the FAQ says how: without the blueprint bot, no update comes that a change of
+    # these files could conflict with. The list stays, as the check lint reads it.
+    root = a_repository(tmp_path, "a.yml")
+    (root / UPDATES).unlink()
+    assert checked(root, b"a.yml\0", mode=FAIL) == 0
+    assert "has left the blueprint, so every file is its own" in capsys.readouterr().out
+    github = Github(LABEL)
+    files = [{"filename": "a.yml"}]
+    assert report_part(Api(github), REPO, a_pull(), files, root) is None
+    assert github.changes == []
 
 
 @pytest.mark.parametrize("mode", ["", "notice", "FAIL", "on"])
@@ -684,7 +705,7 @@ def test_a_change_stays_in_a_part_only_between_its_marks(
 
 def test_each_part_has_marks_of_its_own() -> None:
     marks = [mark for parts in PARTS.values() for part in parts for mark in part]
-    assert len(set(marks)) == len(marks) == 18
+    assert len(set(marks)) == len(marks) == 20
     # Each a comment of its file, which shows nothing on a page and which git skips.
     for name, parts in PARTS.items():
         for mark in (mark for part in parts for mark in part):
@@ -881,7 +902,10 @@ def test_the_parts_have_the_marks_of_the_template() -> None:
         ),
         SUPPORT: ((SUPPORT_START, SUPPORT_END), (ISSUES_START, ISSUES_END)),
         SECURITY: ((SECURITY_START, SECURITY_END),),
-        GOVERNANCE: ((DECISIONS_START, DECISIONS_END),),
+        GOVERNANCE: (
+            (MAINTAINERS_START, MAINTAINERS_END),
+            (DECISIONS_START, DECISIONS_END),
+        ),
         IGNORED: ((IGNORED_START, IGNORED_END),),
     }
     assert SUPPORT_START == (

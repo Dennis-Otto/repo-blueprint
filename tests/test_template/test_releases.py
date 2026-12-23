@@ -649,6 +649,11 @@ PARTS_IN_THEIR_SECTIONS = {
         "Include the affected release, the set-up, reproduction steps",
         "## What happens next",
     ),
+    ownership.MAINTAINERS_START: (
+        "Maintainers and access",
+        "| [@",
+        "Nobody gets access on their own.",
+    ),
     ownership.DECISIONS_START: (
         "Decisions",
         "Decisions are discussed in public issues and pull requests",
@@ -928,6 +933,54 @@ def test_only_the_guide_of_an_action_names_the_pull_request_of_its_users(
     assert (said in releases_of(guide)) == (kind == "github-action")
 
 
+# Where a new dependency goes, by the kind of project: what a first user has to know
+# before the first line of code that needs a package.
+NEW_DEPENDENCIES = {
+    "python-package": "into `dependencies` of `pyproject.toml`",
+    "github-action": "a step of `action.yml` has to install first",
+    "home-assistant": "into `requirements` of `custom_components/demo_project/manifest",
+    "nextcloud-app": "`composer require vendor/package`",
+    "node-package": "`npm install --ignore-scripts <name>`",
+    "electron-app": "`npm install --ignore-scripts <name>`",
+    "cloudflare-worker": "`npm install --ignore-scripts <name>`",
+    "chrome-extension": "Chrome finds no package of `node_modules`",
+}
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_the_guide_says_how_a_dependency_comes_in(
+    projects: dict[str, Path], kind: str
+) -> None:
+    project = projects[kind]
+    guide = (project / "CONTRIBUTING.md").read_text(encoding="utf-8")
+    heading = "\n## A new dependency\n"
+    assert (heading in guide) == (kind in NEW_DEPENDENCIES)
+    # Each kind says what its shell on Windows is, but for the one that has none there.
+    windows = "in Git Bash, which comes with Git, not with the `bash` of PowerShell"
+    assert (windows in guide) == (kind != "home-assistant")
+    if kind not in NEW_DEPENDENCIES:
+        return
+    section = guide.split(heading, 1)[1].split("\n## ", 1)[0]
+    assert NEW_DEPENDENCIES[kind] in section
+    assert "[%" not in section
+    assert "\n\n\n" not in guide
+    for name in ("requirements-dev", "requirements-test"):
+        there = (project / f"{name}.txt").is_file()
+        assert (f"--require-hashes -r {name}.txt\n```" in section) == there
+        assert (f"`{name}.in`" in section) == there
+
+
+def test_the_tools_of_a_python_project_install_on_windows(
+    projects: dict[str, Path],
+) -> None:
+    # build, click and pytest need colorama on Windows alone. The lock file, compiled
+    # on Linux, lacks what no source asks for, and pip --require-hashes then refuses
+    # every package there.
+    for kind in ("github-action", "python-package"):
+        lock = (projects[kind] / "requirements-dev.txt").read_text(encoding="utf-8")
+        assert re.search(r"^colorama==\S+ \\\n    --hash=sha256:", lock, re.MULTILINE)
+
+
 @pytest.mark.parametrize("kind", KINDS)
 def test_the_rules_for_agents_name_the_part_of_the_guide(
     projects: dict[str, Path], kind: str
@@ -939,8 +992,8 @@ def test_the_rules_for_agents_name_the_part_of_the_guide(
         " `CONTRIBUTING.md`" in agents
     )
     # As many as the notice of a pull request knows.
-    assert "These nine parts are the only lines of the five files that belong" in agents
-    assert (sum(map(len, ownership.PARTS.values())), len(ownership.PARTS)) == (9, 5)
+    assert "These ten parts are the only lines of the five files that belong" in agents
+    assert (sum(map(len, ownership.PARTS.values())), len(ownership.PARTS)) == (10, 5)
     for name in ownership.PARTS:
         assert f"`{name}`" in agents, name
     assert "`# zizmor: ignore[<audit>]` and the reason" in agents
@@ -1116,19 +1169,19 @@ def test_a_real_update_rewords_the_paragraph_of_an_app_with_its_own_after_it(
 def test_a_real_update_brings_the_part_of_the_checks_above_text_at_their_end(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # issue-assistant wrote its own paragraphs at the end of the section, after the
-    # paragraph about the dev container: marks there would conflict with them.
+    # issue-assistant wrote its own paragraphs at the end of the section, after those
+    # about the dev container and the tools: marks there would conflict with them.
     releases = GuideReleases(tmp_path, monkeypatch)
     marks = f"{ownership.CHECKS_START}\n{ownership.CHECKS_END}\n\n"
     releases.release("v1.0.0", releases.current.replace(marks, ""))
     releases.copy("v1.0.0", "github-action")
     own = "Update `requirements-dev.txt` with `pip-compile`."
-    end = "and `bash scripts/check.sh` runs.\n"
+    end = "and `.venv/Scripts/` in place of `.venv/bin/`.\n"
     releases.write_guide(end, f"{end}\n{own}\n")
     releases.release("v2.0.0", releases.current)
     guide = releases.update("v2.0.0")
     assert f"\n\n{marks}The dev container in `.devcontainer/`" in guide
-    assert f"{end}\n{own}\n\n## When a check fails\n" in guide
+    assert f"{end}\n{own}\n\n## A new dependency\n" in guide
 
 
 def test_a_real_update_keeps_the_part_of_the_checks_and_changes_what_is_around_it(

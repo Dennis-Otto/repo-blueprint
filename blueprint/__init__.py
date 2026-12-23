@@ -16,6 +16,7 @@ release app with app, and the steps of the bots, such as the changelog of a rele
     python3 blueprint.py notices ...        the licenses of the third-party components
     python3 blueprint.py update-commit ...  the pull request of an update (the blueprint bot)
     python3 blueprint.py bot-health ...     one issue per failing bot (the bot-health bot)
+    python3 blueprint.py auto-merge ...     turn it on once for a pull request of a bot
     python3 blueprint.py next-branch        the next pull request for auto-merge up to date (the branch bot)
     python3 blueprint.py stale-runs [--dry-run]
                                             cancel the runs of commits that a newer push replaced
