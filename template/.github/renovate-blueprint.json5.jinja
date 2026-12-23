@@ -510,10 +510,10 @@
     },
     {
       // Home Assistant installs the requirements of the manifest beside its own
-      // packages: a new version waits for the maintainer, and leads to a patch
-      // release.
+      // packages. The check home-assistant does so on the oldest Home Assistant of
+      // hacs.json, so a new version merges on its own as well once it passes, and
+      // leads to a patch release.
       matchManagers: ["homeassistant-manifest"],
-      automerge: false,
       semanticCommitType: "fix",
     },
 [%- endif %][% if stack == 'php' %]
