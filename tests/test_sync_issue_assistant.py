@@ -952,7 +952,8 @@ def test_the_job_of_the_pull_request_runs_nothing_of_the_release() -> None:
     )
     token = step_in(pull, "Create a token of the release app")
     assert token["with"]["permission-workflows"] == "write"
-    # No code of the release: only sync_issue_assistant.py of main and the artifact.
+    # No code of the release: only sync_issue_assistant.py and blueprint.py of main, and
+    # the artifact.
     assert "issue_assistant.py install" not in json.dumps(pull)
     assert "$RUNNER_TEMP/issue-assistant" not in json.dumps(pull)
     [checkout] = [
@@ -961,7 +962,7 @@ def test_the_job_of_the_pull_request_runs_nothing_of_the_release() -> None:
         if step.get("uses", "").startswith("actions/checkout@")
     ]
     assert checkout["with"]["sparse-checkout"].startswith(
-        ".github/workflows\ntemplate/.github/workflows\n"
+        ".github/workflows\nblueprint\ntemplate/.github/workflows\n"
     )
 
 
@@ -1049,7 +1050,8 @@ def github(
             f"{branches.count('bot/issue-assistant')}\n",
         ),
         Answer(r"pr list .*", open_pulls),
-        Answer(r"pr (?:close|merge|edit|create) .*"),
+        Answer(r"pr create .*", "https://github.com/o/r/pull/14\n"),
+        Answer(r"pr (?:close|edit) .*"),
         exact("api users/app[bot] --jq .id", "42\n"),
         Answer(r"api graphql .*", "c0ffee\n"),
         Answer(r"api repos/o/r/pulls/12/commits .*", others),
@@ -1061,6 +1063,14 @@ def github(
 
 # The Python of the tests as python3, not one that the PATH of Windows names.
 PYTHON3 = f'exec "{Path(sys.executable).as_posix()}" "$@"\n'
+# The same, and blueprint.py, which turns the auto-merge on and says how the pull
+# request merges, as tests/test_auto_merge.py tests it.
+WITH_THE_TOOL = (
+    'if [[ "$1" == blueprint.py ]]; then\n'
+    f"{workflow_steps.recording('python3', 'echo merges as it says')}  exit 0\nfi\n"
+    f"{PYTHON3}"
+)
+AUTO_MERGE = "python3 blueprint.py --repo o/r auto-merge {number} --app app"
 
 
 def run_step(
@@ -1607,6 +1617,7 @@ def pull_request(tmp_path: Path, changed: bool = True, **answers: Any) -> StepRe
             "URL": URL,
             "SHA": "abc1234",
         },
+        stubs={"python3": WITH_THE_TOOL},
     )
 
 
@@ -1628,8 +1639,8 @@ def test_the_sync_opens_a_pull_request_that_merges_itself(tmp_path: Path) -> Non
         "api --method POST repos/o/r/git/refs -f ref=refs/heads/bot/issue-assistant -f sha=c0ffee",
         "api --method DELETE repos/o/r/git/refs/heads/bot/issue-assistant-next",
         f"pr create --base main --head bot/issue-assistant --title {HEADLINE} --body-file {(tmp_path / 'runner/body.md').as_posix()}",
-        "pr merge bot/issue-assistant --auto --squash",
     ]
+    assert result.stubbed == [AUTO_MERGE.format(number=14)]
     [request] = result.read_by("api graphql", "--input")
     commit = json.loads(request)["variables"]["input"]
     assert commit["expectedHeadOid"] == "abc1234"
@@ -1646,8 +1657,8 @@ def test_the_sync_opens_a_pull_request_that_merges_itself(tmp_path: Path) -> Non
         in body
     )
     assert result.summary == (
-        "The pull request of the issue assistant v1.3.1 from bot/issue-assistant has the"
-        " commit c0ffee, and merges itself once every check passes.\n"
+        "The pull request of the issue assistant v1.3.1, #14 from bot/issue-assistant,"
+        " has the commit c0ffee, and merges as it says.\n"
     )
 
 
@@ -1673,7 +1684,7 @@ def test_the_sync_moves_its_pull_request_on_to_a_newer_release(tmp_path: Path) -
         in calls
     )
     assert not result.called("pr create")
-    assert calls[-1] == "pr merge bot/issue-assistant --auto --squash"
+    assert result.stubbed == [AUTO_MERGE.format(number=12)]
 
 
 @runs_the_script
@@ -1684,11 +1695,12 @@ def test_the_sync_keeps_a_pull_request_of_the_same_release(tmp_path: Path) -> No
     assert result.returncode == 0, result.stdout + result.stderr
     # The branch bot keeps it current with main; nothing is committed again.
     calls = result.commands
-    assert calls[-1] == "pr merge 12 --auto --squash"
     assert not any("graphql" in call or "--method" in call for call in calls)
+    # The hourly run turned its auto-merge on again whenever a person had turned it off.
+    assert not result.called("pr merge")
+    assert result.stubbed == [AUTO_MERGE.format(number=12)]
     assert result.summary == (
-        "#12 brings the issue assistant v1.3.1 already, and merges itself once every"
-        " check passes.\n"
+        "#12 brings the issue assistant v1.3.1 already, and merges as it says.\n"
     )
 
 
@@ -1712,7 +1724,7 @@ def test_the_sync_builds_a_pull_request_of_the_same_release_anew_that_conflicts(
         "api --method PATCH repos/o/r/git/refs/heads/bot/issue-assistant -f sha=c0ffee -F force=true"
         in calls
     )
-    assert calls[-1] == "pr merge bot/issue-assistant --auto --squash"
+    assert result.stubbed == [AUTO_MERGE.format(number=12)]
     assert "already" not in result.summary
 
 

@@ -1355,7 +1355,11 @@ def test_the_screenshot_bot_runs_no_code_with_a_token_that_writes() -> None:
         "cancel-in-progress": False,
     }
     assert app_permissions(opener)["workflows"] == "write"
-    assert '\ngh pr merge "$open" --auto --squash\n' in scripts_of(opener)
+    # Auto-merge goes on by the tool alone, which leaves it off after a person turned it
+    # off, and a new render starts the branch bot (decision 1476).
+    assert 'python3 "$tool" --repo "$GH_REPO" auto-merge "$open"' in scripts_of(opener)
+    assert "gh pr merge" not in scripts_of(opener)
+    assert "/actions/workflows/update-branches.yml/dispatches" in scripts_of(opener)
     assert 'author.login == \\"app/$APP_SLUG\\"' in scripts_of(opener)
     # A render that waited renders main as it is now, every shard the same commit,
     # and the commits start from it (paperless-unified-search#316).
@@ -1510,7 +1514,8 @@ def test_the_pictures_of_the_blueprint_renew_themselves_after_a_release() -> Non
     assert "environment" not in render
     opener = job_in(parsed, "pull-request")
     assert opener["environment"]["name"] == "release"
-    assert '\ngh pr merge "$open" --auto --squash\n' in scripts_of(opener)
+    assert 'blueprint.py --repo "$GH_REPO" auto-merge "$open"' in scripts_of(opener)
+    assert "gh pr merge" not in scripts_of(opener)
     # As the screenshot bot: main as it is now, and a new run when main changed a
     # file of the pull request while the pictures rendered.
     (rendering,) = steps_using(render, "actions/checkout")

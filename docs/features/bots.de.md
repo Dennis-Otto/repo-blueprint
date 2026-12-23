@@ -58,6 +58,11 @@ Der Branch-Bot stellt die Pull Requests, die auf Auto-Merge warten, in eine Reih
 - **Der Release-Pull-Request** nimmt keinen Platz in der Reihe ein, und der Bot aktualisiert seinen Branch nie, den nur der Release-Bot baut, auf `main`.
   - Solange seine Prüfungen auf dem aktuellen `main` laufen und sein Auto-Merge an ist, bringt der Bot keinen anderen Pull Request auf den neuesten Stand, denn ein Merge vor dem Release ließe ihn neu bauen ([Entscheidung 1444](../decisions/1444-the-branch-bot-waits-for-a-gate-that-hasnt-reported-and-for-the-release.md), englisch).
   - Wird Auto-Merge für ihn angeschaltet, startet der Bot den Release-Bot, der ihn neu baut, falls er hinter `main` liegt ([Entscheidung 0175](../decisions/0175-the-release-pull-request-is-rebuilt-once-before-it-merges.md), englisch), und seine Prüfungen startet, die darauf warteten ([Entscheidung 1472](../decisions/1472-the-checks-run-once-for-a-release-and-once-for-a-merge.md), englisch).
+- **Neue Bilder lassen den Vortritt** ([Entscheidung 1476](../decisions/1476-a-bot-turns-auto-merge-on-once-and-new-pictures-give-way.md), englisch): Auf den Pull Request des Screenshot-Bots wartet niemand, aber sein Merge schickt jeden anderen noch einmal durch seine Prüfungen. Deshalb steht er einen Tag lang am Ende der Reihe.
+  - Solange die Prüfungen eines anderen Pull Requests oder des Releases laufen, schaltet der Bot das Auto-Merge der Bilder aus, damit sie ihn nicht überholen, und wieder an, wenn sie an der Reihe sind.
+  - Nach einem Tag nehmen sie ihren Platz nach dem Zeitpunkt ein, zu dem der Pull Request geöffnet wurde.
+  - Bilder, deren Auto-Merge du selbst angeschaltet hast, lassen niemandem den Vortritt.
+- **Ein Auto-Merge, das du ausschaltest, bleibt aus:** Ein Bot schaltet es für den Pull Request, den er offen hält, einmal an, etwa für den der Screenshots, der Diagramme oder des Issue-Assistenten. Hast du es ausgeschaltet, bringt der Bot weiter seine Updates, aber nur du schaltest es wieder an. Der nächste Pull Request des Bots beginnt von vorn.
 
 ### Was Renovate selbst mergt
 

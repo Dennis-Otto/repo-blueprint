@@ -47,6 +47,7 @@ from blueprint import (
 from blueprint.adopt import AdoptError, adopt
 from blueprint.answers import change
 from blueprint.app import TIMEOUT, connect, register
+from blueprint.auto_merge import turn_on
 from blueprint.binaries import binaries
 from blueprint.bootstrap import CreateError, create, doctor
 from blueprint.bot_health import renovate_report, sweep, watch_run, watch_stop
@@ -1537,6 +1538,14 @@ def same_files_command(
     return 0
 
 
+def auto_merge_command(
+    api: Api, repo: str, arguments: argparse.Namespace, _root: Path
+) -> int:
+    """Turn the auto-merge of a pull request of a bot on, once, and say how it merges."""
+    print(turn_on(api, repo, arguments.number, f"{arguments.app}[bot]"))
+    return 0
+
+
 def release_command(
     api: Api, repo: str, arguments: argparse.Namespace, root: Path
 ) -> int:
@@ -2931,6 +2940,21 @@ def add_update_parsers(
         "tells the changes of the repository that the update drops; without it, every "
         "file that the update deletes or replaces as binary waits for a person",
     )
+    auto_merge_parser = commands.add_parser(
+        "auto-merge",
+        help="turn the auto-merge of a pull request of a bot on, unless a person turned "
+        "it off, and say how it merges",
+    )
+    auto_merge_parser.add_argument(
+        "number", type=int, help="the number of the pull request"
+    )
+    auto_merge_parser.add_argument(
+        "--app",
+        required=True,
+        metavar="SLUG",
+        help="the name of the release app in its links, which opens the pull requests "
+        "of the bots",
+    )
     next_branch_parser = commands.add_parser(
         "next-branch",
         help="bring the next pull request that waits for auto-merge up to date, one "
@@ -4284,6 +4308,7 @@ def waits_out_an_outage(arguments: argparse.Namespace) -> bool:
 # The commands of a repository that take its arguments and the root alone, by name: a
 # table, so that main() stays small enough for the copies of mutmut (#219).
 REPOSITORY_COMMANDS: dict[str, Callable[[Api, str, argparse.Namespace, Path], int]] = {
+    "auto-merge": auto_merge_command,
     "best-practices": best_practices_command,
     "bot-health": bot_health_command,
     "fix": fix_bot_command,

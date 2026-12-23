@@ -1306,8 +1306,14 @@ def test_a_node_package_lints_and_formats_its_code_with_biome(
     editorconfig.read_string(
         "[top]\n" + (project / ".editorconfig").read_text(encoding="utf-8")
     )
-    two_spaces = editorconfig["*.{json,jsonc,toml,yml,yaml,ts,js,mjs,css,html}"]
-    assert two_spaces["indent_size"] == "2"
+    [two_spaces] = [name for name in editorconfig if name.startswith("*.{json,")]
+    assert editorconfig[two_spaces]["indent_size"] == "2"
+    # Every kind of file of TypeScript and JavaScript, not only .ts, .js and .mjs, but
+    # for a .cts: the check of an Electron app from an earlier release would fail on its
+    # preload script, which an update can't format anew.
+    endings = set(two_spaces.removeprefix("*.{").removesuffix("}").split(","))
+    assert {"ts", "tsx", "mts", "js", "jsx", "mjs", "cjs"} <= endings
+    assert "cts" not in endings
     # The coverage of the tests as the LCOV report that the CI keeps, which git and
     # the package leave out: node:test writes it, and for a Worker the coverage of
     # Vitest, one folder above its own.
@@ -1487,7 +1493,9 @@ def test_the_blueprint_checks_its_files_with_the_biome_of_its_node_stack(
     editorconfig.read_string(
         "[top]\n" + (project / ".editorconfig").read_text(encoding="utf-8")
     )
-    scripts = editorconfig["*.{json,jsonc,toml,yml,yaml,ts,js,mjs,css,html}"]
+    [scripts] = [
+        editorconfig[name] for name in editorconfig if name.startswith("*.{json,")
+    ]
     assert settings["formatter"] == {
         "indentStyle": editorconfig["*"]["indent_style"],
         "indentWidth": int(scripts["indent_size"]),

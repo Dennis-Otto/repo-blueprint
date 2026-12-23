@@ -230,14 +230,14 @@ jobs:
           INPUT_TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
-          # The latest release: published, no draft, no prerelease. gh says "release not
-          # found" where there is none. GitHub fails for a moment now and then, so it asks
+          # What GitHub says of a release, or nothing where there is none: gh says
+          # "release not found" then. GitHub fails for a moment now and then, so it asks
           # three times; without an answer the run fails, as it would otherwise end green
           # and leave the release out of the store.
-          latest() {
+          view() {
             local attempt
             for attempt in 1 2 3; do
-              if gh release view --json tagName --jq .tagName 2> "$RUNNER_TEMP/error" ||
+              if gh release view "$@" 2> "$RUNNER_TEMP/error" ||
                 grep -qF "release not found" "$RUNNER_TEMP/error"; then
                 return 0
               fi
@@ -247,7 +247,8 @@ jobs:
             return 1
           }
           tag="$INPUT_TAG"
-          if [[ -z "$tag" ]] && ! tag="$(latest)"; then
+          # The latest release: published, no draft, no prerelease.
+          if [[ -z "$tag" ]] && ! tag="$(view --json tagName --jq .tagName)"; then
             echo "::error title=Chrome Web Store::GitHub didn't name the latest release, as in an outage of GitHub. Start the run again, or the daily run delivers the release."
             exit 1
           fi
@@ -255,9 +256,16 @@ jobs:
             echo "The repository has no release yet." | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          state="$(gh release view "$tag" --json isDraft,isPrerelease \
-            --jq 'if .isDraft then "draft" elif .isPrerelease then "prerelease" else "release" end')"
+          if ! state="$(view "$tag" --json isDraft,isPrerelease \
+            --jq 'if .isDraft then "draft" elif .isPrerelease then "prerelease" else "release" end')"; then
+            echo "::error title=Chrome Web Store::GitHub didn't say whether the release ${tag//%/%25} is public, as in an outage of GitHub. Start the run again, or the daily run delivers the release."
+            exit 1
+          fi
           case "$state" in
+            "")
+              echo "::error title=Chrome Web Store::There is no release ${tag//%/%25}. Start the run again with the tag of a release, such as v1.2.3, or without one for the latest."
+              exit 1
+              ;;
             draft)
               echo "::error::The release $tag is still a draft."
               exit 1

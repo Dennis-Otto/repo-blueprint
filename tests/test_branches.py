@@ -7,6 +7,7 @@ import re
 import subprocess
 import urllib.parse
 from collections.abc import Callable, Sequence
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -38,6 +39,7 @@ REQUIRED = ("check (python)", "lint")
 EARLY = "2026-10-17T08:00:00Z"
 LATER = "2026-10-17T09:00:00Z"
 LATEST = "2026-10-17T10:00:00Z"
+NOW = datetime(2026, 10, 17, 12, tzinfo=UTC)
 # The account of the release app, a contributor, and commits of a pull request from a
 # fork: its parent and the newest commit of the contributor, and one of main.
 ACCOUNT = "demo-release[bot]"
@@ -95,6 +97,7 @@ def pull(
     author: str = CONTRIBUTOR,
     body: str = "",
     created: str = EARLY,
+    enabler: str = "Dennis-Otto",
 ) -> dict[str, Any]:
     """An open pull request as gh pr list shows it."""
     return {
@@ -103,7 +106,11 @@ def pull(
         "headRefOid": f"{number:040x}",
         "autoMergeRequest": None
         if enabled is None
-        else {"enabledAt": enabled, "mergeMethod": "SQUASH"},
+        else {
+            "enabledAt": enabled,
+            "enabledBy": {"login": enabler},
+            "mergeMethod": "SQUASH",
+        },
         "isCrossRepository": cross,
         "maintainerCanModify": editable,
         "mergeable": mergeable,
@@ -240,6 +247,12 @@ class FakeGitHub:
         self.release_runs: list[dict[str, Any]] = []
         # How often GitHub still shows the old head after it took an update.
         self.looks_until_moved: dict[int, int] = {}
+        # What switched the auto-merge of each pull request on and off, what GitHub says
+        # instead, the last one who turned it off and the state of a pull request.
+        self.switched: list[tuple[int, str]] = []
+        self.switch_error = ""
+        self.off_by: dict[int, dict[str, str]] = {}
+        self.state = "open"
         # The token of the job may read the runs, and so may a person. The token of the
         # release app may not.
         self.by_job = False
@@ -257,6 +270,8 @@ class FakeGitHub:
     def __call__(
         self, arguments: Sequence[str], body: str | None
     ) -> subprocess.CompletedProcess[str]:
+        if arguments[:2] == ("pr", "merge"):
+            return self.switch(arguments)
         if arguments[0] == "pr":
             self.listed.append(arguments)
             if self.list_error:
@@ -280,8 +295,36 @@ class FakeGitHub:
             "",
         )
 
+    def switch(self, arguments: Sequence[str]) -> subprocess.CompletedProcess[str]:
+        """Auto-merge turned on or off by the release app, never by the token of the
+        job, whose merge would start no workflow."""
+        assert not self.by_job
+        assert arguments[3:5] == ("--repo", REPO)
+        self.switched.append((int(arguments[2]), " ".join(arguments[5:])))
+        if self.switch_error:
+            return subprocess.CompletedProcess(arguments, 1, "", self.switch_error)
+        return subprocess.CompletedProcess(arguments, 0, "", "")
+
+    def switches(self, arguments: Sequence[str]) -> subprocess.CompletedProcess[str]:
+        """Who switched the auto-merge of a pull request last."""
+        found = re.search(r"pullRequest\(number: (\d+)\)", arguments[3])
+        assert found
+        if self.graphql_error:
+            return subprocess.CompletedProcess(arguments, 1, "", self.graphql_error)
+        actor = self.off_by.get(int(found[1]))
+        event = {
+            "__typename": "AutoMergeDisabledEvent",
+            "reasonCode": "manually_disabled",
+            "actor": actor,
+        }
+        pull = {"timelineItems": {"nodes": [event] if actor else []}}
+        data = {"data": {"repository": {"pullRequest": pull}}}
+        return subprocess.CompletedProcess(arguments, 0, json.dumps(data), "")
+
     def graphql(self, arguments: Sequence[str]) -> subprocess.CompletedProcess[str]:
         query = arguments[3]
+        if "timelineItems" in query:
+            return self.switches(arguments)
         found = re.search(
             r'repository\(owner: "Dennis-Otto", name: "demo"\) \{ pullRequest\(number: (\d+)\)',
             query,
@@ -413,6 +456,7 @@ class FakeGitHub:
             number = int(found[1])
             return 200, {
                 "mergeable": self.mergeable.get(number),
+                "state": self.state,
                 "head": {"sha": self.head_after_update(number)},
                 "title": f"fix(deps): update {number}",
                 "body": f"The update {number}.",
@@ -456,13 +500,13 @@ class FakeGitHub:
 
 
 def bot(github: FakeGitHub) -> tuple[str, list[str]]:
-    outcome = next_branch(Api(github), REPO)
+    outcome = next_branch(Api(github), REPO, now=NOW)
     return outcome.summary, [*outcome.warnings, *outcome.notices]
 
 
 def with_job(github: FakeGitHub) -> tuple[str, list[str]]:
     """A run of the bot in the workflow, with the token of its job."""
-    outcome = next_branch(Api(github), REPO, Job(Api(github.as_job), ACCOUNT))
+    outcome = next_branch(Api(github), REPO, Job(Api(github.as_job), ACCOUNT), now=NOW)
     return outcome.summary, [*outcome.warnings, *outcome.notices]
 
 
@@ -1889,7 +1933,290 @@ def test_what_renovate_merges_itself(change: str, merges: bool) -> None:
         data["body"] = None
 
     assert branches.renovate_merges(data) is merges
-    assert Pull.of(data).every_check is merges
+    assert Pull.of(data, NOW).every_check is merges
+
+
+# ------------------------------------------------------------------ pull requests with pictures
+
+WAY = (
+    "brings only new pictures, so it gives way to #{ahead}, whose merge it would delay by"
+    " a round of every check, for a day at most"
+)
+OFF = ": the bot turned its auto-merge off until its turn comes."
+ON_AGAIN = "no longer gives way, so the bot turned its auto-merge on again:"
+FLIES = "up to date with `main`, and its checks run: it merges next."
+THE_APP = {"__typename": "Bot", "login": "demo-release"}
+
+
+def with_pictures(number: int, **options: Any) -> dict[str, Any]:
+    """The pull request of the screenshot bot, whose auto-merge that bot turned on."""
+    settings: dict[str, Any] = {
+        "branch": "bot/screenshots",
+        "author": "app/demo-release",
+        "enabler": "app/demo-release",
+        "checks": [run(REQUIRED[0], None, status="IN_PROGRESS")],
+        **options,
+    }
+    return pull(number, **settings)
+
+
+def running(number: int, **options: Any) -> dict[str, Any]:
+    """Another pull request whose checks run."""
+    checks = [run(REQUIRED[0], None, status="IN_PROGRESS")]
+    return pull(number, **{"checks": checks, "enabled": LATER, **options})
+
+
+@pytest.mark.parametrize("branch", sorted(branches.PICTURES))
+def test_pictures_give_way_to_a_pull_request_whose_checks_run(branch: str) -> None:
+    # Both are up to date, and the pictures, first in the line, would merge first: the
+    # other one had to run every check again.
+    github = FakeGitHub(with_pictures(1, branch=branch), running(2))
+    github.behind = {1: 0, 2: 0}
+
+    summary, warnings = with_job(github)
+
+    assert warnings == []
+    assert github.switched == [(1, "--disable-auto")]
+    assert github.updated == []
+    assert notes(summary) == {2: FLIES, 1: WAY.format(ahead=2) + OFF}
+
+
+def test_pictures_give_way_to_a_release_whose_checks_run() -> None:
+    release = running(3, branch=RELEASE, author="app/demo-release")
+    github = FakeGitHub(with_pictures(1), release)
+    github.behind = {1: 0, 3: 0}
+
+    summary, _ = with_job(github)
+
+    assert github.switched == [(1, "--disable-auto")]
+    assert notes(summary)[1] == WAY.format(ahead=3) + OFF
+
+
+@pytest.mark.parametrize("starts", [True, False])
+def test_pictures_give_way_to_a_release_that_is_built_anew(starts: bool) -> None:
+    # It is behind main and no other one is in flight, but its checks run in a moment.
+    release = pull(3, branch=RELEASE, enabled=LATER, author="app/demo-release")
+    github = FakeGitHub(with_pictures(1), release)
+    github.behind = {1: 0, 3: 2}
+    if not starts:
+        github.release_runs = [a_release_run(LATEST)]
+
+    summary, _ = with_job(github)
+
+    assert bool(github.started) is starts
+    assert github.switched == [(1, "--disable-auto")]
+    assert notes(summary)[1] == WAY.format(ahead=3) + OFF
+
+
+def test_pictures_that_are_behind_wait_at_the_end_with_their_auto_merge() -> None:
+    # They can't merge before the bot brings them up to date, so nothing is turned off.
+    github = FakeGitHub(with_pictures(1), pull(2, enabled=LATER))
+    github.behind = {1: 3, 2: 1}
+
+    summary, _ = with_job(github)
+
+    assert github.switched == []
+    assert [number for number, _ in github.updated] == [2]
+    assert notes(summary)[1] == WAY.format(ahead=2) + "."
+
+
+def test_pictures_that_gave_way_keep_waiting_without_another_call() -> None:
+    github = FakeGitHub(with_pictures(1, enabled=None), running(2))
+    github.behind = {1: 0, 2: 0}
+    github.off_by = {1: THE_APP}
+
+    summary, _ = with_job(github)
+
+    assert github.switched == []
+    assert notes(summary)[1] == WAY.format(ahead=2) + "."
+
+
+def test_pictures_take_their_turn_once_nothing_else_is_about_to_merge() -> None:
+    # The one that they gave way to merged, which left them behind; the other one waits
+    # for a fix.
+    github = FakeGitHub(
+        with_pictures(1, enabled=None, checks=passed()),
+        pull(2, enabled=LATER, checks=[run(REQUIRED[0], "FAILURE")]),
+    )
+    github.behind = {1: 1, 2: 1}
+    github.off_by = {1: THE_APP}
+
+    summary, warnings = with_job(github)
+
+    assert warnings == []
+    assert github.switched == [(1, "--auto --squash")]
+    assert [number for number, _ in github.updated] == [1]
+    assert notes(summary)[1] == (
+        f"{ON_AGAIN} was 1 commit behind `main`: brought up to date, its checks run now."
+    )
+
+
+def test_pictures_whose_checks_still_run_are_in_flight_in_their_turn() -> None:
+    github = FakeGitHub(with_pictures(1, enabled=None))
+    github.behind = {1: 0}
+    github.off_by = {1: THE_APP}
+
+    summary, _ = with_job(github)
+
+    assert github.switched == [(1, "--auto --squash")]
+    assert github.updated == []
+    assert notes(summary)[1] == f"{ON_AGAIN} {FLIES}"
+
+
+def test_pictures_in_flight_go_first_when_every_other_one_is_behind() -> None:
+    # Their checks run already, so the merge costs the others nothing.
+    github = FakeGitHub(with_pictures(1), pull(2, enabled=LATER))
+    github.behind = {1: 0, 2: 1}
+
+    summary, _ = with_job(github)
+
+    assert github.switched == []
+    assert github.updated == []
+    assert notes(summary) == {2: "waits in line.", 1: FLIES}
+
+
+def test_pictures_give_way_for_a_day_at_most() -> None:
+    # A day after they came, they take their place by that time, before the others.
+    long_ago = (NOW - timedelta(days=1)).isoformat().replace("+00:00", "Z")
+    github = FakeGitHub(
+        with_pictures(1, enabled=None, created=long_ago, checks=passed()),
+        pull(2, enabled=EARLY),
+    )
+    github.behind = {1: 4, 2: 1}
+    github.off_by = {1: THE_APP}
+
+    summary, _ = with_job(github)
+
+    assert github.switched == [(1, "--auto --squash")]
+    assert [number for number, _ in github.updated] == [1]
+    assert notes(summary)[2] == "waits in line."
+    # A minute earlier, they still gave way.
+    github = FakeGitHub(*github.pulls)
+    github.behind = {1: 4, 2: 1}
+    github.off_by = {1: THE_APP}
+    next_branch(
+        Api(github),
+        REPO,
+        Job(Api(github.as_job), ACCOUNT),
+        now=NOW - timedelta(minutes=1),
+    )
+    assert github.switched == []
+    assert [number for number, _ in github.updated] == [2]
+
+
+def test_pictures_whose_auto_merge_a_person_turned_on_dont_give_way() -> None:
+    github = FakeGitHub(with_pictures(1, enabler="Dennis-Otto"), running(2))
+    github.behind = {1: 0, 2: 0}
+
+    summary, _ = with_job(github)
+
+    assert github.switched == []
+    assert notes(summary) == {1: FLIES, 2: "waits in line."}
+
+
+@pytest.mark.parametrize(
+    "off_by",
+    [{"__typename": "User", "login": "Dennis-Otto"}, None],
+    ids=["by a person", "never on"],
+)
+def test_pictures_whose_auto_merge_the_bot_didnt_turn_off_stay_out_of_the_line(
+    off_by: dict[str, str] | None,
+) -> None:
+    github = FakeGitHub(with_pictures(1, enabled=None), pull(2, enabled=LATER))
+    github.behind = {1: 1, 2: 1}
+    github.off_by = {1: off_by} if off_by else {}
+
+    summary, _ = with_job(github)
+
+    assert github.switched == []
+    assert [number for number, _ in github.updated] == [2]
+    assert notes(summary)[1] == (
+        "its auto-merge is off, so it stays out of the line until it is on again."
+    )
+
+
+@pytest.mark.parametrize("enabled", [EARLY, None])
+def test_outside_of_a_job_the_bot_switches_no_auto_merge(enabled: str | None) -> None:
+    # The next run would take the account of a person for one that turned it off.
+    github = FakeGitHub(with_pictures(1, enabled=enabled), running(2))
+    github.behind = {1: 0, 2: 0}
+    github.off_by = {1: THE_APP}
+
+    summary, _ = bot(github)
+
+    assert github.switched == []
+    assert notes(summary)[1] == (
+        WAY.format(ahead=2) + "."
+        if enabled
+        else "its auto-merge is off, so it stays out of the line until it is on again."
+    )
+
+
+@pytest.mark.parametrize("state", ["closed", "open"])
+def test_pictures_that_merged_meanwhile_are_no_warning(state: str) -> None:
+    github = FakeGitHub(with_pictures(1), running(2))
+    github.behind = {1: 0, 2: 0}
+    github.switch_error = "GraphQL: Can't disable auto-merge"
+    github.state = state
+
+    summary, warnings = with_job(github)
+
+    assert github.switched == [(1, "--disable-auto")]
+    if state == "closed":
+        assert warnings == []
+        assert notes(summary)[1] == "merged or closed since the list."
+    else:
+        assert len(warnings) == 1
+        assert "Can't disable auto-merge" in warnings[0]
+
+
+def test_an_auto_merge_that_github_refuses_leaves_the_turn_to_the_next_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("blueprint.github.sleep", lambda _seconds: None)
+    github = FakeGitHub(with_pictures(1, enabled=None))
+    github.behind = {1: 1}
+    github.off_by = {1: THE_APP}
+    github.switch_error = "GraphQL: Auto-merge is not allowed for this repository"
+
+    _, warnings = with_job(github)
+
+    assert github.updated == []
+    assert len(warnings) == 1
+    assert "Auto-merge is not allowed" in warnings[0]
+
+
+def test_pictures_whose_required_check_failed_wait_for_a_fix() -> None:
+    github = FakeGitHub(
+        with_pictures(1, checks=[run(REQUIRED[0], "FAILURE")]), running(2)
+    )
+    github.behind = {1: 0, 2: 0}
+
+    summary, _ = with_job(github)
+
+    assert github.switched == []
+    assert "failed: it waits for a fix" in notes(summary)[1]
+
+
+@pytest.mark.parametrize(
+    ("change", "pictures"),
+    [
+        ({}, True),
+        ({"enabled": None}, True),
+        # The branch of a fork may have any name, and so may that of a person.
+        ({"cross": True}, False),
+        ({"author": "Dennis-Otto"}, False),
+        ({"enabler": "Dennis-Otto"}, False),
+        # These change more than pictures.
+        ({"branch": "bot/diagrams"}, False),
+        ({"branch": "bot/issue-assistant"}, False),
+    ],
+)
+def test_what_only_brings_pictures(change: dict[str, Any], pictures: bool) -> None:
+    data = with_pictures(1, **change)
+
+    assert branches.only_pictures(data) is pictures
+    assert Pull.of(data, NOW).gives_way is pictures
 
 
 def test_a_conversation_to_resolve_holds_a_pull_request_back_where_the_rules_say_so() -> (
@@ -2158,7 +2485,7 @@ def test_a_pull_request_takes_what_gh_lists() -> None:
     data["autoMergeRequest"] = {}
     data["statusCheckRollup"] = None
 
-    found = Pull.of(data)
+    found = Pull.of(data, NOW)
 
     assert found == Pull(
         9, "feat/change-9", f"{9:040x}", "", "UNKNOWN", True, "", {}, author=CONTRIBUTOR
@@ -2173,7 +2500,7 @@ def test_the_line_needs_the_list_of_github() -> None:
     github.list_error = "HTTP 502: Bad Gateway"
 
     with pytest.raises(GitHubError, match="Bad Gateway"):
-        waiting(Api(github), REPO, "main")
+        waiting(Api(github), REPO, "main", NOW)
 
 
 # --------------------------------------------------------------------------- forks
