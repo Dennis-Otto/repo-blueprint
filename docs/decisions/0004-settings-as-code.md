@@ -1,6 +1,6 @@
 # Keep the settings of every repository as code, applied by a bot
 
-- Status: accepted
+- Status: accepted, amended by [0077](0077-a-second-app-writes-the-administration.md), with which a second app of the owner, the settings app, applies the settings once it is set up, so that the release app can give up *Administration*
 - Date: 2026-10-07
 
 ## Context

@@ -1,6 +1,6 @@
 # The Dependabot alert bot runs every day, in the Release workflow
 
-- Status: accepted
+- Status: accepted, amends [0086](0086-accepted-advisories-close-their-dependabot-alerts.md)
 - Date: 2026-11-14
 
 ## Context

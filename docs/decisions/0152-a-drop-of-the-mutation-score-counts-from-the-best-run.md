@@ -1,6 +1,6 @@
 # A drop of the mutation score counts from the best run
 
-- Status: accepted
+- Status: accepted, amends [0031](0031-mutation-tests-in-parts-with-the-logic-first-and-an-issue-on-a-drop.md)
 - Date: 2026-11-13
 
 ## Context

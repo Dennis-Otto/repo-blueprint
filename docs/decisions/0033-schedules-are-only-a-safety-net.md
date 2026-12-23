@@ -1,6 +1,6 @@
 # Bots start from events, and their schedules are only a safety net
 
-- Status: accepted, amended by [0128](0128-the-sync-bot-looks-for-a-release-of-the-issue-assistant-every-hour.md), with which the sync bot of the issue assistant looks on an hourly schedule, since no event of another repository can start it, and by [0175](0175-the-release-pull-request-is-rebuilt-once-before-it-merges.md), with which the release pull request stays current with every merge that changes its notes, and is rebuilt for any other once auto-merge is on for it
+- Status: accepted, amended by [0083](0083-every-repository-runs-its-schedules-at-times-of-its-own.md), with which every repository runs these schedules at times of its own, and by [0128](0128-the-sync-bot-looks-for-a-release-of-the-issue-assistant-every-hour.md), with which the sync bot of the issue assistant looks on an hourly schedule, since no event of another repository can start it, and by [0175](0175-the-release-pull-request-is-rebuilt-once-before-it-merges.md), with which the release pull request stays current with every merge that changes its notes, and is rebuilt for any other once auto-merge is on for it, and by [0180](0180-the-blueprint-releases-at-most-once-a-day.md), with which the schedule of the release bot moved from 05:25 to 02:25 UTC
 - Date: 2026-10-18
 
 ## Context
@@ -34,4 +34,8 @@ Option 2.
 
 ## Consequences
 
-The schedules of a project start 68 to 78 runs a week, about ten a day, instead of about 540, and with the runs that they start about 20 a day instead of close to 200; `tests/test_template.py` keeps every kind of project at twelve scheduled runs a day at most, no schedule on the full hour and no comment that promises a time. A merge of Dependabot starts the release bot and the branch bot at once, as Renovate's does. An event that GitHub loses waits for the next run of the schedule, at most six hours for the branch bot and a day for the release bot, or for the bot-health bot at night, which starts a workflow whose schedule GitHub missed; a person can start either at once in *Actions*. Since issue assistant v1.5.0, Issue lifecycle skips the scheduled runs of the release bot, so they leave only a skipped job that costs no minutes; only the comment in its template that still says the scheduled run comes every hour is left for the issue assistant. Renovate keeps its schedule of every two hours, which GitHub runs a few times a day; decision 0029 sets when its updates come.
+The schedules of a project start 68 to 78 runs a week, about ten a day, instead of about 540, and with the runs that they start about 20 a day instead of close to 200; `tests/test_template.py` keeps every kind of project at twelve scheduled runs a day at most, no schedule on the full hour and no comment that promises a time.
+
+A merge of Dependabot starts the release bot and the branch bot at once, as Renovate's does. An event that GitHub loses waits for the next run of the schedule, at most six hours for the branch bot and a day for the release bot, or for the bot-health bot at night, which starts a workflow whose schedule GitHub missed; a person can start either at once in *Actions*.
+
+Since issue assistant v1.5.0, Issue lifecycle skips the scheduled runs of the release bot, so they leave only a skipped job that costs no minutes; only the comment in its template that still says the scheduled run comes every hour is left for the issue assistant. Renovate keeps its schedule of every two hours, which GitHub runs a few times a day; decision 0029 sets when its updates come.

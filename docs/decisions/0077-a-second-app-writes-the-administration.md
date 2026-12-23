@@ -1,6 +1,6 @@
 # A second app writes the administration, and the blueprint bot widens the allowed actions with it
 
-- Status: accepted, amends [0074](0074-every-pull-request-follows-the-actions-that-its-workflows-run-in-turn.md), [0075](0075-the-settings-bot-asks-for-only-what-it-needs-and-environments-bind-administrators.md) and [0038](0038-new-alerts-and-unlisted-actions-stop-a-pull-request.md)
+- Status: accepted, amends [0074](0074-every-pull-request-follows-the-actions-that-its-workflows-run-in-turn.md), [0075](0075-the-settings-bot-asks-for-only-what-it-needs-and-environments-bind-administrators.md) and [0038](0038-new-alerts-and-unlisted-actions-stop-a-pull-request.md), amended by [0086](0086-accepted-advisories-close-their-dependabot-alerts.md), with which the settings app also has *Dependabot alerts* (read and write), for the job that closes the alerts of accepted advisories
 - Date: 2026-10-25
 
 ## Context

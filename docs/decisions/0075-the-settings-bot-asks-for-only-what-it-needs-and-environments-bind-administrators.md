@@ -1,6 +1,6 @@
 # The settings bot asks for only what it needs, and environments bind administrators
 
-- Status: accepted
+- Status: accepted, amended by [0077](0077-a-second-app-writes-the-administration.md), with which option 4 is there as well: once the owner has set up the settings app, the settings bot takes its token from that app
 - Date: 2026-10-25
 
 ## Context
@@ -45,4 +45,4 @@ A release app that lacks one of the seven permissions now fails the settings bot
 
 An administrator can no longer approve a deployment past the rules of `release` or `issue-assistant`; a job that needs their secrets runs on `main`.
 
-What remains for later: the second app of option 4, which the owner creates. A token of Renovate for each repository, so that a package manager that runs code of one repository's dependencies can't push to the others, came with [decision 0094](0094-each-run-of-renovate-has-a-token-for-its-repository-alone.md).
+What remained for later came since: the second app of option 4, which the owner creates, with [decision 0077](0077-a-second-app-writes-the-administration.md), and a token of Renovate for each repository, so that a package manager that runs code of one repository's dependencies can't push to the others, with [decision 0094](0094-each-run-of-renovate-has-a-token-for-its-repository-alone.md).

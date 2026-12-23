@@ -1,6 +1,6 @@
 # A dependency dashboard, the whole Monday, fix(deps) for what the users run, and pinned downloads that move with their checksum
 
-- Status: accepted, amended by [0057](0057-renovate-keeps-no-dependency-dashboard.md), which switches the dependency dashboard off again
+- Status: accepted, amended by [0057](0057-renovate-keeps-no-dependency-dashboard.md), which switches the dependency dashboard off again, and by [0137](0137-the-refresh-of-the-lock-files-merges-by-itself-from-versions-a-week-old.md), with which Renovate also runs a command of `blueprint.py` after the refresh of the lock files
 - Date: 2026-10-17
 
 ## Context

@@ -1,6 +1,6 @@
 # The bots after the checks start the branch bot when a check failed for good
 
-- Status: accepted, amended by [0176](0176-the-bots-of-events-start-the-bot-health-bot-after-a-failure.md), with which the bots of events start the bot-health bot themselves, so that its list takes the filter `branches:` after all, and by [1400](1400-the-branch-bot-merges-what-renovate-merges-itself.md), with which a check that passed for a pull request that Renovate merges itself starts the branch bot as well
+- Status: accepted, amends [0028](0028-bring-one-pull-request-at-a-time-up-to-date.md), [0099](0099-the-branch-bot-takes-forks-into-its-line-and-approves-only-its-own-heads.md) and [0108](0108-the-runs-of-a-replaced-commit-give-their-runner-back.md), amended by [0176](0176-the-bots-of-events-start-the-bot-health-bot-after-a-failure.md), with which the bots of events start the bot-health bot themselves, so that its list takes the filter `branches:` after all, and by [1400](1400-the-branch-bot-merges-what-renovate-merges-itself.md), with which a check that passed for a pull request that Renovate merges itself starts the branch bot as well
 - Date: 2026-11-13
 
 ## Context

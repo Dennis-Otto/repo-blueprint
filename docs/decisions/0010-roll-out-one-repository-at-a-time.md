@@ -1,6 +1,6 @@
 # Roll out each release one repository at a time, and report every repository that misses it
 
-- Status: accepted
+- Status: accepted, amended by [0033](0033-schedules-are-only-a-safety-net.md), with which the release workflow looks once a day, no longer every hour, and by [0081](0081-one-registry-names-the-repositories-that-follow-the-blueprint.md), with which `.github/fleet.toml` gives the order of the repositories, and `reference.py` writes it into the workflow
 - Date: 2026-10-13
 
 ## Context
@@ -32,4 +32,8 @@ Only a run of the Release workflow that can have made a release starts a runner:
 
 ## Consequences
 
-A failure in one repository no longer holds up the others, and the run fails by the names of the repositories that missed the release, in its annotations and its summary. Each update pull request gets the runners of the account to itself, so it merges in about the time its checks take, and the pull requests of people keep runners free during a rollout. The whole rollout takes longer, up to about 15 minutes for each repository but the last; a repository that a later release reaches meanwhile takes that one, as its bot always updates to the latest release. Rollouts of releases that come close together overlap: GitHub starts a run of the Rollout after every run of the Release workflow, so the Rollout has no group for the whole workflow, in which a run that rolls nothing out would cancel the waiting rollout of a release. Each repository has a group of its own on the job that brings the release there, so two rollouts never work in the same repository at once, and the job of a newer release takes the place of an older one that still waits there. A release that the run of a later merge made, because the run of its own merge was lost, starts no rollout: start the Rollout by hand, or the weekly run of the bots brings it. A new repository of the release app needs no change of the rollout, but belongs in its list once its checks are known. The Rollout reads the job *publish the release* of the Release workflow by its name, which a test keeps.
+A failure in one repository no longer holds up the others, and the run fails by the names of the repositories that missed the release, in its annotations and its summary. Each update pull request gets the runners of the account to itself, so it merges in about the time its checks take, and the pull requests of people keep runners free during a rollout. The whole rollout takes longer, up to about 15 minutes for each repository but the last; a repository that a later release reaches meanwhile takes that one, as its bot always updates to the latest release.
+
+Rollouts of releases that come close together overlap: GitHub starts a run of the Rollout after every run of the Release workflow, so the Rollout has no group for the whole workflow, in which a run that rolls nothing out would cancel the waiting rollout of a release. Each repository has a group of its own on the job that brings the release there, so two rollouts never work in the same repository at once, and the job of a newer release takes the place of an older one that still waits there.
+
+A release that the run of a later merge made, because the run of its own merge was lost, starts no rollout: start the Rollout by hand, or the weekly run of the bots brings it. A new repository of the release app needs no change of the rollout, but belongs in its list once its checks are known. The Rollout reads the job *publish the release* of the Release workflow by its name, which a test keeps.

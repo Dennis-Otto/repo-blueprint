@@ -1,6 +1,6 @@
 # Every owner brings their own release app, and only the blueprint's owner gets its defaults
 
-- Status: accepted, amended by [0093](0093-the-release-app-comes-from-a-manifest-and-its-key-touches-no-disk.md), with which one command registers the app in place of the link of the checklist
+- Status: accepted, amended by [0051](0051-every-owner-chooses-who-runs-renovate-and-whether-an-ai-reads-the-issues.md), with which an owner without the hub runs Renovate in a workflow of the repository or takes the Mend Renovate app, and by [0093](0093-the-release-app-comes-from-a-manifest-and-its-key-touches-no-disk.md), with which one command registers the app in place of the link of the checklist
 - Date: 2026-10-18
 
 ## Context

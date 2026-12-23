@@ -17,7 +17,9 @@ Psalter, the fixer that comes with Psalm (`psalm --alter --issues=…`), can fix
 
 ## Decision
 
-Option 2. The `autofix` of the step *Psalm* in `.github/checks.toml` runs Psalter with those five issues, and with only those that the Psalm of the app knows how to fix, since Psalter fixes nothing when it is asked for one that it doesn't know, as `LegacySyntax` before Psalm 7.31.0. Its `writes` is `**/*.php`, as that of the coding standard, so the fix reaches a pull request of Renovate; the bot leaves a file of `.github/` to a person there, as for every fix. Psalter keeps a finding that `@psalm-suppress` silences. The step *Let Psalter fix what a newer Psalm finds in a docblock or a cast* of Variants writes a class with a finding of each of the five issues into the new Nextcloud app and the one that the update brings, with the Psalm that it locks, and fails when Psalm no longer reports one of them or when the autofix leaves one behind, so that an update of Psalm in `stacks/php` shows a change of Psalter before a release.
+Option 2. The `autofix` of the step *Psalm* in `.github/checks.toml` runs Psalter with those five issues, and with only those that the Psalm of the app knows how to fix, since Psalter fixes nothing when it is asked for one that it doesn't know, as `LegacySyntax` before Psalm 7.31.0. Its `writes` is `**/*.php`, as that of the coding standard, so the fix reaches a pull request of Renovate; the bot leaves a file of `.github/` to a person there, as for every fix. Psalter keeps a finding that `@psalm-suppress` silences.
+
+The step *Let Psalter fix what a newer Psalm finds in a docblock or a cast* of Variants writes a class with a finding of each of the five issues into the new Nextcloud app and the one that the update brings, with the Psalm that it locks, and fails when Psalm no longer reports one of them or when the autofix leaves one behind, so that an update of Psalm in `stacks/php` shows a change of Psalter before a release.
 
 ## Consequences
 

@@ -1,6 +1,6 @@
 # Every conflict that a pull request brings fails Downstream, in a page as well
 
-- Status: accepted, amended by [1410](1410-downstream-is-a-required-check.md), with which the check *downstream gate* holds a pull request until it brings no conflict, and by [1430](1430-the-blueprint-bot-keeps-the-higher-version-of-a-pin-that-conflicts.md), with which a conflict only about the version of a pin resolves to the higher version, as the blueprint bot resolves it
+- Status: accepted, followed up by [1166](1166-downstream-runs-the-checks-of-each-repository-on-its-update.md), with which a job of Downstream for each repository runs its own checks on its update, amended by [1410](1410-downstream-is-a-required-check.md), with which the check *downstream gate* holds a pull request until it brings no conflict, and by [1430](1430-the-blueprint-bot-keeps-the-higher-version-of-a-pin-that-conflicts.md), with which a conflict only about the version of a pin resolves to the higher version, as the blueprint bot resolves it
 - Date: 2026-11-28
 - Amends [0039](0039-try-every-change-on-the-repositories-that-take-the-blueprint.md)
 

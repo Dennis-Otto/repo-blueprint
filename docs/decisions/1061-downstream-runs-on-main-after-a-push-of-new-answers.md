@@ -1,6 +1,6 @@
 # Downstream runs on main after a push of new answers
 
-- Status: accepted
+- Status: accepted, amended by [1410](1410-downstream-is-a-required-check.md), with which Downstream runs on every pull request, without a filter of paths, and its check *downstream gate* is required
 - Date: 2026-11-19
 - Amends [0039](0039-try-every-change-on-the-repositories-that-take-the-blueprint.md)
 
