@@ -7,6 +7,31 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.35.0](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.34.0...v1.35.0) (2026-12-23)
+
+
+### Features
+
+* the first day of a new repository, from its first checks to its first question ([#1469](https://github.com/Dennis-Otto/repo-blueprint/issues/1469)) ([70d3eb8](https://github.com/Dennis-Otto/repo-blueprint/commit/70d3eb887c6520c70cff78be8b81dcda1a80fdc9))
+* **website:** open the menu by keyboard on a narrow window, and check each page in half the time ([59e14b5](https://github.com/Dennis-Otto/repo-blueprint/commit/59e14b5bbcdb36486b1ebb0a5190a3df651dd4f3))
+
+
+### Bug fixes
+
+* a record with a wrong number is annotated at its own file ([59e14b5](https://github.com/Dennis-Otto/repo-blueprint/commit/59e14b5bbcdb36486b1ebb0a5190a3df651dd4f3))
+* **a11y:** the accessibility check reads the tags of a page as a browser does, also in upper case ([59e14b5](https://github.com/Dennis-Otto/repo-blueprint/commit/59e14b5bbcdb36486b1ebb0a5190a3df651dd4f3))
+* **bots:** a bot of the schedule that used up its rate limit leaves the work to its next run ([70d3eb8](https://github.com/Dennis-Otto/repo-blueprint/commit/70d3eb887c6520c70cff78be8b81dcda1a80fdc9))
+* **bots:** an update of the blueprint brings no deleted file back and keeps the commits of the other bots ([59e14b5](https://github.com/Dennis-Otto/repo-blueprint/commit/59e14b5bbcdb36486b1ebb0a5190a3df651dd4f3))
+* **bots:** the fix bot commits a fix of a file of up to 4 MB ([59e14b5](https://github.com/Dennis-Otto/repo-blueprint/commit/59e14b5bbcdb36486b1ebb0a5190a3df651dd4f3))
+* no beta of an unknown version, and the bots sit out the page of a gateway ([#1464](https://github.com/Dennis-Otto/repo-blueprint/issues/1464)) ([70d3eb8](https://github.com/Dennis-Otto/repo-blueprint/commit/70d3eb887c6520c70cff78be8b81dcda1a80fdc9))
+* **security:** the AI of the issue assistant reaches only the hosts of the engine in use ([59e14b5](https://github.com/Dennis-Otto/repo-blueprint/commit/59e14b5bbcdb36486b1ebb0a5190a3df651dd4f3))
+* **website:** the page that wasn't found leads only to pages of its own website ([59e14b5](https://github.com/Dennis-Otto/repo-blueprint/commit/59e14b5bbcdb36486b1ebb0a5190a3df651dd4f3))
+
+
+### Performance
+
+* runners go to what can still change a merge, not to updates built anew and idle bots ([#1466](https://github.com/Dennis-Otto/repo-blueprint/issues/1466)) ([70d3eb8](https://github.com/Dennis-Otto/repo-blueprint/commit/70d3eb887c6520c70cff78be8b81dcda1a80fdc9))
+
 ## [1.34.0](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.33.1...v1.34.0) (2026-12-22)
 
 ### Features
