@@ -1058,7 +1058,7 @@ def test_the_real_repositories_of_a_kind() -> None:
     assert german.endswith(
         "\n\nDer Workflow Variants probiert jeden Pull Request des Blueprints, der"
         " ändert, was die Antworten von Alpha rendern, mit ihnen aus, bevor er"
-        " merged.\n"
+        " gemergt wird.\n"
     )
 
 

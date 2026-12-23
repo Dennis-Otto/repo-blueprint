@@ -4,9 +4,13 @@ The files of the community, the dev container and the rules for coding agents.
 
 ## Community
 
-README, contributing guide with the coding standards and the rule that every change brings its tests, code of conduct, security policy with how to verify a release and an assurance case, the security design of the software (`docs/security.md`), support, governance with the roles and the continuity of the project, issue forms, pull request template, records of the decisions that shape the project (`docs/decisions/`), discussions with forms for questions and ideas and an announcement of every release, sponsor button, social preview.
+- **For contributors:** the README, the contributing guide with the coding standards and the rule that every change brings its tests, the code of conduct, issue forms and the template of pull requests.
+- **For security:** the security policy with how to verify a release and an assurance case, and the security design of the software in `docs/security.md`.
+- **For the project itself:** the governance with the roles and the continuity of the project, and the records of the decisions that shape it in `docs/decisions/`.
+- **For questions:** the ways to get support, and discussions with forms for questions and ideas and an announcement of every release.
+- **For those who look around:** a sponsor button and the social preview.
 
-**How:** .
+**How:** `README.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, `GOVERNANCE.md`, `SUPPORT.md`, `.github/ISSUE_TEMPLATE/`, `.github/DISCUSSION_TEMPLATE/`, `.github/FUNDING.yml`.
 
 ## Development
 

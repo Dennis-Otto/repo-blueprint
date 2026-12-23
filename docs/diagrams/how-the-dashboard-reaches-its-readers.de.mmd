@@ -5,10 +5,10 @@ config:
 ---
 flowchart TB
     accTitle: Wie das Dashboard seine Leser erreicht
-    accDescr: Alle zwei Stunden, nach einer Änderung des Changelogs und auf Abruf führt der Dashboard-Workflow dashboard.py aus, das liest, was GitHub von jedem öffentlichen Repository des Besitzers zeigt: seine Releases, Pull Requests, Läufe und Berichte und sein Scorecard, und einmal in der Woche fragt es die Codesuche von GitHub nach den öffentlichen Repositorys anderer Besitzer, die mit dem Blueprint gebaut sind. Es schreibt die Seite und daneben dieselben Daten als repos.json, die Gesundheit jedes Tages als history.json, die 30 neuesten Releases als Atom-Feed releases.atom und die Repositorys anderer Besitzer als made-with.json. GitHub Pages veröffentlicht sie unter Adressen, die bleiben, und ein Job nach der Veröffentlichung fragt jede Datei ab. Menschen lesen die Seite, die Website des Besitzers liest repos.json, und Feedreader folgen releases.atom.
+    accDescr: Alle zwei Stunden, nach einer Änderung des Changelogs und auf Abruf führt der Dashboard-Workflow dashboard.py aus, das liest, was GitHub von jedem öffentlichen Repository des Eigentümers zeigt: seine Releases, Pull Requests, Läufe und Berichte und sein Scorecard, und einmal in der Woche fragt es die Codesuche von GitHub nach den öffentlichen Repositorys anderer Eigentümer, die mit dem Blueprint gebaut sind. Es schreibt die Seite und daneben dieselben Daten als repos.json, die Gesundheit jedes Tages als history.json, die 30 neuesten Releases als Atom-Feed releases.atom und die Repositorys anderer Eigentümer als made-with.json. GitHub Pages veröffentlicht sie unter Adressen, die bleiben, und ein Job nach der Veröffentlichung fragt jede Datei ab. Menschen lesen die Seite, die Website des Eigentümers liest repos.json, und Feedreader folgen releases.atom.
 
     start["Alle zwei Stunden · eine Änderung des Changelogs<br>auf Abruf"]
-    search["Die Codesuche von GitHub · einmal in der Woche<br>.copier-answers.yml anderer Besitzer"]
+    search["Die Codesuche von GitHub · einmal in der Woche<br>.copier-answers.yml anderer Eigentümer"]
     collect["dashboard.py<br>was GitHub von jedem Repository zeigt<br>Releases · Pull Requests · Läufe · Scorecard"]
     page["index.html<br>die Seite"]
     data["repos.json<br>dieselben Daten"]
@@ -17,7 +17,7 @@ flowchart TB
     made["made-with.json<br>auch mit dem Blueprint gebaut"]
     pages["GitHub Pages<br>/repo-blueprint/dashboard/<br>jede Datei abgefragt"]
     people["Menschen"]
-    hub["Die Website des Besitzers"]
+    hub["Die Website des Eigentümers"]
     readers["Feedreader"]
 
     start --> collect

@@ -5,7 +5,7 @@ config:
 ---
 flowchart TB
     accTitle: Wann die Prüfungen laufen
-    accDescr: Jeder Pull Request führt die vorgeschriebenen Prüfungen aus, darunter das Fuzzing, das nur eine Änderung des Python-Codes, seiner Ziele oder seiner Werkzeuge fuzzt, und zizmor, auf dessen Analyse die Regeln von main warten, und die Scanner dessen, was er ändert: OSV-Scanner für eine Lock-Datei und die Link-Prüfung für ein Dokument. Der Release-Pull-Request, der nur den Changelog und die Version ändert, führt die vorgeschriebenen Prüfungen und zizmor ohne die Scanner aus. Nach einem Merge führt main nur aus, was eine Vergleichsbasis hält oder veröffentlicht. Jede Woche führt main Lint und die CI aus, für das, was kein Commit ändert, die Scanner vollständig, den Secret Scan der ganzen History und die SBOM. Dreimal in der Woche prüft es das neueste Python und Node und das neueste und das älteste PHP.
+    accDescr: Jeder Pull Request führt die Pflichtprüfungen aus, darunter das Fuzzing, das nur eine Änderung des Python-Codes, seiner Ziele oder seiner Werkzeuge fuzzt, und zizmor, auf dessen Analyse die Regeln von main warten, und die Scanner dessen, was er ändert: OSV-Scanner für eine Lock-Datei und die Link-Prüfung für ein Dokument. Der Release-Pull-Request, der nur den Changelog und die Version ändert, führt die Pflichtprüfungen und zizmor ohne die Scanner aus. Nach einem Merge führt main nur aus, was eine Vergleichsbasis hält oder veröffentlicht. Jede Woche führt main Lint und die CI aus, für das, was kein Commit ändert, die Scanner vollständig, den Secret Scan der ganzen History und die SBOM. Dreimal in der Woche prüft es das neueste Python und Node und das neueste und das älteste PHP.
 
     pr["Pull Request"]
     rpr["Release-Pull-Request<br>Changelog und Version"]

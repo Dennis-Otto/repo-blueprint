@@ -4,7 +4,14 @@ How a change becomes a signed release, and the security checks of every reposito
 
 ## Releases
 
-A pull request with the next version, decided from the titles of the merged pull requests (`fix` a patch, `feat` a minor, `!` a major version, or a minor one while the version is below 1.0.0), and the text of the fragments in `changelog.d/` and of *Unreleased* in the changelog as its notes; merging it publishes the release with its package, SBOM and the signed provenance of an isolated build, which holds no secret unless a Nextcloud app needs the key that signs it (SLSA Build Level 3; a container image has an isolated build of its own, `build-image.yml`), delivers it, and then verifies it as its users can, also every week and as soon as someone else publishes a release; a release of nothing but dependency updates merges itself once a day, also beside a bot's commit that makes no release, such as new pictures, while a change of a person waits for the maintainer, so that the updates of a day make one release, and at once when it fixes a vulnerability; where the repository variable `BETA_CHANNEL` is true, every change for users also becomes a beta of the next release, a prerelease for testers.
+The release bot keeps one pull request with the next version, and merging it publishes the release:
+
+- **The version** follows from the titles of the merged pull requests: `fix` a patch, `feat` a minor, `!` a major version, or a minor one while the version is below 1.0.0.
+- **The notes** are the text of the fragments in `changelog.d/` and of *Unreleased* in the changelog.
+- **The build** is isolated and holds no secret, unless a Nextcloud app needs the key that signs it. Its signed provenance reaches SLSA Build Level 3, and the release carries its package and its SBOMs. A container image has an isolated build of its own, `build-image.yml`.
+- **Verified as its users can,** right after the delivery, every week, and as soon as someone else publishes a release.
+- **Who merges it:** a release of nothing but dependency updates merges itself once a day, also beside a bot's commit that makes no release, such as new pictures, and at once when it fixes a vulnerability. One with a change of a person waits for the maintainer, unless the repository releases [once a day](#once-a-day).
+- **Betas:** where the repository variable `BETA_CHANNEL` is true, every change for users also becomes a beta of the next release, a prerelease for testers.
 
 **How:** Release-please, the release app, immutable releases, `verify-release.yml`.
 
@@ -17,11 +24,18 @@ The title of a pull request decides the next version, and merging the release pu
   <img src="../images/diagrams/from-a-change-to-a-release.svg" alt="From a change to a release: A pull request whose title is fix, feat or feat! merges into main once every check passes. The release bot keeps a release pull request with the next version and the text of the fragments and of Unreleased. Merging it signs its tag first, in the next run of the release bot, then builds the release in isolation once the tag checks out, signs and publishes it, delivers it and verifies it, then and every week. With BETA_CHANNEL, every change for users also becomes a beta.">
 </picture>
 
-A pull request describes what it changes for users in a file of its own, a fragment in `changelog.d/`, such as `changelog.d/dark-mode.md`, below the heading of its kind of change, such as `### Features`. A new file conflicts with nothing, so pull requests that run at the same time merge one after another, without a person who merges `main` into each of them, and a release no longer conflicts with the pull requests that wait. The check of the title, *conventional title*, checks each fragment of a pull request as the release takes it in and counts only a new one as its entry, `scripts/check.sh` checks every fragment that waits on `main` as well, and the release bot moves every fragment into the section of the release and deletes it in the same commit. A heading that surely means a kind of change, such as `### Fixes` for `### Fixed` or `## Features` for `### Features`, the fix bot renames on the branch of the pull request and suggests on one from a fork; one as close to one kind as to another, such as `### Change`, stays for its author. Until the release, a page of the website that includes `CHANGELOG.md`, such as the changelog of this one, shows the entries of the fragments under *Unreleased*, grouped as the release groups them. A line under `## Unreleased` in `CHANGELOG.md` still works.
+A pull request describes what it changes for users in a file of its own, a fragment in `changelog.d/`, such as `changelog.d/dark-mode.md`, below the heading of its kind of change, such as `### Features`.
+
+- **No conflicts:** a new file conflicts with nothing, so pull requests that run at the same time merge one after another, and a release conflicts with none that waits. A line under `## Unreleased` in `CHANGELOG.md` still works.
+- **Checked:** the check of the title, *conventional title*, checks each fragment of a pull request as the release takes it in and counts only a new one as its entry. `scripts/check.sh` checks every fragment that waits on `main` as well.
+- **Fixed:** a heading that surely means a kind of change, such as `### Fixes` for `### Fixed` or `## Features` for `### Features`, the fix bot renames on the branch of the pull request and suggests on one from a fork. One as close to one kind as to another, such as `### Change`, stays for its author.
+- **Taken in:** the release bot moves every fragment into the section of the release and deletes it in the same commit. Until then, a page of the website that includes `CHANGELOG.md` shows the entries under *Unreleased*, grouped as the release groups them.
 
 The records of decisions take the same way: a pull request names its record after its own number, or that of the issue that it fixes, and leaves the index alone, and the commit that writes the changelog writes the row of each new record and the status of each record into `docs/decisions/README.md`, while the website lists them at once (decision 1033).
 
-release-please reads the title of each merged pull request, not its whole description. The squash commit carries the description, and a line of it that the strict parser of release-please takes for a footer, such as `**[(Full` of the release notes that Renovate quotes, made it skip the commit in a run that passed, so that a fix waited for another release, which didn't list it. So before release-please runs, the release bot writes the title and the lines `Release-As:` and `BREAKING CHANGE:` of each pull request since the last release that can change it into the end of its description, as an override in an HTML comment that the page doesn't show; an edit that GitHub refuses is a warning, and release-please runs anyway. The release pull request changes only when its notes change; release-please rebuilt it in every run before, and every check of it started again (decision 0060 of the [decisions](https://github.com/Dennis-Otto/repo-blueprint/blob/main/docs/decisions/README.md)).
+release-please reads the title of each merged pull request, not its whole description ([decision 0060](../decisions/0060-release-please-reads-the-title-of-each-merged-pull-request.md)). The squash commit carries the description, and a line of it that the strict parser of release-please took for a footer, such as `**[(Full` of the release notes that Renovate quotes, made it skip the commit in a run that passed.
+
+So before release-please runs, the release bot writes the title and the lines `Release-As:` and `BREAKING CHANGE:` of each merged pull request into the end of its description, as an override in an HTML comment that the page doesn't show. An edit that GitHub refuses is a warning, and release-please runs anyway.
 
 A pull request with several changes can name them itself, in an override of its own: an HTML comment in its description from `BEGIN_COMMIT_OVERRIDE` to `END_COMMIT_OVERRIDE` with a Conventional Commit on each line, such as `fix: …` and `feat: …`. The release then takes those instead of the title, and the report of the pull request names the version that follows from them.
 
@@ -32,7 +46,13 @@ An override, `Release-As:` and `BREAKING CHANGE:` count only in a pull request o
   <img src="../images/diagrams/the-changelog-without-conflicts.svg" alt="The changelog without conflicts: Two pull requests each add a file of their own to changelog.d, so they merge into main one after the other without a conflict. The release bot writes the section of the next release from the fragments and the text of Unreleased into CHANGELOG.md of the release pull request, and deletes the fragments in the same commit. Merging it makes that section the notes of the release. Until then, the website shows the entries of the fragments under Unreleased, and the fix bot renames a heading of a fragment that surely means a kind of change.">
 </picture>
 
-A merge that changes the notes of the release pull request, such as a `feat`, a `fix` or a `perf`, has release-please rebuild it on `main` at once, which also moves the version that the number of a beta comes from. A merge that changes nothing that it releases, such as `docs`, `chore`, `ci` or `test`, leaves it behind `main`, which holds up nothing: the release bot rebuilds it on `main` once auto-merge is on for it, and in the daily run and a run by hand. Turning auto-merge on for a release pull request that is behind `main` starts the release bot within minutes: the branch bot starts it, unless a run of it that came since still runs, and never updates the branch itself. So a release pull request is rebuilt once before it merges, not after every merge of a day, which started every check of it again for a release that stayed the same; it merges one round of checks later, about 15 to 25 minutes. A release of dependency updates still merges by itself, daily and at once with the fix of a vulnerability, since the run that turns auto-merge on for it rebuilds it first. The changelog of the release pull request still takes in the fragments and the text of Unreleased of `main` in every run, also while it is behind, and the summary of the branch bot shows a release pull request that is behind as one that waits for its rebuild, not as stuck. Pressing *Update branch* on it can only bring in changes that no notes list ([decision 0175](../decisions/0175-the-release-pull-request-is-rebuilt-once-before-it-merges.md)).
+When the release pull request is rebuilt on `main` ([decision 0175](../decisions/0175-the-release-pull-request-is-rebuilt-once-before-it-merges.md)):
+
+- **At once,** after a merge that changes its notes, such as a `feat`, a `fix` or a `perf`.
+- **Later,** after a merge that changes nothing that it releases, such as `docs`, `chore`, `ci` or `test`. The pull request then stays behind `main`, which holds up nothing: its changelog still takes in the fragments of `main` in every run, and the summary of the branch bot shows it as one that waits for its rebuild.
+- **Once before it merges:** when auto-merge is on for it, in the daily run and in a run by hand. When you turn auto-merge on while it is behind, the branch bot starts the release bot within minutes. It merges one round of checks later, about 15 to 25 minutes.
+
+Without this, every merge of a day started each of its checks again for a release that stayed the same. Pressing *Update branch* on it can only bring in changes that no notes list.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/diagrams/when-the-release-pull-request-is-rebuilt.dark.svg">
@@ -41,7 +61,11 @@ A merge that changes the notes of the release pull request, such as a `feat`, a 
 
 ### Once a day
 
-Each release of the blueprint costs every repository that follows it an update pull request with all its checks, so the blueprint releases at most once a day ([decision 0180](../decisions/0180-the-blueprint-releases-at-most-once-a-day.md)): its `.github/repository.toml` sets the variable `RELEASE_MERGE` to `daily`. The release pull request collects what merged since the last release, as before, and the release bot merges it in its daily run, which GitHub starts from 02:25 UTC on, at present usually hours later, once its checks pass, after it rebuilt it on `main`; a daily run on a day (UTC) on which a release went out already leaves it to the next one. A release started by hand counts for that day too: v1.22.0 went out by hand at 01:55 UTC on 2026-11-18, so it was the release of that UTC day, and the next release of the bot came with the daily run of the next day. A comment in the release pull request says when it goes. The run of every other merge only keeps it current, and its log says why it waits.
+Each release of the blueprint costs every repository that follows it an update pull request with all its checks, so the blueprint releases at most once a day ([decision 0180](../decisions/0180-the-blueprint-releases-at-most-once-a-day.md)): its `.github/repository.toml` sets the variable `RELEASE_MERGE` to `daily`.
+
+- **What happens:** the release pull request collects what merged since the last release, and the release bot merges it in its daily run once its checks pass, after it rebuilt it on `main`. The run of every other merge only keeps it current, and its log says why it waits.
+- **When:** GitHub starts the daily run from 02:25 UTC on, at present usually hours later. A comment in the release pull request says when it goes.
+- **One a day:** a daily run on a day (UTC) on which a release went out already, also one started by hand, leaves the release pull request to the next one.
 
 - **At once:** for a fix that can't wait, such as one for the repositories that a release broke, start the workflow *Release* by hand, under *Actions → Release → Run workflow* or with `gh workflow run release.yml`: it rebuilds the release pull request and merges it once its checks pass. A fix of a vulnerability that Renovate marks with `[security]` goes at once by itself, in the run of its merge. A run that a bot starts, such as the bot-health bot for a daily run that GitHub missed or that failed, keeps to the day as the daily run does: only a person's start makes a second release on a day.
 - **Why 02:25 UTC:** 03:25 in Berlin in winter, 04:25 in summer. It is the time of the cron, from which GitHub may start the daily run: after the cron of the daily look of the bot-health bot, before the weekly jobs of the repositories, which start from 03:20 on, and not on a full hour, when GitHub starts the most schedules. GitHub starts scheduled runs when it can, at present usually hours later, so the release and the Rollout come later in the day; when the run comes very late, the bot-health bot starts it first ([decision 1055](../decisions/1055-github-starts-the-daily-release-hours-after-its-schedule.md)).
@@ -91,9 +115,22 @@ A release of paperless-sync, as GitHub shows its assets: the signed app, its sig
 
 ## Security
 
-CodeQL, and for the PHP of a Nextcloud app the taint analysis of Psalm, which knows the controllers, files and HTTP client of Nextcloud and proves with a canary in every run that it still sees, OpenSSF Scorecard, dependency review, secret scan, SBOMs of what a release ships as SPDX and CycloneDX, by its name and version, OpenVEX, release tags signed without a key (gitsign) and checked before every build, findings watcher, the security audit of the workflows (zizmor), every lock file against the OSV database (OSV-Scanner), the network traffic of every job (Harden-Runner), blocked but for the hosts it needs in each job that holds a secret or may write, other than the few that `SECURITY.md` names with their reasons, the answers of OpenSSF Best Practices and of the OSPS Baseline that the blueprint guarantees (`.bestpractices.json`).
+What looks for weaknesses:
 
-**How:** Every action pinned to a commit hash.
+- **In the code:** CodeQL, and for the PHP of a Nextcloud app the taint analysis of Psalm, which knows the controllers, files and HTTP client of Nextcloud and proves with a canary in every run that it still sees.
+- **In the dependencies:** the dependency review of each pull request, and OSV-Scanner for every lock file against the OSV database.
+- **In the workflows:** zizmor audits them, and every action is pinned to a commit hash.
+- **For secrets:** the secret scan of each pull request, and every week of the whole history.
+- **In the practices:** OpenSSF Scorecard, and the answers of OpenSSF Best Practices and of the OSPS Baseline that the blueprint guarantees (`.bestpractices.json`).
+
+What protects a release and its users:
+
+- **Release tags** are signed without a key (gitsign) and checked before every build.
+- **Each release** lists what it ships in its SBOMs, as SPDX and CycloneDX, with an OpenVEX document of the advisories that the project accepts.
+- **Harden-Runner** records the network traffic of every job, and blocks every host but those it needs in each job that holds a secret or may write. `SECURITY.md` names the few exceptions with their reasons.
+- **Findings** fails while an alert of code scanning is open that `.github/findings.toml` doesn't accept.
+
+**How:** `codeql.yml`, `quick-checks.yml`, `osv-scanner.yml`, `zizmor.yml`, `scorecard.yml`, `findings.yml`, `sbom.yml`.
 
 ## App Store
 

@@ -32,7 +32,7 @@ The [website of the blueprint](https://dennis-otto.github.io/repo-blueprint/) ha
 
 <!-- --8<-- [start:quick-start] -->
 
-Git [with signing](https://dennis-otto.github.io/repo-blueprint/troubleshooting.html), Python 3.12 or later, [uv](https://docs.astral.sh/uv/) and GitHub CLI 2.48 or later, signed in as an administrator of the account or organization that will own the repository (`gh auth login`):
+You need Git [with signing](https://dennis-otto.github.io/repo-blueprint/troubleshooting.html#a-commit-has-no-verified-signature), Python 3.12 or later, [uv](https://docs.astral.sh/uv/) and GitHub CLI 2.48 or later, signed in as an administrator of the account or organization that will own the repository (`gh auth login`):
 
 ```sh
 uvx --from copier==9.19.1 copier copy gh:Dennis-Otto/repo-blueprint my-project
@@ -42,11 +42,11 @@ python3 .github/blueprint.py create
 
 ![copier copy in the terminal: Copier clones the blueprint and asks for the name Paperless Sync, the repository, a description, the kind of project, Python package, and the owner Dennis-Otto, takes the defaults for the rest, including the release app, writes the files and names the one command after it; the new repository has its community files, its checks and its workflows, and a dry run of python3 .github/blueprint.py create shows the commands that make it the repository on GitHub](docs/images/copier-copy.gif)
 
-With pipx in place of uv, the first line is `pipx run --spec copier==9.19.1 copier copy gh:Dennis-Otto/repo-blueprint my-project`, and a Copier of your own, Copier 9.8 or later, runs `copier copy gh:Dennis-Otto/repo-blueprint my-project`; on Windows, `py -3` runs Python in place of `python3`. Copying runs no code of the blueprint: the template has no tasks, migrations or Jinja extensions, so Copier needs no `--trust`.
-
-Copier asks for the name, a one-sentence description, the kind of project, the GitHub account or organization that owns it, the license (MIT, MIT-0, BSD-3-Clause, Apache-2.0, GPL-3.0-or-later or AGPL-3.0-or-later), a few details of the kind and the release app of the owner, which may stay empty until `app register` registers it. The homepage is the website that the Docs workflow publishes on GitHub Pages, unless you name another or none, and the README, the About box, the issue forms and the manifests link it; each kind starts with topics of its own, such as `home-assistant, hacs`, which HACS needs. Copier refuses an answer that would break a file, such as a name with `"""` or a backslash, or that GitHub or the App Store wouldn't take.
-
-`create` makes the repository of the copy, with no checkout of the blueprint: every copy brings `blueprint.py` in `.github/`. It takes the owner and the name from the answers of Copier, and its preflight first checks Python, Git and its signing, GitHub CLI and its sign-in, owner and name; a finding marked with ✘ stops it before anything is made, with the command that fixes it. Then `create` runs `git init --initial-branch=main`, commits the files with a sign-off, the scripts and the hook as executable on Windows too, creates the repository with `gh repo create` and pushes to it, public unless you add `--private` ([green on GitHub Free too](https://dennis-otto.github.io/repo-blueprint/faq.html#can-a-repository-be-private-and-what-does-it-cost)), has GitHub register every workflow ([why](https://dennis-otto.github.io/repo-blueprint/guide.html#what-create-checks-after-its-push)), then applies the settings as code and prints the checklist: what is left for a person, such as the release app and the secrets, and which steps are done.
+- **Without uv,** the first line is `pipx run --spec copier==9.19.1 copier copy gh:Dennis-Otto/repo-blueprint my-project`, and a Copier of your own, Copier 9.8 or later, runs `copier copy gh:Dennis-Otto/repo-blueprint my-project`. **On Windows,** `py -3` runs Python in place of `python3`.
+- **Copier asks** for the name, a one-sentence description, the kind of project, the account or organization that owns it, the license, a few details of the kind and the release app, which may stay empty for now. It refuses an answer that would break a file or that GitHub or the App Store wouldn't take, and [the reference](https://dennis-otto.github.io/repo-blueprint/reference/questions.html) describes every question.
+- **Copying runs no code of the blueprint:** the template has no tasks, migrations or Jinja extensions, so Copier needs no `--trust`.
+- **`create` makes the repository,** public unless you add `--private` ([what that costs](https://dennis-otto.github.io/repo-blueprint/faq.html#can-a-repository-be-private-and-what-does-it-cost)). It first checks what it needs, and a finding marked with ✘ stops it before anything is made, with the command that fixes it. Then it makes the first commit on `main`, creates the repository with `gh repo create`, pushes, has GitHub register every workflow ([why](https://dennis-otto.github.io/repo-blueprint/guide.html#what-create-checks-after-its-push)) and applies the settings as code.
+- **The checklist at its end** names what is left for you, such as the release app and the secrets. [The walkthrough](https://dennis-otto.github.io/repo-blueprint/own-account.html) goes through each step.
 
 <!-- --8<-- [end:quick-start] -->
 
@@ -83,7 +83,7 @@ Eight public repositories follow the blueprint, each with code of its own and th
 - **Rather than another Copier template,** such as copier-uv or scientific-python/cookie, which serve Python projects well: the blueprint brings one standard to Home Assistant, Nextcloud, GitHub Actions, Node and containers too, with signed releases of SLSA Build Level 3, SBOMs and VEX, and tests each release on every kind and the real repositories before rollout.
 - **Rather than projen:** projen writes the files of a project from code that runs at every synthesis, above all for TypeScript, AWS CDK and jsii. The blueprint needs no code of its own in the project: it keeps its own files current and leaves those of the project to you.
 
-[The comparison](https://dennis-otto.github.io/repo-blueprint/compare.html) puts them side by side, also where another tool fits better.
+[The comparison](https://dennis-otto.github.io/repo-blueprint/compare.html) puts them side by side, also where another tool fits better. [The questions and answers](https://dennis-otto.github.io/repo-blueprint/faq.html) say whether the blueprint is for one small project, and what words such as SLSA and SBOM mean.
 
 <!-- --8<-- [end:why] -->
 

@@ -34,7 +34,7 @@ Die [Website des Blueprints](https://dennis-otto.github.io/repo-blueprint/de/) z
 
 <!-- --8<-- [start:quick-start] -->
 
-Git [mit Signatur](https://dennis-otto.github.io/repo-blueprint/de/troubleshooting.html), Python ab 3.12, [uv](https://docs.astral.sh/uv/) und die GitHub CLI ab 2.48, angemeldet als Administrator des Kontos oder der Organisation, der das Repository gehören soll (`gh auth login`):
+Du brauchst Git [mit Signatur](https://dennis-otto.github.io/repo-blueprint/de/troubleshooting.html#ein-commit-hat-keine-verifizierte-signatur), Python ab 3.12, [uv](https://docs.astral.sh/uv/) und die GitHub CLI ab 2.48, angemeldet als Administrator des Kontos oder der Organisation, der das Repository gehören soll (`gh auth login`):
 
 ```sh
 uvx --from copier==9.19.1 copier copy gh:Dennis-Otto/repo-blueprint mein-projekt
@@ -44,11 +44,11 @@ python3 .github/blueprint.py create
 
 ![copier copy im Terminal: Copier klont den Blueprint und fragt nach dem Namen Paperless Sync, dem Repository, einer Beschreibung, der Art des Projekts, Python-Paket, und dem Eigentümer Dennis-Otto, übernimmt für den Rest die Vorgaben, auch die Release-App, schreibt die Dateien und nennt den einen Befehl danach; das neue Repository hat seine Community-Dateien, seine Prüfungen und seine Workflows, und ein Probelauf von python3 .github/blueprint.py create zeigt die Befehle, die daraus das Repository auf GitHub machen](docs/images/copier-copy.gif)
 
-Mit pipx statt uv lautet die erste Zeile `pipx run --spec copier==9.19.1 copier copy gh:Dennis-Otto/repo-blueprint mein-projekt`, und ein eigenes Copier, Copier ab 9.8, führt `copier copy gh:Dennis-Otto/repo-blueprint mein-projekt` aus; unter Windows startet `py -3` Python statt `python3`. Das Kopieren führt keinen Code des Blueprints aus: Das Template hat keine Tasks, Migrationen oder Jinja-Erweiterungen, also braucht Copier kein `--trust`.
-
-Copier fragt nach Name, einer Beschreibung in einem Satz, der Art des Projekts, dem GitHub-Konto oder der Organisation, der es gehört, der Lizenz (MIT, MIT-0, BSD-3-Clause, Apache-2.0, GPL-3.0-or-later oder AGPL-3.0-or-later), ein paar Details der Art und der Release-App des Eigentümers, die leer bleiben darf, bis `app register` sie registriert hat. Die Homepage ist die Website, die der Docs-Workflow auf GitHub Pages veröffentlicht, wenn du keine andere oder keine nennst, und README, About-Box, Issue-Formulare und die Manifeste verlinken sie; jede Art beginnt mit eigenen Topics, etwa `home-assistant, hacs`, die HACS braucht. Copier lehnt eine Antwort ab, die eine Datei kaputt machen würde, etwa einen Namen mit `"""` oder einem Backslash, oder eine, die GitHub oder der App Store nicht nähme.
-
-`create` macht aus der Kopie das Repository, ohne Checkout des Blueprints: Jede Kopie bringt `blueprint.py` in `.github/` mit. Es nimmt den Eigentümer und den Namen aus den Antworten von Copier, und seine Vorabprüfung (*preflight*) prüft zuerst Python, Git und seine Signatur, die GitHub CLI und ihre Anmeldung, den Eigentümer und den Namen; ein Befund mit ✘ hält es an, bevor etwas entsteht, und nennt den Befehl, der ihn behebt. Dann führt `create` `git init --initial-branch=main` aus, committet die Dateien mit Sign-off, die Skripte und den Hook auch unter Windows als ausführbar, legt das Repository mit `gh repo create` an und pusht dorthin, öffentlich, außer du gibst `--private` an ([grün auch bei GitHub Free](https://dennis-otto.github.io/repo-blueprint/de/faq.html#kann-ein-repository-privat-sein-und-was-kostet-es)), lässt GitHub jeden Workflow registrieren ([warum](https://dennis-otto.github.io/repo-blueprint/de/guide.html#was-create-nach-seinem-push-nachsieht)), wendet dann die Einstellungen als Code an und zeigt die Checkliste: was noch eine Person erledigen muss, etwa die Release-App und die Secrets, und welche Schritte schon erledigt sind.
+- **Ohne uv** lautet die erste Zeile `pipx run --spec copier==9.19.1 copier copy gh:Dennis-Otto/repo-blueprint mein-projekt`, und ein eigenes, Copier ab 9.8, führt `copier copy gh:Dennis-Otto/repo-blueprint mein-projekt` aus. **Unter Windows** startet `py -3` Python statt `python3`.
+- **Copier fragt** nach dem Namen, einer Beschreibung in einem Satz, der Art des Projekts, dem Konto oder der Organisation, der es gehört, der Lizenz, ein paar Details der Art und der Release-App, die vorerst leer bleiben darf. Eine Antwort, die eine Datei kaputt machen würde oder die GitHub oder der App Store nicht nähme, lehnt es ab, und [die Referenz](https://dennis-otto.github.io/repo-blueprint/de/reference/questions.html) (englisch) beschreibt jede Frage.
+- **Das Kopieren führt keinen Code des Blueprints aus:** Die Vorlage hat keine Tasks, Migrationen oder Jinja-Erweiterungen, also braucht Copier kein `--trust`.
+- **`create` legt das Repository an,** öffentlich, außer du gibst `--private` an ([was das kostet](https://dennis-otto.github.io/repo-blueprint/de/faq.html#kann-ein-repository-privat-sein-und-was-kostet-es)). Es prüft zuerst, was es braucht, und ein Befund mit ✘ hält es an, bevor etwas entsteht, und nennt den Befehl, der ihn behebt. Dann macht es den ersten Commit auf `main`, legt das Repository mit `gh repo create` an, pusht, lässt GitHub jeden Workflow registrieren ([warum](https://dennis-otto.github.io/repo-blueprint/de/guide.html#was-create-nach-seinem-push-nachsieht)) und wendet die Einstellungen als Code an.
+- **Die Checkliste am Ende** nennt, was dir bleibt, etwa die Release-App und die Secrets. [Die Schritt-für-Schritt-Anleitung](https://dennis-otto.github.io/repo-blueprint/de/own-account.html) geht jeden Schritt durch.
 
 <!-- --8<-- [end:quick-start] -->
 
@@ -85,7 +85,7 @@ Acht öffentliche Repositorys folgen dem Blueprint, jedes mit eigenem Code und d
 - **Statt einer anderen Copier-Vorlage,** etwa copier-uv oder scientific-python/cookie, die Python-Projekten gut dienen: Der Blueprint bringt einen Standard auch zu Home Assistant, Nextcloud, GitHub Actions, Node und Containern, mit signierten Releases nach SLSA Build Level 3, SBOMs und VEX, und testet jede Version an jeder Art und an den echten Repositorys, bevor sie ausrollt.
 - **Statt projen:** projen schreibt die Dateien eines Projekts aus Code, der bei jeder Synthese läuft, vor allem für TypeScript, AWS CDK und jsii. Der Blueprint braucht keinen eigenen Code im Projekt: Er hält seine eigenen Dateien aktuell und lässt dir die des Projekts.
 
-[Der Vergleich](https://dennis-otto.github.io/repo-blueprint/de/compare.html) stellt sie nebeneinander, auch dort, wo ein anderes Werkzeug besser passt.
+[Der Vergleich](https://dennis-otto.github.io/repo-blueprint/de/compare.html) stellt sie nebeneinander, auch dort, wo ein anderes Werkzeug besser passt. [Die Fragen und Antworten](https://dennis-otto.github.io/repo-blueprint/de/faq.html) sagen, ob der Blueprint etwas für ein kleines Projekt ist und was Wörter wie SLSA und SBOM bedeuten.
 
 <!-- --8<-- [end:why] -->
 
@@ -116,11 +116,11 @@ Jede Art startet mit einem funktionierenden Beispiel samt Tests und hat eine eig
 
 <!-- --8<-- [start:loop] -->
 
-Jede Änderung, deine oder die eines Bots, ist ein Pull Request, der merged, sobald alle Prüfungen grün sind, und der Release-Bot macht aus dem, was auf `main` ankommt, ein signiertes Release; drei Bots halten das Repository von selbst aktuell. In den Bildern ist Blau der Blueprint mit seinen Bots, Orange bist du mit allem, was dir gehört, und Grün ist das Ergebnis.
+Jede Änderung, deine oder die eines Bots, ist ein Pull Request, der mergt, sobald alle Prüfungen grün sind, und der Release-Bot macht aus dem, was auf `main` ankommt, ein signiertes Release; drei Bots halten das Repository von selbst aktuell. In den Bildern ist Blau der Blueprint mit seinen Bots, Orange bist du mit allem, was dir gehört, und Grün ist das Ergebnis.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/diagrams/how-a-repository-looks-after-itself.de.dark.svg">
-  <img src="docs/images/diagrams/how-a-repository-looks-after-itself.de.svg" alt="Wie sich ein Repository selbst pflegt: copier copy legt aus dem Blueprint ein Repository an. Jede Änderung, deine oder die eines Bots, ist ein Pull Request, der merged, sobald alle Prüfungen grün sind, und der Release-Bot macht aus dem, was auf main ankommt, ein signiertes Release. Renovate, der Blueprint-Bot und der Settings-Bot halten das Repository von selbst aktuell.">
+  <img src="docs/images/diagrams/how-a-repository-looks-after-itself.de.svg" alt="Wie sich ein Repository selbst pflegt: copier copy legt aus dem Blueprint ein Repository an. Jede Änderung, deine oder die eines Bots, ist ein Pull Request, der mergt, sobald alle Prüfungen grün sind, und der Release-Bot macht aus dem, was auf main ankommt, ein signiertes Release. Renovate, der Blueprint-Bot und der Settings-Bot halten das Repository von selbst aktuell.">
 </picture>
 
 Die Website jedes Repositorys zeigt das alles auf der Seite *Automatisierung*, die sie bei jedem Build aus den Workflows schreibt: was jeder tut und was ihn startet, welche Prüfungen ein Pull Request braucht und welche Workflows ein Secret halten.
@@ -183,7 +183,7 @@ Jede Gruppe hat eine eigene Seite mit den Einzelheiten.
 
 ### [Einstellungen als Code](docs/features/settings.de.md)
 
-- **Einstellungen:** Merges, Rulesets, Sicherheit, Actions, Umgebungen, Variablen und Labels in `.github/repository.toml`, die der Settings-Bot anwendet.
+- **Einstellungen:** Merges, Rulesets, Sicherheit, Actions, Environments, Variablen und Labels in `.github/repository.toml`, die der Settings-Bot anwendet.
 
 ### [Community und Entwicklung](docs/features/development.de.md)
 
@@ -200,7 +200,7 @@ Was eine Person einmal tut: die Release-App des Kontos und ihre Vorgaben, die Se
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/diagrams/the-path-of-a-release.de.dark.svg">
-  <img src="docs/images/diagrams/the-path-of-a-release.de.svg" alt="Der Weg eines Releases des Blueprints: Ein Pull Request wird in main des Blueprints gemergt, und der Release-Workflow hält den Release-Pull-Request mit der nächsten Version. Sein Merge, durch den Release-Bot einmal am Tag, veröffentlicht das Release mit einem signierten Tag und prüft es. Der Rollout-Workflow startet dann den Blueprint-Bot jedes Repositorys, das den Blueprint übernimmt. Jeder Bot prüft das Release, führt copier update aus und hält einen Update-Pull-Request als Release-App, damit die Prüfungen des Repositorys laufen. Ohne Konflikte merged er sich selbst, sobald sie bestehen; mit Konflikten oder mit BLUEPRINT_AUTOMERGE auf off wartet er auf den Maintainer. Das Dashboard zeigt das Release des Blueprints, auf dem jedes Repository steht.">
+  <img src="docs/images/diagrams/the-path-of-a-release.de.svg" alt="Der Weg eines Releases des Blueprints: Ein Pull Request wird in main des Blueprints gemergt, und der Release-Workflow hält den Release-Pull-Request mit der nächsten Version. Sein Merge, durch den Release-Bot einmal am Tag, veröffentlicht das Release mit einem signierten Tag und prüft es. Der Rollout-Workflow startet dann den Blueprint-Bot jedes Repositorys, das den Blueprint übernimmt. Jeder Bot prüft das Release, führt copier update aus und hält einen Update-Pull-Request als Release-App, damit die Prüfungen des Repositorys laufen. Ohne Konflikte mergt er sich selbst, sobald sie bestehen; mit Konflikten oder mit BLUEPRINT_AUTOMERGE auf off wartet er auf den Maintainer. Das Dashboard zeigt das Release des Blueprints, auf dem jedes Repository steht.">
 </picture>
 
 [Die Architektur](https://dennis-otto.github.io/repo-blueprint/de/architecture.html) zeigt, wie der Blueprint aufgebaut ist, von `copier.yml` und `template/` bis zu den Workflows und Tests, die er mit jedem Repository teilt, und den Weg eines Releases zu jedem. Die Referenz beschreibt [jede Frage von Copier](https://dennis-otto.github.io/repo-blueprint/de/reference/questions.html) und [jede Variable und jedes Secret](https://dennis-otto.github.io/repo-blueprint/de/reference/variables.html) (englisch), geschrieben von `reference.py` aus ihren Quellen, sodass sie nicht abweichen können. Wenn etwas unklar ist oder nicht funktioniert, helfen [die Fragen und Antworten](https://dennis-otto.github.io/repo-blueprint/de/faq.html) und [die Fehlerbehebung](https://dennis-otto.github.io/repo-blueprint/de/troubleshooting.html).
