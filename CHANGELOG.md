@@ -9,28 +9,58 @@ requests when there is none.
 
 ## [1.35.0](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.34.0...v1.35.0) (2026-12-23)
 
-
 ### Features
 
-* the first day of a new repository, from its first checks to its first question ([#1469](https://github.com/Dennis-Otto/repo-blueprint/issues/1469)) ([70d3eb8](https://github.com/Dennis-Otto/repo-blueprint/commit/70d3eb887c6520c70cff78be8b81dcda1a80fdc9))
-* **website:** open the menu by keyboard on a narrow window, and check each page in half the time ([59e14b5](https://github.com/Dennis-Otto/repo-blueprint/commit/59e14b5bbcdb36486b1ebb0a5190a3df651dd4f3))
+- **Websites by keyboard:** on a window narrower than 1,220 px, such as that of a laptop with the page enlarged to 125 %, the keyboard opens the menu, its sections and the way back, a screen reader hears whether each is open, and Escape closes it. Before, only a pointer opened the menu, and the keyboard stopped on every link of the closed one, out of sight.
+- **Websites in Dutch, French and Spanish:** the switch between light and dark, the links of the footer and the 404 page speak these languages too.
+- **A package whose name is taken:** the preflight of `create`, and `python3 .github/blueprint.py doctor`, ask PyPI or npm whether somebody has the name of a new package already, and warn. Before, only the first release found out, and until then the README told everybody to install the package of somebody else.
+- **The bug form of a new repository asks for what a bug depends on:** the version of Home Assistant, of Nextcloud and PHP, of Python or Node, the browser, the system, the runner or the container engine, by the kind of project. Its field *Area*, which offered nothing but *Other*, starts with *Documentation*, and `.github/labels.toml` shows how to add an area. The forms belong to the project, so an existing repository keeps its own. `SUPPORT.md` of an Electron app asks for the system, that of a Chrome extension for the browser.
+- **A form for questions:** a repository without discussions gets the issue form *Question*, and `SUPPORT.md` leads to it. Before, nobody could ask one there.
 
+### Changed
+
+- **The accessibility check takes about half the time for each page,** and finds the same.
+- **It looks into every fold of a page,** not only those of the page *Automation*, and measures at 320 px wide instead of 375, the narrowest phone and a page enlarged to 400 %, as WCAG 1.4.10 asks: a violation there that no check saw before now fails the check *docs*.
+- **No website without its address:** a repository whose answer `homepage` is empty no longer turns GitHub Pages on, which published the first page of the website although the answer said none. A website that is published already stays.
+- **Home Assistant integrations:** an update of the `requirements` in the `manifest.json` merges itself once every required check passes, as every other update does. It waited for the maintainer, although the check *home-assistant* installs the requirements on the oldest Home Assistant that `hacs.json` names.
 
 ### Bug fixes
 
-* a record with a wrong number is annotated at its own file ([59e14b5](https://github.com/Dennis-Otto/repo-blueprint/commit/59e14b5bbcdb36486b1ebb0a5190a3df651dd4f3))
-* **a11y:** the accessibility check reads the tags of a page as a browser does, also in upper case ([59e14b5](https://github.com/Dennis-Otto/repo-blueprint/commit/59e14b5bbcdb36486b1ebb0a5190a3df651dd4f3))
-* **bots:** a bot of the schedule that used up its rate limit leaves the work to its next run ([70d3eb8](https://github.com/Dennis-Otto/repo-blueprint/commit/70d3eb887c6520c70cff78be8b81dcda1a80fdc9))
-* **bots:** an update of the blueprint brings no deleted file back and keeps the commits of the other bots ([59e14b5](https://github.com/Dennis-Otto/repo-blueprint/commit/59e14b5bbcdb36486b1ebb0a5190a3df651dd4f3))
-* **bots:** the fix bot commits a fix of a file of up to 4 MB ([59e14b5](https://github.com/Dennis-Otto/repo-blueprint/commit/59e14b5bbcdb36486b1ebb0a5190a3df651dd4f3))
-* no beta of an unknown version, and the bots sit out the page of a gateway ([#1464](https://github.com/Dennis-Otto/repo-blueprint/issues/1464)) ([70d3eb8](https://github.com/Dennis-Otto/repo-blueprint/commit/70d3eb887c6520c70cff78be8b81dcda1a80fdc9))
-* **security:** the AI of the issue assistant reaches only the hosts of the engine in use ([59e14b5](https://github.com/Dennis-Otto/repo-blueprint/commit/59e14b5bbcdb36486b1ebb0a5190a3df651dd4f3))
-* **website:** the page that wasn't found leads only to pages of its own website ([59e14b5](https://github.com/Dennis-Otto/repo-blueprint/commit/59e14b5bbcdb36486b1ebb0a5190a3df651dd4f3))
-
+- **The update of the blueprint passes CodeQL in a repository that analyzes JavaScript:** the update to 1.34.0 stopped at a new alert in `.github/a11y/check.mjs`. The accessibility check now reads the tags of a page as a browser does, also those in upper case and an end tag with a space, so a page that loads a stylesheet or a script with such a tag is checked when that file changes.
+- **A file of the project that you deleted stays deleted:** each update of the blueprint brought the deleted files of the sample code back, such as `src/greet.ts` of a Node project. The blueprint bot leaves them away now, and the summary of its run names them. It does so from the update after the one that brings this version.
+- **An update of the blueprint that waits for you keeps the commits of the fix bot and the diagram bot:** the weekly run made the update anew without them, so the checks failed again and the bots committed once more.
+- **The fix bot commits a fix of a file of up to 4 MB** instead of 1 MB, as the fix of an update of Renovate can hold already.
+- **The page that wasn't found leads only to pages of its own website** when it looks for the page at an address without its `.html`.
+- **The annotation of a decision record with a wrong number is at the record,** where the pull request shows it, instead of at the index.
+- The notes of a release in the update pull request stay code where a block of code shows another one inside it.
+- **A bot of the schedule that has used up its rate limit no longer mails you:** the nightly look of the bot-health bot and the six-hourly run of the branch bot end with a notice then, *The rate limit is used up*, as their next run does the work. After any other event, such as the end of a check, such a run still fails, as nobody repeats it.
+- **Websites:** a link in focus no longer hides behind the header when a reader goes back through a page with Shift and Tab, and a screen reader hears which table it is where a wide one takes the focus.
+- **The PR coach:** the explanations of the checks *docs* and *zizmor* are short paragraphs and lists, those of the newest and the oldest PHP no longer ask you to push to `main`, and an explanation of your own in `.github/checks.project.toml` can have paragraphs and lists too.
+- **The accessibility check:** the annotation of a page in a language with a region, such as `pt-BR`, lands on its Markdown, and an address with a stray `%`, such as `50%.png`, no longer holds the check for a minute until it fails.
+- **No beta of a version that nobody named:** with `BETA_CHANNEL`, a moment in which GitHub failed the look at the next version gave a signed release named `vnull-beta.1`. The release bot stops there now, with the error of GitHub.
+- **The bots sit out an outage in which GitHub answers with the page of a gateway:** the GitHub CLI has other words for it than for an *HTTP 502*, so the bots after the checks, the branch bot and the labels of a title took it for a refusal, and each run failed and mailed you. The sync of the issue assistant called a release of its own unattested then.
+- **The verification of a release doesn't pass on an error of GitHub:** it took the text of the error for a newer release that HACS offers, called a signed commit unsigned, and, in its weekly run, a repository in an outage one without a release. It asks three times now, and says what GitHub didn't tell.
+- **A merge publishes its website also when GitHub fails for a moment:** one failed look at GitHub Pages counted as a repository without them, and the website stayed as it was until the next merge, with a green run.
+- **A release is announced in the discussions also when GitHub fails the look at its announcement,** which counted as announced.
+- **The reason of a missing installer, and the day on which a version went to the Chrome Web Store,** are no longer the text of an error of GitHub.
+- **The first checks of a new repository:** a name that ends with a punctuation mark, such as *Hello!*, failed the check *lint*, and a description with a tag, a star or a link of Markdown, such as "Converts <xml> files", lost words in the README or failed the check *docs*. Both show as they were typed.
+- **Electron apps:** a new app whose name or owner consists of digits, such as `2048`, builds its installers.
+- **Chrome extensions:** the page that sets up the Chrome Web Store names a provider that Google takes also for a name of fewer than four characters or one that starts with `gcp-`.
+- **Nextcloud apps:** tests that hang with the newest or the oldest PHP open the issue of the workflow *Newest PHP*. Until now the run was red, and nobody heard of the PHP with which the tests hang. A package for the App Store leaves the `osv-scanner.toml` of the project out, and Psalm checks an app whose oldest PHP is 8.3 or newer for that PHP, no longer for 8.2, by the lowest PHP that its `composer.json` requires.
+- **A project named by a word of Python,** such as *Import*, gets a package that Python can import, `py_import`, and Copier refuses such a name for the package and for the domain of an integration.
+- **Containers:** without Docker, or while its engine doesn't run, `scripts/check.sh` says so and goes on with the other checks, as the CI builds the image. It ended there, and the PR coach blamed an instruction of the `Dockerfile`.
+- **A download that hangs:** the weekly tests on the newest PHP, Node and Python, and the check *lint*, end it after five minutes, so that its second try still runs.
+- **The check of the workflows** no longer accepts a dangerous start of the screenshot bot, which starts only after a push, on its schedule and by hand.
 
 ### Performance
 
-* runners go to what can still change a merge, not to updates built anew and idle bots ([#1466](https://github.com/Dennis-Otto/repo-blueprint/issues/1466)) ([70d3eb8](https://github.com/Dennis-Otto/repo-blueprint/commit/70d3eb887c6520c70cff78be8b81dcda1a80fdc9))
+- **A pull request of Renovate runs its checks when it can merge, not after every merge of another one:** Renovate builds its branch anew only for a conflict or a new version, and the branch bot brings it up to date in its turn, as any other. In the blueprint, 95 of 134 rounds of the checks of its updates in two weeks were for a state that never merged. An update that failed on an older `main` is built anew by the nightly look of the bot-health bot, once a day; tick the box for a rebase in its description to have it at once.
+- **A new push starts its checks at once:** the check `installers` of an Electron app no longer waits for a runner in the run that the push cancelled, which held the new run up for minutes, up to 45.
+- **Thousands of jobs less for the bots after the checks:** the fix bot and the dismissal of the accepted alerts take a runner only when a check of the pull request kept a fix or an alert of it is open. The PR coach, which runs anyway, looks for both.
+
+### Security
+
+- **The AI of the issue assistant reaches only the hosts of the engine in use:** `.github/egress-firewall.yaml` named those of Codex, Gemini and Copilot as well, which no analysis with Claude needs. A repository that has set another engine in `.github/issue-assistant/config.toml` adds the hosts of that engine to the file again; the check *lint* names each that is missing.
 
 ## [1.34.0](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.33.1...v1.34.0) (2026-12-22)
 
