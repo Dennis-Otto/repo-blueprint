@@ -101,6 +101,13 @@ def release_pull(api: Api, repo: str) -> Json | None:
     return None
 
 
+def head_of(api: Api, repo: str, pull: Json) -> str:
+    """The last commit of the branch of the pull request. The release bot pushed it
+    seconds ago, and GitHub's list of the pull requests may still name the one before."""
+    ref = api.get(f"repos/{repo}/git/ref/heads/{pull['head']['ref']}") or {}
+    return str((ref.get("object") or {}).get("sha") or pull["head"]["sha"])
+
+
 def message_of_head(api: Api, repo: str, sha: str) -> str:
     """The message of the last commit of the pull request."""
     commit = api.get(f"repos/{repo}/git/commits/{sha}") or {}
@@ -166,7 +173,7 @@ def explain(api: Api, repo: str) -> str:
     pull = release_pull(api, repo)
     if pull is None:
         return NO_PULL
-    sha = str(pull["head"]["sha"])
+    sha = head_of(api, repo, pull)
     if not checks_wait(message_of_head(api, repo, sha)):
         return f"The checks of #{pull['number']} don't wait."
     have = api.get(f"repos/{repo}/commits/{sha}/status?per_page=100") or {}

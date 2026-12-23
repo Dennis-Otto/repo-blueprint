@@ -33,6 +33,7 @@ PULLS = f"repos/{REPO}/pulls?state=open&per_page=100&page=1"
 RULES = f"repos/{REPO}/rules/branches/main?per_page=100"
 HEAD = "a1" * 20
 COMMIT = f"repos/{REPO}/git/commits/{HEAD}"
+REF = f"repos/{REPO}/git/ref/heads/release-please--branches--main"
 STATUS = f"repos/{REPO}/commits/{HEAD}/status?per_page=100"
 STATUSES = f"repos/{REPO}/statuses/{HEAD}"
 
@@ -67,6 +68,7 @@ class FakeGitHub:
             f"repos/{REPO}": {"default_branch": "main"},
             RULES: rules("check (python)", "conventional title"),
             COMMIT: {"message": f"chore: write the changelog of 1.1.0\n\n{NO_RUNS}"},
+            REF: {"object": {"sha": HEAD}},
             STATUS: {"statuses": []},
             STATUSES: {},
             "graphql": {
@@ -222,6 +224,22 @@ def test_the_head_says_why_its_checks_wait_once() -> None:
     github.answers[STATUS] = {"statuses": [{"context": "x"}, {"context": CONTEXT}]}
     assert "says already" in explain(Api(github), REPO)
     assert len(github.posted) == 1
+
+
+def test_the_row_comes_on_the_commit_that_the_bot_pushed_a_moment_ago() -> None:
+    # In the first release pull request under decision 1472, #1477, GitHub's list still
+    # named the commit of release-please three seconds after that of the changelog.
+    listed = a_pull()
+    listed["head"] = listed["head"] | {"sha": "b2" * 20}
+    github = FakeGitHub(**{PULLS: [listed]})
+    explain(Api(github), REPO)
+    assert [path for path, _ in github.posted] == [STATUSES]
+
+
+def test_a_branch_that_github_does_not_know_leaves_the_row_to_the_list() -> None:
+    github = FakeGitHub(**{REF: 404})
+    explain(Api(github), REPO)
+    assert [path for path, _ in github.posted] == [STATUSES]
 
 
 @pytest.mark.parametrize("commit", [{"message": "chore: release 1.1.0"}, {}])
