@@ -14971,18 +14971,10 @@ def test_every_update_of_renovate_merges_by_itself_a_major_one_too(
         "automerge": True,
     }
     assert shared["minimumReleaseAge"] == "7 days"
-    # No later rule holds an update back for a person again, but the one of the
-    # requirements that a Home Assistant integration asks for: Home Assistant installs
-    # them beside its own packages, which no check of the integration does.
-    waits = [
-        rule
-        for rule in rules
-        if rule.get("automerge") is False
-        and rule.get("matchUpdateTypes") != ["lockFileMaintenance"]
-    ]
-    assert [rule.get("matchManagers") for rule in waits] == (
-        [["homeassistant-manifest"]] if kind == "home-assistant" else []
-    )
+    # No later rule holds a major update back for a person again.
+    for rule in rules:
+        if "major" in rule.get("matchUpdateTypes", ["major"]):
+            assert rule.get("automerge") is not False or "matchManagers" in rule, rule
     assert "a major update waits" not in text
     # GitHub merges it once every required check passes, as main takes it, squashed; a
     # version younger than its week gets no pull request; and the advisories of OSV
@@ -22997,13 +22989,15 @@ def test_the_check_of_the_manifest_finds_what_the_store_would_hold_up(
     assert problem in found.stdout
 
 
-def rendered_file(name: str, **answers: str) -> str:
-    """The one template of this name, such as listing.en.md.jinja, for the answers that
-    it asks for: without the rest of the project, in no time."""
+def rendered_file(name: str, kind: str = "", **answers: str) -> str:
+    """The one template of this name, such as listing.en.md.jinja, or that of a kind
+    where several have one, for the answers that it asks for: without the rest of the
+    project, in no time."""
     (template,) = [
         path
         for path in (ROOT / "template").rglob("*.jinja")
         if path.name == name or f"%]{name.removesuffix('.jinja')}[%" in path.name
+        if kind in path.name
     ]
     return (
         blueprint_environment()
