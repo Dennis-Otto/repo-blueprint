@@ -21,7 +21,7 @@ from hypothesis import strategies as st
 from shared import BY_HAND, in_a_repository
 
 import blueprint.github
-from blueprint import bot_health, branches, cli, lock_age
+from blueprint import bot_health, branches, cli, lock_age, renovate_fix
 from blueprint.bot_health import (
     AGE_CHECK,
     AGE_STEP,
@@ -29,6 +29,7 @@ from blueprint.bot_health import (
     BLUEPRINT_BOT,
     BROKE_BEFORE,
     EVENT_BOTS,
+    FIX_BRANCH,
     ISSUE_BOTS,
     ISSUE_EVENTS,
     LABEL,
@@ -4845,12 +4846,11 @@ EMPTY_COMMIT = "Detected empty commit - aborting git push"
 REFRESH = "renovate/pip-compile-refresh"
 # The group of the blueprint's own refresh of requirements-dev.txt.
 GROUPED = "renovate/lock-file-maintenance-the-tools-of-the-blueprint's-tests"
-# The refreshes of npm and Composer, and the groups of the blueprint's own refreshes of
+# The refreshes of npm and Composer, and the group of the blueprint's own refresh of
 # .github/a11y and .github/prose, on which locks --refresh runs (decision 1399).
 NPM_REFRESH = "renovate/lock-file-maintenance"
 COMPOSER_REFRESH = "renovate/composer-lock-file-maintenance"
-A11Y = "renovate/lock-file-maintenance-the-tools-of-the-accessibility-check"
-PROSE = "renovate/lock-file-maintenance-the-tools-of-the-prose-check"
+DOCUMENTS = "renovate/lock-file-maintenance-the-tools-of-the-documents"
 BLUEPRINT = "Dennis-Otto/repo-blueprint"
 APP = "Dennis-Otto/issue-assistant"
 SITE = "Dennis-Otto/dennis-otto.github.io"
@@ -4883,8 +4883,7 @@ def public(github: FakeGitHub, *repositories: str) -> None:
             GROUPED,
             NPM_REFRESH,
             COMPOSER_REFRESH,
-            A11Y,
-            PROSE,
+            DOCUMENTS,
             "renovate/lock-file-maintenance-other",
         ):
             github.others[open_pulls_of(repository, branch)] = []
@@ -4941,14 +4940,13 @@ def test_renovate_leaves_out_the_empty_commit_of_a_refresh_of_npm_or_composer(
 ) -> None:
     # locks --refresh builds the lock files of npm and Composer again from those of
     # main (decision 1399): a weekly refresh with nothing left to bring is empty, as
-    # that of pip-compile, also in the blueprint's groups of npm.
+    # that of pip-compile, also in the blueprint's group of npm.
     public(github, SITE, NEXTCLOUD_APP, BLUEPRINT)
     log = tmp_path / "problems.json"
     lines = [
         empty_commit(SITE, NPM_REFRESH),
         empty_commit(NEXTCLOUD_APP, COMPOSER_REFRESH),
-        empty_commit(BLUEPRINT, PROSE),
-        empty_commit(BLUEPRINT, A11Y),
+        empty_commit(BLUEPRINT, DOCUMENTS),
         empty_commit(BLUEPRINT, NPM_REFRESH),
         empty_commit(BLUEPRINT, COMPOSER_REFRESH),
     ]
@@ -4959,12 +4957,11 @@ def test_renovate_leaves_out_the_empty_commit_of_a_refresh_of_npm_or_composer(
     week = "the weekly refresh has no version a week old to bring"
     closed = "and no pull request of the branch is open"
     assert summary == (
-        "Renovate logged 6 warnings that need nothing: an empty commit of "
+        "Renovate logged 5 warnings that need nothing: an empty commit of "
         f"{NPM_REFRESH} in {SITE} and {BLUEPRINT}: {week}, {closed}; an empty commit "
         f"of {COMPOSER_REFRESH} in {NEXTCLOUD_APP} and "
         f"{BLUEPRINT}: the weekly refresh has no new version to bring, {closed}; an "
-        f"empty commit of {A11Y} in {BLUEPRINT}: {week}, {closed}; an empty commit of "
-        f"{PROSE} in {BLUEPRINT}: {week}, {closed}.\n\n"
+        f"empty commit of {DOCUMENTS} in {BLUEPRINT}: {week}, {closed}.\n\n"
         "Renovate logged no other warning and no error.\n"
     )
     assert writes(github) == []
@@ -4979,8 +4976,7 @@ def test_renovate_leaves_out_the_empty_commit_of_a_refresh_of_npm_or_composer(
         (BLUEPRINT, "renovate/lock-file-maintenance-other"),
         # The groups of the blueprint's own refreshes, in another repository.
         (APP, GROUPED),
-        (APP, A11Y),
-        (APP, PROSE),
+        (APP, DOCUMENTS),
         # A refresh that waits for the maintainer, where no locks --refresh runs.
         (APP, "renovate/review-lock-file-maintenance"),
         # Renovate itself, which names no repository.
@@ -4990,8 +4986,7 @@ def test_renovate_leaves_out_the_empty_commit_of_a_refresh_of_npm_or_composer(
         "security update",
         "other group",
         "group elsewhere",
-        "accessibility group elsewhere",
-        "prose group elsewhere",
+        "group of npm elsewhere",
         "refresh for review",
         "no repository",
     ],
@@ -5825,31 +5820,19 @@ def job_unknown(github: FakeGitHub) -> None:
 @pytest.mark.parametrize(
     ("change", "then"),
     [
-        ({"runs": [check_run(79, "check (node)", "failure")]}, None),
-        ({"runs": [check_run(79, "codeql", "timed_out")]}, None),
         ({"runs": [check_run(79, "zizmor", None, "in_progress")]}, None),
         ({"runs": [check_run(80, AGE_CHECK)]}, None),
-        ({"steps": [("Allow the blueprint's own action", "failure")]}, None),
-        ({"branch": "renovate/actions"}, None),
-        ({"branch": "renovate/review-lock-file-maintenance"}, None),
         ({"box": None}, None),
         ({}, head_beyond_the_commits),
-        ({}, job_unknown),
     ],
     ids=[
-        "another check failed",
-        "another check timed out",
         "a check still runs",
         "the check of the age passed again",
-        "another step failed",
-        "another update",
-        "a refresh that waits for the maintainer",
         "no box",
         "the head beyond the commits",
-        "a check of another app",
     ],
 )
-def test_the_daily_look_leaves_a_refresh_alone_that_more_than_its_age_holds(
+def test_the_daily_look_leaves_a_refresh_alone_that_it_cannot_judge(
     github: FakeGitHub,
     tmp_path: Path,
     change: dict[str, Any],
@@ -5865,6 +5848,110 @@ def test_the_daily_look_leaves_a_refresh_alone_that_more_than_its_age_holds(
     assert healthy
     assert "Renovate" not in summary
     assert writes(github) == []
+
+
+@pytest.mark.parametrize(
+    ("change", "then", "names"),
+    [
+        (
+            {"runs": [check_run(79, "check (node)", "failure")]},
+            None,
+            "`check (node)`, `dependency-review`",
+        ),
+        (
+            {
+                "runs": [
+                    check_run(79, "codeql", "timed_out"),
+                    check_run(80, "check (node)", "failure"),
+                    check_run(81, "zizmor", "failure"),
+                ]
+            },
+            None,
+            "`check (node)`, `codeql`, `dependency-review` and 1 more",
+        ),
+        (
+            {"steps": [("Allow the blueprint's own action", "failure")]},
+            None,
+            "`dependency-review`",
+        ),
+        ({"branch": "renovate/the-actions"}, None, "`dependency-review`"),
+        ({}, job_unknown, "`dependency-review`"),
+    ],
+    ids=[
+        "another check failed",
+        "several checks failed",
+        "another step failed",
+        "another update",
+        "a check of another app",
+    ],
+)
+def test_the_daily_look_has_an_update_built_anew_that_failed_on_an_older_main(
+    github: FakeGitHub,
+    tmp_path: Path,
+    change: dict[str, Any],
+    then: Callable[[FakeGitHub], None] | None,
+    names: str,
+) -> None:
+    # Renovate builds a branch anew only for a conflict or a new version, and the branch
+    # bot brings no update up to date whose required check failed (decision 1466).
+    held_refresh(github, built=NOW - timedelta(days=2), **change)
+    github.ahead[(HELD, "main")] = 2
+    if then is not None:
+        then(github)
+    branch = change.get("branch", "renovate/lock-file-maintenance")
+
+    summary, healthy = sweep(api_of(github), REPO, tmp_path, NOW)
+
+    assert healthy
+    assert TICKED in github.pulls[0]["body"]
+    assert UNTICKED not in github.pulls[0]["body"]
+    assert renovate_lines(summary) == [
+        f"- #23 `{branch}`: {names} failed on its head of 2026-10-11 12:00 UTC, and "
+        "`main` has moved on since: ticked the box for a rebase, and Renovate builds it "
+        "anew in its next run."
+    ]
+    assert github.issues == {}
+
+
+@pytest.mark.parametrize(
+    ("change", "ahead"),
+    [
+        ({}, 0),
+        ({"built": NOW - timedelta(hours=19)}, 2),
+        ({"labels": ["rebase"]}, 2),
+        ({"box": "x"}, 2),
+        ({"fixed": True}, 2),
+    ],
+    ids=[
+        "main hasn't moved",
+        "built less than a day ago",
+        "its label asks already",
+        "its box is ticked",
+        "a pull request with its fix is open",
+    ],
+)
+def test_the_daily_look_asks_for_no_new_branch_that_would_show_the_same(
+    github: FakeGitHub, tmp_path: Path, change: dict[str, Any], ahead: int
+) -> None:
+    fixed = change.pop("fixed", False)
+    built = change.pop("built", NOW - timedelta(days=2))
+    held_refresh(github, built=built, branch="renovate/the-actions", **change)
+    github.ahead[(HELD, "main")] = ahead
+    if fixed:
+        fix = renovate_pull(24, branch=f"{FIX_BRANCH}the-actions")
+        github.pulls.append(fix)
+    body = github.pulls[0]["body"]
+
+    summary, healthy = sweep(api_of(github), REPO, tmp_path, NOW)
+
+    assert healthy
+    assert github.pulls[0]["body"] == body
+    assert writes(github) == []
+    assert "Renovate" not in summary
+
+
+def test_the_look_knows_the_branches_of_the_fixes_of_updates() -> None:
+    assert FIX_BRANCH == renovate_fix.BRANCH
 
 
 def test_the_look_knows_the_check_of_the_age_its_step_and_its_branches() -> None:

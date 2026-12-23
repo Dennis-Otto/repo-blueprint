@@ -24,6 +24,7 @@ from xml.etree import ElementTree
 import blueprint
 from blueprint import (
     advisories,
+    after_checks,
     annotate,
     best_practices,
     composer_refresh,
@@ -914,6 +915,18 @@ def job_output(output: str | Path | None, lines: str) -> None:
     if output:
         with Path(output).open("a", encoding="utf-8") as file:
             file.write(lines)
+
+
+def look_command(api: Api, repo: str, arguments: argparse.Namespace, root: Path) -> int:
+    """What the other bots after the checks have to do for the head of a pull request,
+    as outputs of the job of the coach, which starts their jobs only then."""
+    number = int(arguments.pull) if arguments.pull else None
+    found, unknown = after_checks.look(
+        api, repo, arguments.sha, number, arguments.failed, root
+    )
+    job_output(arguments.output, after_checks.outputs(found))
+    sys.stdout.write(after_checks.summary(unknown))
+    return 0
 
 
 def renovate_fix_command(
@@ -2884,6 +2897,22 @@ def add_coach_parsers(
     coach_report_parser.add_argument(
         "--coverage-base", default="", help="the coverage report of main, if any"
     )
+    look_parser = coach_actions.add_parser(
+        "look",
+        help="whether a check of the head of a pull request kept a fix and whether an "
+        "alert of it is open, for the jobs of the other bots after the checks, which "
+        "take a runner only then",
+    )
+    look_parser.add_argument("sha", help="the head of the pull request")
+    look_parser.add_argument(
+        "--pull", default="", help="its number, when the run of the checks names it"
+    )
+    look_parser.add_argument(
+        "--failed", type=int, help="the run that started the look, when it failed"
+    )
+    look_parser.add_argument(
+        "--output", help="the file of the outputs of the step, $GITHUB_OUTPUT"
+    )
     signatures_parser = coach_actions.add_parser(
         "signatures",
         help="whether a commit of a pull request lacks the verified signature that the "
@@ -3977,7 +4006,7 @@ def standalone_command(
             return 2
     if (
         arguments.command == "coach"
-        and arguments.action == "report"
+        and arguments.action in ("report", "look")
         and not (
             re.fullmatch(r"[0-9a-f]{40}", arguments.sha)
             and re.fullmatch(r"[0-9]*", arguments.pull)
@@ -4132,6 +4161,8 @@ def main(
         repo = arguments.repo or current_repo(api)
         if arguments.command == "coach" and arguments.action == "signatures":
             return signatures_command(api, repo, arguments)
+        if arguments.command == "coach" and arguments.action == "look":
+            return look_command(api, repo, arguments, root)
         if arguments.command == "coach":
             number = int(arguments.pull) if arguments.pull else None
             catalog = Catalog.load(root)

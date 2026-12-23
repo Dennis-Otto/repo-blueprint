@@ -1,6 +1,6 @@
 # After the checks dismisses the accepted alerts of a pull request
 
-- Status: accepted, amends [0019](0019-a-failing-bot-keeps-one-issue-open.md)
+- Status: accepted, amends [0019](0019-a-failing-bot-keeps-one-issue-open.md), amended by [1466](1466-a-runner-goes-to-what-can-still-change-a-merge.md), with which the dismissal starts only once the PR coach found an open alert
 - Date: 2026-11-18
 
 ## Context

@@ -68,14 +68,16 @@
       // The tools of the prose check, which every repository gets from here.
       matchFileNames: [".github/prose/**"],
       enabled: true,
-      groupName: "the tools of the prose check",
+      groupName: "the tools of the documents",
     },
     {
       // The tools of the accessibility check of the websites, which every repository
-      // gets from here.
+      // gets from here, in one pull request with those of the prose check: each round of
+      // the checks of an update takes over an hour of runners here, as it changes the
+      // project of every kind (decision 1466).
       matchFileNames: [".github/a11y/**"],
       enabled: true,
-      groupName: "the tools of the accessibility check",
+      groupName: "the tools of the documents",
     },
     {
       // Its playwright-core drives the Chrome of the runner, beside no image of
@@ -103,11 +105,30 @@
       },
     },
     {
+      // The actions, the images and the uv that the workflows of every repository run
+      // come in one pull request a week. In three, each changed the project of every
+      // kind, and with the line of the branch bot, each ran every check for it twice: 56
+      // hours of runners in two weeks (decision 1466). An action that follows a branch
+      // comes from another datasource and stays apart, the new digest of an image keeps
+      // its branch beside this one, and markdownlint-cli2 its own (decision 1111).
+      matchManagers: ["github-actions"],
+      matchDatasources: ["github-tags", "github-releases"],
+      matchUpdateTypes: ["minor", "patch", "digest", "pin", "pinDigest"],
+      groupName: "the tools of the workflows",
+    },
+    {
+      matchDatasources: ["docker"],
+      matchDepNames: ["!davidanson/markdownlint-cli2"],
+      matchUpdateTypes: ["minor", "patch", "digest", "pin", "pinDigest"],
+      groupName: "the tools of the workflows",
+    },
+    {
       // The uv that the workflows set up, which every repository gets from here.
       matchManagers: ["custom.regex"],
       matchDepNames: ["uv"],
       matchFileNames: [".github/workflows/**"],
       enabled: true,
+      groupName: "the tools of the workflows",
     },
     {
       // The tools that the workflows and the scripts of .github download and check by
@@ -119,6 +140,7 @@
       matchDepNames: ["sigstore/gitsign", "infection/infection", "ChristophWurst/krankerl", "nextcloud/server", "anchore/syft", "lycheeverse/lychee", "gitleaks/gitleaks"],
       matchFileNames: [".github/workflows/**", ".github/sign-tag.sh", ".github/lychee.sh", ".github/gitleaks.sh"],
       enabled: true,
+      groupName: "the downloads of the workflows",
       postUpgradeTasks: {
         commands: ["python3 pins.py"],
         fileFilters: [".github/pins.toml", ".github/sign-tag.sh", ".github/lychee.sh", ".github/gitleaks.sh", ".github/workflows/*.yml"],
@@ -128,6 +150,13 @@
         // and the update never merges.
         installTools: { python: {} },
       },
+    },
+    {
+      // Renovate itself has a new version several times a day, without a date that it
+      // could wait for: only in the first half of the Monday, or each run of the
+      // afternoon opens one more pull request for it alone.
+      matchDepNames: ["ghcr.io/renovatebot/renovate"],
+      schedule: ["* 0-11 * * 1"],
     },
     {
       matchFileNames: ["requirements-dev.txt"],

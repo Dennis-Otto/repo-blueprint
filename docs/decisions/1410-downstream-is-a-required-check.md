@@ -1,6 +1,6 @@
 # Downstream is a required check, which holds a change until the update of every repository passes
 
-- Status: accepted, amended by [1430](1430-the-blueprint-bot-keeps-the-higher-version-of-a-pin-that-conflicts.md), with which an update that conflicts only in the versions of pins passes, since the blueprint bot keeps the higher version of each, and by [1458](1458-a-merge-takes-no-runner-for-what-its-pull-request-showed.md), with which the gate is skipped, and so passes, when the pull request changes nothing that a repository gets
+- Status: accepted, amended by [1430](1430-the-blueprint-bot-keeps-the-higher-version-of-a-pin-that-conflicts.md), with which an update that conflicts only in the versions of pins passes, since the blueprint bot keeps the higher version of each, and by [1458](1458-a-merge-takes-no-runner-for-what-its-pull-request-showed.md), with which the gate is skipped, and so passes, when the pull request changes nothing that a repository gets, and by [1466](1466-a-runner-goes-to-what-can-still-change-a-merge.md), with which the gate ends with a run that a newer push cancelled
 - Date: 2026-12-21
 - Amends [0039](0039-try-every-change-on-the-repositories-that-take-the-blueprint.md), [1166](1166-downstream-runs-the-checks-of-each-repository-on-its-update.md), whose option 4 it takes, and [1169](1169-every-conflict-that-a-pull-request-brings-fails-downstream.md)
 
