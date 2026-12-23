@@ -1,6 +1,6 @@
 # An image of Docker runs with docker run, and settings check names every step that runs one with docker://
 
-- Status: accepted
+- Status: accepted, amended by [0074](0074-every-pull-request-follows-the-actions-that-its-workflows-run-in-turn.md), with which the check *lint* of every pull request names such a step before the merge, in every repository
 - Date: 2026-10-24
 
 ## Context

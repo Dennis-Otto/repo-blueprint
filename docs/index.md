@@ -50,7 +50,7 @@ hide:
 
     ---
 
-    Renovate, which the blueprint runs a few times a day: actions and dependencies a week after their release and an image whose registry gives no date of its release, and the packages of Playwright that start the browsers of such an image, at its next run, on Mondays, and at once an update that fixes a vulnerability of a package that a manifest such as `package.json` names, or the new commit of a branch that an action follows; an indirect package comes with the weekly refresh of the lock files, or with an override while the packages that ask for it allow no fix; its fix keeps the week of the refresh where the refresh keeps it, so it comes one to two weeks after its release, on purpose. Every update, a major one too, and the weekly refresh of the lock files from versions a week old, merge themselves once every check passes. Renovate keeps no issue open.
+    Renovate opens a pull request for each update, a week after its release, and at once for the fix of a vulnerability in a package that you name yourself. Every update merges itself once every check passes, a major one too, and so does the weekly refresh of the lock files. [What comes when](features/updates.md#dependencies).
 
 - :material-robot-outline:{ .lg .middle } **Issues**
 
@@ -86,7 +86,7 @@ hide:
 
     ---
 
-    After every release and every week, and within a day for a repository that the Rollout doesn't reach, the blueprint bot verifies the release, which must be immutable and signed by the release workflow of the blueprint, then runs `copier update` and keeps one pull request current. Without conflicts, it merges itself once every check passes; the files of the project and your commits on its branch are never overwritten.
+    Within a day of every release, the blueprint bot verifies it: the release must be immutable and signed by the release workflow of the blueprint. Then it runs `copier update` and keeps one pull request current, which merges itself once every check passes, unless it has conflicts. The files of the project and your commits on its branch are never overwritten.
 
 - :material-account-group-outline:{ .lg .middle } **Community**
 
@@ -102,7 +102,7 @@ hide:
 
 </div>
 
-The [guide](guide.md#what-a-new-repository-gets) lists every area, with the PR coach, the coverage of every pull request, mutation tests, flaky tests, cancelled checks, failed releases, the clean-up and the dev container as well.
+The [guide](guide.md#what-a-new-repository-gets) has a page for each area, with the tests that flake, the checks and releases that stop, the mutation tests, the clean-up and the dev container as well.
 
 ## Kinds of projects
 
@@ -196,7 +196,7 @@ Every kind starts with a small working example and its tests, to be replaced wit
 
 --8<-- "README.md:quick-start"
 
-The guide describes how [your own account](guide.md#your-own-account) gets its release app and keeps its answers, and the page [Your own account](own-account.md) walks through a repository of your own step by step, with Renovate in the repository or as the Mend app and the issue assistant with or without AI; the guide also says what each repository needs [once](guide.md#once-per-repository), and how [an existing repository](guide.md#an-existing-repository) takes the blueprint.
+**Then:** the page [Your own account](own-account.md) walks through the rest step by step, from the release app to the checklist. The guide says what each repository needs [once](guide.md#once-per-repository), and how [an existing repository](guide.md#an-existing-repository) takes the blueprint.
 
 ## Made with the blueprint
 
@@ -217,6 +217,22 @@ The guide describes how [your own account](guide.md#your-own-account) gets its r
     Everything a new repository gets, the settings as code, the updates and what belongs to a project.
 
     [:octicons-arrow-right-24: Read the guide](guide.md)
+
+- :material-frequently-asked-questions:{ .lg .middle } **Questions and answers**
+
+    ---
+
+    Whether the blueprint is for one small project, what the words mean, what a private repository costs, which files are yours and how to leave.
+
+    [:octicons-arrow-right-24: Questions and answers](faq.md)
+
+- :material-lifebuoy:{ .lg .middle } **Troubleshooting**
+
+    ---
+
+    An update that conflicts, a check that stays red or never reports, a commit without a signature, a bot that stands still.
+
+    [:octicons-arrow-right-24: Troubleshooting](troubleshooting.md)
 
 - :material-compare-horizontal:{ .lg .middle } **Comparison**
 

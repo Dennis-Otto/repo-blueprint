@@ -1,6 +1,6 @@
 # The runs of a replaced commit give their runner back, in steps of jobs that run anyway
 
-- Status: accepted
+- Status: accepted, amended by [0151](0151-the-bots-after-the-checks-start-the-branch-bot-when-a-check-failed-for-good.md), with which the list of the checks is that of `after-checks.yml`, without the release, no longer that of `update-branches.yml`
 - Date: 2026-11-02
 
 ## Context

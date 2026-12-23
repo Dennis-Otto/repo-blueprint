@@ -1,6 +1,6 @@
 # Keep the dependencies current with a self-hosted Renovate
 
-- Status: accepted
+- Status: accepted, amended by [0051](0051-every-owner-chooses-who-runs-renovate-and-whether-an-ai-reads-the-issues.md), with which every owner chooses who runs Renovate: the blueprint for the repositories of its own owner, a workflow of the repository or the Mend Renovate app, and by [0094](0094-each-run-of-renovate-has-a-token-for-its-repository-alone.md), with which each run has a token for its repository alone, and by [1286](1286-the-fix-of-an-indirect-package-keeps-the-week-of-the-refresh.md), with which the fix of a vulnerability in an indirect package comes with the weekly refresh of the lock files, not at once
 - Date: 2026-10-07
 
 ## Context

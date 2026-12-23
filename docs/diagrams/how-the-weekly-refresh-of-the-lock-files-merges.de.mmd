@@ -4,8 +4,8 @@ config:
     wrappingWidth: 400
 ---
 flowchart TB
-    accTitle: Wie die wöchentliche Auffrischung der Lock-Dateien merged
-    accDescr: Montags frischt Renovate die Lock-Dateien jedes Paketmanagers auf. Nach Renovate baut blueprint.py die Lock-Dateien von npm erneut aus denen von main, aus Versionen, die mindestens eine Woche zuvor erschienen sind, und kompiliert die von pip-compile erneut aus Uploads, die mindestens eine Woche alt sind; beide behalten, was main jünger hat, etwa die Behebung einer Schwachstelle, und npm und Composer behalten jedes Paket, das ein eigenes Update bewegt, etwa Biome oder Psalm. Die Prüfung dependency-review fragt PyPI und die Registry von npm, wann jede Version erschienen ist, die die Auffrischung hinzufügt. Sobald jede mindestens eine Woche alt ist und alle Prüfungen grün sind, merged sich die Auffrischung selbst; eine jüngere hält sie an, und die Prüfung nennt sie. Die Auffrischung von Composer bringt die neuesten Versionen, jeden Alters, da nichts sie datiert, was ihr Herausgeber nicht selbst setzen kann: Die Prüfung nennt jede, und die Auffrischung merged sich selbst, sobald alle Prüfungen grün sind. Die Auffrischung jedes anderen Paketmanagers wartet auf einem eigenen Branch auf den Maintainer.
+    accTitle: Wie die wöchentliche Auffrischung der Lock-Dateien mergt
+    accDescr: Montags frischt Renovate die Lock-Dateien jedes Paketmanagers auf. Nach Renovate baut blueprint.py die Lock-Dateien von npm erneut aus denen von main, aus Versionen, die mindestens eine Woche zuvor erschienen sind, und kompiliert die von pip-compile erneut aus Uploads, die mindestens eine Woche alt sind; beide behalten, was main jünger hat, etwa die Behebung einer Schwachstelle, und npm und Composer behalten jedes Paket, das ein eigenes Update bewegt, etwa Biome oder Psalm. Die Prüfung dependency-review fragt PyPI und die Registry von npm, wann jede Version erschienen ist, die die Auffrischung hinzufügt. Sobald jede mindestens eine Woche alt ist und alle Prüfungen grün sind, mergt sich die Auffrischung selbst; eine jüngere hält sie an, und die Prüfung nennt sie. Die Auffrischung von Composer bringt die neuesten Versionen, jeden Alters, da nichts sie datiert, was ihr Herausgeber nicht selbst setzen kann: Die Prüfung nennt jede, und die Auffrischung mergt sich selbst, sobald alle Prüfungen grün sind. Die Auffrischung jedes anderen Paketmanagers wartet auf einem eigenen Branch auf den Maintainer.
 
     monday(["Renovate frischt die Lock-Dateien auf, montags"])
     npm["npm: blueprint.py baut sie erneut<br>aus main, aus Versionen einer Woche,<br>und behält, was main jünger hat"]
@@ -13,7 +13,7 @@ flowchart TB
     composer["Composer: die neuesten Versionen,<br>jeden Alters, die nichts datiert;<br>was ein eigenes Update bewegt, bleibt"]
     other["Jeder andere Paketmanager:<br>die neuesten Versionen"]
     age{"Ist jede Version, die die Auffrischung<br>hinzufügt, eine Woche alt?"}
-    merge["Merged sich selbst, sobald<br>alle Prüfungen grün sind"]
+    merge["Mergt sich selbst, sobald<br>alle Prüfungen grün sind"]
     held["Wartet, und die Prüfung<br>nennt jede jüngere"]
     maintainer["Wartet auf den Maintainer,<br>auf renovate/review-…"]
 

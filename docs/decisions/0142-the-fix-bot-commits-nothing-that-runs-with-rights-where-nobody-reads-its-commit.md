@@ -1,6 +1,6 @@
 # The fix bot commits nothing that runs with rights where nobody reads its commit
 
-- Status: accepted, amends [0023](0023-pull-requests-fix-themselves.md)
+- Status: accepted, amends [0023](0023-pull-requests-fix-themselves.md), followed up by [0161](0161-each-fix-names-the-paths-that-it-writes.md), with which each check names the paths that its fixes write, as option 4 asks
 - Date: 2026-11-12
 
 ## Context

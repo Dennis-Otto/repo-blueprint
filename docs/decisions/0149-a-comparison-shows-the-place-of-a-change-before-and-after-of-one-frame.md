@@ -1,11 +1,15 @@
 # A comparison shows the place of a change before and after, of one frame
 
-- Status: accepted
+- Status: accepted, amends [0131](0131-keep-draws-the-difference-of-every-picture-with-frames-for-a-phone.md), amended by [0169](0169-what-nobody-sees-is-no-change-and-frames-point-at-what-changed.md), with which only a change that one sees counts, the frames join only when they would touch, and a picture that changed all over gets none
 - Date: 2026-11-13
 
 ## Context
 
-[0131](0131-keep-draws-the-difference-of-every-picture-with-frames-for-a-phone.md) gave every changed picture a picture of its difference: each changed pixel in red over a gray copy of the new picture with a quarter of its darkness, for an animation of the pair of frames with the most changed pixels. On 13 November 2026 the maintainer looked at the album that the pager sent him about homedarts-for-autodarts#716, whose `de/setup.webp`, an animation of the steps of the quick start, had changed in 0.66 % of its pixels. The picture of the difference showed step 4, the pictures before and after beside it showed step 1: the artifact holds the whole animation for both sides, and Telegram shows the first frame of an animated WebP. So the changed picture looked like another picture than the two beside it, nothing said which frame it was of, and the gray copy of a dark page left hardly anything to recognize, so one couldn't tell to which part of the page the red pixels belonged. A change of 0.66 % can't be found by eye in two whole pictures on a phone either.
+[0131](0131-keep-draws-the-difference-of-every-picture-with-frames-for-a-phone.md) gave every changed picture a picture of its difference: each changed pixel in red over a gray copy of the new picture with a quarter of its darkness, for an animation of the pair of frames with the most changed pixels.
+
+On 13 November 2026 the maintainer looked at the album that the pager sent him about homedarts-for-autodarts#716, whose `de/setup.webp`, an animation of the steps of the quick start, had changed in 0.66 % of its pixels. The picture of the difference showed step 4, the pictures before and after beside it showed step 1: the artifact holds the whole animation for both sides, and Telegram shows the first frame of an animated WebP.
+
+So the changed picture looked like another picture than the two beside it, nothing said which frame it was of, and the gray copy of a dark page left hardly anything to recognize, so one couldn't tell to which part of the page the red pixels belonged. A change of 0.66 % can't be found by eye in two whole pictures on a phone either.
 
 ## Options
 

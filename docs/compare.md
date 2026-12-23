@@ -34,21 +34,21 @@ A dash means that the tool doesn't do it; *the template* means that it depends o
 | Settings of the repository | as code, with a bot against drift | — | the template | the template | — |
 | Releases | release-please, signed tags, SLSA Build Level 3, container images too, SBOM, VEX, verified | the template | the template | the template | to npm, and with jsii to PyPI, Maven, NuGet and Go |
 | Security checks | CodeQL, Scorecard, zizmor, OSV-Scanner, Harden-Runner, a secret scan, actions pinned to commits | the template | the template | the template | the template |
-| Dependency updates | Renovate, with merge rules and a dashboard | the template | the template | the template | a workflow that upgrades them |
+| Dependency updates | Renovate, with rules that merge what passes | the template | the template | the template | a workflow that upgrades them |
 | Kinds of projects | ten, from Home Assistant to Chrome extensions, Electron apps, Cloudflare Workers and containers | one for each template | thousands of templates, one stack each | copier-uv: Python; cookie: Python with many build backends | TypeScript, AWS CDK, jsii, Python, Java and more |
-| Systems in the CI | Linux, on every core | the template | the template | copier-uv and cookie: Linux, macOS and Windows | the template |
+| Systems in the CI | Linux, on every core; an Electron app also on Windows and macOS | the template | the template | copier-uv and cookie: Linux, macOS and Windows | the template |
 | Review of any repository | — | — | — | cookie: sp-repo-review | — |
 | Triage of issues | the issue assistant | — | — | — | — |
 
 ## Where another tool fits better
 
 - **A copy with a button and nothing else.** A template repository of GitHub needs no tools, no questions and no app, and is the simplest start for a repository that won't follow its template later.
-- **Several systems in the CI, and uv for the project.** copier-uv and scientific-python/cookie test on Linux, macOS and Windows with several versions of Python, and copier-uv manages the project with uv. A repository of the blueprint tests on one Linux runner, on every core, and installs its tools with uv in the CI from lock files with hashes; only the blueprint itself runs its checks on Windows too.
+- **Several systems in the CI, and uv for the project.** copier-uv and scientific-python/cookie test on Linux, macOS and Windows with several versions of Python, and copier-uv manages the project with uv. A repository of the blueprint tests on one Linux runner, on every core, and installs its tools with uv in the CI from lock files with hashes. Only the installers of an Electron app are built and started on Windows and macOS too.
 - **A review of any repository.** [sp-repo-review](https://pypi.org/project/sp-repo-review/) checks a repository against the development guide of Scientific Python, also one that no template made. The checks of the blueprint look at repositories made from it.
 - **A choice of build backends.** cookie offers a template for each of Hatchling, Flit, PDM, Poetry, setuptools, scikit-build-core, meson-python, maturin and others; the blueprint builds Python with Hatchling.
 - **Projects defined in code.** projen suits AWS CDK and jsii above all, whose many files it keeps from one definition in code.
-- **Simplicity.** A repository of the blueprint starts with more than 30 workflows, a release app and settings as code. A small project that wants none of that is better off with a smaller template.
+- **Simplicity.** A repository of the blueprint starts with more than 30 workflows, a release app and settings as code, which [look after themselves](faq.md#is-the-blueprint-for-my-one-small-project) but are there. A project that wants none of that is better off with a smaller template.
 
 ## Start one
 
-[The quick start](guide.md#start-a-repository) makes a repository in three commands, and each kind of project has a page of its own: [Home Assistant integration](kinds/home-assistant.md), [Nextcloud app](kinds/nextcloud-app.md), [GitHub Action](kinds/github-action.md), [Python package](kinds/python-package.md), [Node package](kinds/node-package.md), [Chrome extension](kinds/chrome-extension.md), [Cloudflare Worker](kinds/cloudflare-worker.md), [container image](kinds/container.md) and [repository without a build](kinds/generic.md).
+[The quick start](guide.md#start-a-repository) makes a repository in three commands, and each kind of project has a page of its own: [Home Assistant integration](kinds/home-assistant.md), [Nextcloud app](kinds/nextcloud-app.md), [GitHub Action](kinds/github-action.md), [Python package](kinds/python-package.md), [Node package](kinds/node-package.md), [Chrome extension](kinds/chrome-extension.md), [Electron app](kinds/electron-app.md), [Cloudflare Worker](kinds/cloudflare-worker.md), [container image](kinds/container.md) and [repository without a build](kinds/generic.md).

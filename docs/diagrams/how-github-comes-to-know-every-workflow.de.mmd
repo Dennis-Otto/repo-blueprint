@@ -10,7 +10,7 @@ flowchart TB
     push(["`**blueprint.py create**<br>der erste Push`"])
     look["`**create schaut bis zu einer Minute**<br>Kennt GitHub jeden Workflow<br>aus .github/workflows/?`"]
     register["`**workflows register**<br>ein Pull Request mit einem signierten Commit:<br>ein Kommentar am Ende jedes unbekannten Workflows`"]
-    merge(["Du: mergst ihn,<br>sobald seine Checks grün sind"])
+    merge(["Du: mergst ihn,<br>sobald seine Prüfungen grün sind"])
     unmark["`**workflows register erneut**<br>der Pull Request, der die<br>Kommentare wieder herausnimmt`"]
     again(["Du: mergst ihn"])
     known["`**Jeder Workflow startet**<br>bei seinem Push, seinem Zeitplan,<br>seinem Release oder von Hand`"]

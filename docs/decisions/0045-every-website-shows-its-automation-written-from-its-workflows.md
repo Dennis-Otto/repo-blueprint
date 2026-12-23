@@ -1,6 +1,6 @@
 # Every website shows its automation, written from its workflows
 
-- Status: accepted, amended by [0179](0179-a-workflow-that-only-the-repositories-run-starts-here-only-by-hand.md), with which a workflow that only the repositories run starts in the blueprint only by hand
+- Status: accepted, amended by [0166](0166-the-steps-of-a-website-that-need-no-generator-are-steps-of-blueprint-py.md), with which `blueprint/website.py` writes the page, and the hook calls it, and by [0179](0179-a-workflow-that-only-the-repositories-run-starts-here-only-by-hand.md), with which a workflow that only the repositories run starts in the blueprint only by hand
 - Date: 2026-10-18
 
 ## Context

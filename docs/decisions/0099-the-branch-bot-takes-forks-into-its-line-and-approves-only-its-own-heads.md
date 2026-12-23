@@ -1,6 +1,6 @@
 # The branch bot takes forks into its line, and approves only the runs of a head that it made itself
 
-- Status: accepted, amended by [0108](0108-the-runs-of-a-replaced-commit-give-their-runner-back.md), with which the job also cancels the runs of a replaced commit
+- Status: accepted, amended by [0108](0108-the-runs-of-a-replaced-commit-give-their-runner-back.md), with which the job also cancels the runs of a replaced commit, and by [0151](0151-the-bots-after-the-checks-start-the-branch-bot-when-a-check-failed-for-good.md), with which a failed check starts the bot through the job `branches` of *After the checks*, no longer through `workflow_run`
 - Date: 2026-11-01
 
 ## Context

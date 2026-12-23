@@ -6,6 +6,27 @@ description: "Antworten auf die häufigen Fragen zu Repo Blueprint: dein eigenes
 
 Die Fragen, die am häufigsten aufkommen, wenn ein Repository den Blueprint übernimmt. Was zu tun ist, wenn etwas nicht funktioniert, steht auf der Seite [Fehlerbehebung](troubleshooting.md), jede Frage von Copier und jede Variable und jedes Secret in der [Referenz](reference/questions.md) (englisch).
 
+## Ist der Blueprint etwas für mein eines kleines Projekt?
+
+Ja, wenn sich seine Tests, seine Releases und seine Updates um sich selbst kümmern sollen: Ein Repository des Blueprints ist für einen Maintainer mit wenig Zeit gemacht. Du beantwortest ein paar Fragen, startest einen Befehl, bestätigst eine Seite für die App, als die deine Bots handeln, und von da an siehst du Pull Requests durch und mergst sie, wie [die Schritt-für-Schritt-Anleitung](own-account.md) zeigt. Keines der Werkzeuge musst du vorher kennen.
+
+- **Was du siehst:** mehr als 30 Workflows im Tab *Actions* und Pull Requests von Bots, von denen sich die meisten selbst mergen, sobald ihre Prüfungen bestehen.
+- **Was es kostet:** nichts für ein öffentliches Repository. Ein [privates](#kann-ein-repository-privat-sein-und-was-kostet-es) braucht die Minuten deines Plans, und bei GitHub Free fehlt ihm ein guter Teil.
+- **Was es von dir verlangt:** Änderungen als Pull Requests, auch deine eigenen, und Commits mit [Signatur](troubleshooting.md#ein-commit-hat-keine-verifizierte-signatur). Dein Code bleibt deiner, jede Datei lässt sich ändern, und [du kannst gehen](#wie-verlasse-ich-den-blueprint), indem du eine Datei löschst.
+
+Nein, wenn du nur eine Kopie einiger Dateien willst und danach nichts mehr, oder keine eigene App: [Der Vergleich](compare.md#wo-ein-anderes-werkzeug-besser-passt) sagt, welches Werkzeug besser passt.
+
+## Was bedeuten die Wörter?
+
+- **Copier** macht aus einer Vorlage ein neues Repository und stellt dir ihre Fragen. Später führt es die Änderungen der Vorlage mit deinen Dateien zusammen.
+- **Die Release-App** ist eine GitHub App, die nur dir gehört. Deine Bots handeln als sie, weil das Token eines Workflows nicht darf, was sie brauchen ([warum](#warum-brauchen-die-bots-eine-release-app)).
+- **Renovate** sucht nach neuen Versionen deiner Abhängigkeiten und öffnet für jede einen Pull Request.
+- **Ein Ruleset** ist eine Regel von GitHub für einen Branch oder einen Tag, etwa *nur Pull Requests, deren Prüfungen bestehen, erreichen `main`*.
+- **Ein Environment** ist der Ort, an dem GitHub ein Secret für die wenigen Jobs aufbewahrt, die es nutzen dürfen.
+- **Eine SBOM** listet alles auf, was ein Release enthält, mit den Versionen, damit ein Scanner erkennt, ob eine bekannte Schwachstelle darin steckt. Ein **OpenVEX**-Dokument sagt, welche dieser Funde das Release nicht betreffen, und warum.
+- **Die Provenance** ist eine signierte Aussage darüber, welcher Workflow eine Datei gebaut hat und aus welchem Commit. **SLSA Build Level 3** verlangt, dass dieser Build für sich läuft, wo nichts anderes an seine Signatur kommt.
+- **Ein Fragment** ist eine kleine Datei in `changelog.d/` mit dem Eintrag eines Pull Requests für das Changelog.
+
 ## Funktioniert der Blueprint für mein eigenes Konto oder meine Organisation?
 
 Ja, für jedes Konto und jede Organisation auf GitHub. Ein Repository aus ihm nennt nichts vom Eigentümer des Blueprints außer den Links zum Blueprint, und jeder Bot handelt als eine App von dir. Du bringst zweierlei mit: eine **Release-App**, einmal für all deine Repositorys, die du mit Hilfe der Checkliste registrierst, und **deine Vorgaben** in der Einstellungsdatei von Copier, damit jedes neue Repository nur fragt, was neu ist. Renovate läuft in einem Workflow jedes Repositorys oder als die Mend-Renovate-App, nach der Antwort [`renovate_runner`](reference/questions.md#renovate_runner). Die Seite [Dein eigenes Konto](own-account.md) führt durch jeden Schritt, von der Kopie bis zu einer Checkliste ohne Kreuz.
@@ -22,16 +43,16 @@ Was ein Workflow mit dem Token tut, das GitHub ihm gibt, `GITHUB_TOKEN`, startet
 uvx --from copier==9.19.1 copier update --defaults --vcs-ref=:current: --data issue_assistant_ai=false
 ```
 
-Der Einstellungs-Bot setzt dann die Variable [`ISSUE_ASSISTANT_AI`](reference/variables.md#issue_assistant_ai) auf `off`, das Environment `issue-assistant` verlangt kein Secret, und `SUPPORT.md` sagt Meldenden, dass keine KI ihre Issues liest. Labels, Erinnerungen, das Schließen mit dem Release und die Befehle des Maintainers funktionieren wie zuvor. Das Secret `CLAUDE_CODE_OAUTH_TOKEN` zu löschen, stoppt die KI ebenfalls sofort, aber die Checkliste fragt dann wieder danach. `--data issue_assistant_ai=true` schaltet die KI später wieder ein. Das README gehört dir, deshalb lässt das Update das Badge des Issue-Assistenten darin: Nimm seine Zeile `[![issues: triaged by issue assistant](…)](https://dennis-otto.github.io/issue-assistant/)` von Hand heraus, und kopiere sie aus dem [README des Issue-Assistenten](https://github.com/Dennis-Otto/issue-assistant#show-that-you-use-it) zurück, wenn du die KI wieder einschaltest.
+Der Settings-Bot setzt dann die Variable [`ISSUE_ASSISTANT_AI`](reference/variables.md#issue_assistant_ai) auf `off`, das Environment `issue-assistant` verlangt kein Secret, und `SUPPORT.md` sagt Meldenden, dass keine KI ihre Issues liest. Labels, Erinnerungen, das Schließen mit dem Release und die Befehle des Maintainers funktionieren wie zuvor. Das Secret `CLAUDE_CODE_OAUTH_TOKEN` zu löschen, stoppt die KI ebenfalls sofort, aber die Checkliste fragt dann wieder danach. `--data issue_assistant_ai=true` schaltet die KI später wieder ein. Die README gehört dir, deshalb lässt das Update das Badge des Issue-Assistenten darin: Nimm seine Zeile `[![issues: triaged by issue assistant](…)](https://dennis-otto.github.io/issue-assistant/)` von Hand heraus, und kopiere sie aus der [README des Issue-Assistenten](https://github.com/Dennis-Otto/issue-assistant#show-that-you-use-it) zurück, wenn du die KI wieder einschaltest.
 
 ## Wie verhindere ich, dass sich die Updates des Blueprints selbst mergen?
 
-Setze die Repository-Variable [`BLUEPRINT_AUTOMERGE`](reference/variables.md#blueprint_automerge) auf `off`: Jedes Update des Blueprints wartet dann auf dich, mit seinen Notizen und den Dateien, die es ändert, in seiner Beschreibung. Setze sie in `[variables]` von `.github/repository.project.toml`, das der Einstellungs-Bot anwendet, oder unter *Settings → Secrets and variables → Actions → Variables*. Damit sie sich wieder selbst mergen, setze sie dort auf `on` oder lösche die Variable auf GitHub, mit `gh variable delete BLUEPRINT_AUTOMERGE` oder auf jener Seite: Der Einstellungs-Bot setzt Variablen, löscht aber nie eine, eine aus der Datei entfernte Zeile lässt `off` also stehen. Ein Update mit Konflikten wartet immer, ebenso eines, dessen Auto-Merge du abgeschaltet hast, das abgeschaltet bleibt.
+Setze die Repository-Variable [`BLUEPRINT_AUTOMERGE`](reference/variables.md#blueprint_automerge) auf `off`: Jedes Update des Blueprints wartet dann auf dich, mit seinen Notizen und den Dateien, die es ändert, in seiner Beschreibung. Setze sie in `[variables]` von `.github/repository.project.toml`, das der Settings-Bot anwendet, oder unter *Settings → Secrets and variables → Actions → Variables*. Damit sie sich wieder selbst mergen, setze sie dort auf `on` oder lösche die Variable auf GitHub, mit `gh variable delete BLUEPRINT_AUTOMERGE` oder auf jener Seite: Der Settings-Bot setzt Variablen, löscht aber nie eine, eine aus der Datei entfernte Zeile lässt `off` also stehen. Ein Update mit Konflikten wartet immer, ebenso eines, dessen Auto-Merge du abgeschaltet hast, das abgeschaltet bleibt.
 
 Die anderen Bots, die ihre eigenen Pull Requests mergen, haben eigene Schalter:
 
 - **Der Upstream-Bot einer Nextcloud-App** wartet, wenn [`UPSTREAM_AUTOMERGE`](reference/variables.md#upstream_automerge) auf `off` steht.
-- **Renovate** merged, was die Regeln von `.github/renovate.json5` erlauben; eine Regel mit `"automerge": false` stoppt das für die Pakete, die sie nennt. Die wöchentliche Auffrischung der Lock-Dateien merged sich nur aus Versionen selbst, die mindestens eine Woche alt sind, und die von Composer merged sich mit Versionen jeden Alters selbst, da nichts sie datiert ([Entscheidung 0174](decisions/0174-the-refresh-of-composer-merges-by-itself-with-versions-of-any-age.md)).
+- **Renovate** mergt, was die Regeln von `.github/renovate.json5` erlauben; eine Regel mit `"automerge": false` stoppt das für die Pakete, die sie nennt. Die wöchentliche Auffrischung der Lock-Dateien mergt sich nur aus Versionen selbst, die mindestens eine Woche alt sind, und die von Composer mergt sich mit Versionen jeden Alters selbst, da nichts sie datiert ([Entscheidung 0174](decisions/0174-the-refresh-of-composer-merges-by-itself-with-versions-of-any-age.md)).
 
 ## Wie schnell kommt ein Release des Blueprints an?
 
@@ -39,7 +60,11 @@ In einem Repository der Release-App des Eigentümers des Blueprints binnen Minut
 
 ## Kann ein Repository privat sein, und was kostet es?
 
-Ja: `python3 .github/blueprint.py create --private` legt ein privates Repository an. Öffentliche Repositorys nutzen GitHub Actions kostenlos. Ein privates hat bei GitHub Free 2.000 Minuten im Monat, und GitHub rundet jeden Job auf eine ganze Minute auf. Die Zeitpläne eines Projekts und die Läufe, die sie starten, kommen auf etwa 20 Läufe am Tag, etwa 600 im Monat; die Prüfungen der Pull Requests kosten mehr, weshalb der Blueprint eine Prüfung nur dort ausführt, wo sie ein Ergebnis ändern kann, und die Jobs wenige hält (Entscheidungen [0009](decisions/0009-run-a-check-only-where-it-can-change-a-result.md) und [0027](decisions/0027-few-jobs-that-each-run-several-checks.md), englisch).
+Ja: `python3 .github/blueprint.py create --private` legt ein privates Repository an. Öffentliche Repositorys nutzen GitHub Actions kostenlos. Ein privates hat bei GitHub Free 2.000 Minuten im Monat, und GitHub rundet jeden Job auf eine ganze Minute auf:
+
+- **Die Zeitpläne** und die Läufe, die sie starten, kommen auf etwa 20 Läufe am Tag, etwa 600 im Monat.
+- **Renovate als Workflow des Repositorys** (`renovate_runner` ist `self`) ist zwölfmal am Tag fällig, jedes Mal ein bis zwei Minuten, mit einem kurzen Lauf des Bot-Health-Bots danach: bis zu etwa 1.000 Minuten im Monat zusätzlich, auch wenn GitHub nur einen Teil davon startet. Antworte bei einem privaten Repository mit GitHub Free mit `mend`: Die [Mend-Renovate-App](https://github.com/apps/renovate) verbraucht keine deiner Minuten.
+- **Die Prüfungen der Pull Requests** kosten mehr als die Zeitpläne, weshalb der Blueprint eine Prüfung nur dort ausführt, wo sie ein Ergebnis ändern kann, und mit wenigen Jobs auskommt (Entscheidungen [0009](decisions/0009-run-a-check-only-where-it-can-change-a-result.md) und [0027](decisions/0027-few-jobs-that-each-run-several-checks.md), englisch).
 
 Manches, was der Blueprint einschaltet, ist nur für öffentliche Repositorys kostenlos, und der Blueprint kommt ohne es aus ([Entscheidung 0082](decisions/0082-a-private-repository-passes-its-checks-without-what-its-plan-lacks.md)):
 
@@ -69,12 +94,27 @@ Bei GitHub Free schützt nichts `main`: Ein Push geht an den Prüfungen vorbei, 
 
 Jede Datei, und jede Änderung übersteht die Updates:
 
-- **Die Dateien des Projekts,** etwa das README, das Changelog, der Code, die Tests, die Manifeste und die Seiten der Website, überschreibt ein Update nie, und eine, die du löschst, etwa eine Datei des Beispielcodes, bleibt gelöscht. Die [Referenz](reference/questions.md#the-files-of-a-project) (englisch) listet ihre Muster aus `_skip_if_exists` von `copier.yml`.
+- **Die Dateien des Projekts,** etwa die README, das Changelog, der Code, die Tests, die Manifeste und die Seiten der Website, überschreibt ein Update nie, und eine, die du löschst, etwa eine Datei des Beispielcodes, bleibt gelöscht. Die [Referenz](reference/questions.md#the-files-of-a-project) (englisch) listet ihre Muster aus `_skip_if_exists` von `copier.yml`.
 - **Die Dateien des Blueprints,** etwa die Workflows und `scripts/check.sh`, übernehmen die Änderungen jedes Updates: `copier update` führt sie Zeile für Zeile mit den Änderungen des Repositorys zusammen und markiert einen Konflikt nur dort, wo beide dieselben Zeilen geändert haben.
 
-Damit Updates selten Konflikte haben, ergänzt ein Projekt seines neben den Dateien des Blueprints statt in ihnen: seine Einstellungen in `.github/repository.project.toml`, seine Prüfungen in `scripts/check-project.sh` und `scripts/check-site.sh`, deren Erklärungen in `.github/checks.project.toml`, seine Hinweise für Coding-Agents in `.github/agents.project.md`, seine eigenen Antworten von OpenSSF Best Practices in `.github/bestpractices.project.toml`, nie in `.bestpractices.json`, die Hosts und Dateien seines Issue-Assistenten in `.github/issue-assistant/config.project.toml`, sein Text über seine Anforderungen an Änderungen, seine Prüfungen, seine Website und seine Releases zwischen den beiden markierten Zeilen seines Teils am Ende von `## Requirements for changes`, in `## Checks`, am Ende von `## Website` und in `## Releases` in `CONTRIBUTING.md`, sein Text über seinen Support und seine Issues zwischen denen unter den ersten Absätzen und über der Liste von `SUPPORT.md`, sein Text über seine Sicherheit und seine Entscheidungen zwischen denen von `SECURITY.md` und `GOVERNANCE.md`, die Dateien, die nur es ignoriert, zwischen denen von `.gitignore`, was alles ein Update behält, ein Fund von zizmor, den es hinnimmt, an der Zeile seines Workflows mit `# zizmor: ignore[<audit>]` und dem Grund, nie in `.github/zizmor.yml`, und Workflows in eigenen Dateien. Ein Fix, den jedes Repository braucht, gehört in den Blueprint, dessen nächstes Release ihn zu allen bringt.
+Damit Updates selten Konflikte haben, ergänzt ein Projekt das Seine neben den Dateien des Blueprints statt in ihnen. Jedes Update behält diese Orte:
 
-Ein Pull Request erfährt das, wenn es passiert. Der Check *lint* annotiert jede geänderte Datei des Blueprints, wie `.github/blueprint/owned.txt` sie auflistet, und der Bericht des PR-Coachs nennt sie mit den Orten oben, verlinkt ein neues Issue im Blueprint, das mit den Dateien ausgefüllt ist, und setzt das Label `blueprint-file`. Es bleibt ein Hinweis und lässt nichts scheitern, denn so eine Änderung kann richtig sein; setze die Repository-Variable [`BLUEPRINT_OWNERSHIP`](reference/variables.md#blueprint_ownership) (englisch) auf `fail`, um daraus einen Fehlschlag zu machen. Das Update des Blueprints und die Pull Requests der anderen Bots bekommen keinen Hinweis.
+- **Einstellungen:** `.github/repository.project.toml`.
+- **Prüfungen:** `scripts/check-project.sh` und für die gebaute Website `scripts/check-site.sh`; ihre Erklärungen in `.github/checks.project.toml`.
+- **Workflows:** eigene Dateien in `.github/workflows/`.
+- **Hinweise für Coding-Agents:** `.github/agents.project.md`.
+- **Hosts und Dateien des Issue-Assistenten:** `.github/issue-assistant/config.project.toml`.
+- **Antworten von OpenSSF Best Practices:** `.github/bestpractices.project.toml`, nie `.bestpractices.json`.
+- **Deine Worte in einer Seite des Blueprints,** zwischen den beiden markierten Zeilen eines ihrer Teile:
+  - deine Anforderungen, Prüfungen, Website und Releases am Ende von `## Requirements for changes`, in `## Checks`, am Ende von `## Website` und in `## Releases` in `CONTRIBUTING.md`
+  - deine Hilfe und deine Issues unter den ersten Absätzen und über der Liste von `SUPPORT.md`
+  - deine Sicherheit in `SECURITY.md` und deine Entscheidungen in `GOVERNANCE.md`
+- **Dateien, die nur du ignorierst:** zwischen den beiden markierten Zeilen von `.gitignore`.
+- **Ein Fund von zizmor, den du hinnimmst:** an der Zeile seines Workflows, mit `# zizmor: ignore[<audit>]` und dem Grund, nie in `.github/zizmor.yml`.
+
+[Was einem Projekt gehört](features/updates.md#was-einem-projekt-gehört) sagt mehr zu jedem davon. Ein Fix, den jedes Repository braucht, gehört in den Blueprint, dessen nächstes Release ihn zu allen bringt.
+
+Ein Pull Request erfährt das, wenn es passiert. Die Prüfung *lint* annotiert jede geänderte Datei des Blueprints, wie `.github/blueprint/owned.txt` sie auflistet, und der Bericht des PR-Coachs nennt sie mit den Orten oben, verlinkt ein neues Issue im Blueprint, das mit den Dateien ausgefüllt ist, und setzt das Label `blueprint-file`. Es bleibt ein Hinweis und lässt nichts scheitern, denn so eine Änderung kann richtig sein; setze die Repository-Variable [`BLUEPRINT_OWNERSHIP`](reference/variables.md#blueprint_ownership) (englisch) auf `fail`, um daraus einen Fehlschlag zu machen. Das Update des Blueprints und die Pull Requests der anderen Bots bekommen keinen Hinweis.
 
 ## Wie ändere ich später eine Antwort?
 
@@ -92,7 +132,7 @@ gh pr create --fill
 
 Mit pipx statt uv beginnt die Copier-Zeile mit `pipx run --spec copier==9.19.1 copier update`, und mit einem eigenen Copier mit `copier update`. Die ersten beiden Zeilen starten den Branch beim aktuellen `main` von GitHub, auch wenn eine frühere Änderung ihren Branch zurückgelassen hat.
 
-`--vcs-ref=:current:` behält das Release des Blueprints, auf dem das Repository steht, und `--defaults` nimmt jede andere Antwort aus `.copier-answers.yml`. Der Push läuft über GitHub CLI, deren Anmeldung Workflows ändern darf. Die Regeln von `main` verlangen außerdem eine Signatur auf jedem Commit: Schalte `commit.gpgsign` ein oder ergänze `--gpg-sign` beim Commit, mit einem Schlüssel, wie ihn [die Fehlerbehebung](troubleshooting.md#ein-commit-hat-keine-verifizierte-signatur) einrichtet, und der Check *signed commits* nennt einen Commit ohne Signatur und wie du ihn neu signierst. Was die Antwort in `.github/repository.toml` ändert, etwa eine Variable oder die Topics, wendet der Einstellungs-Bot nach dem Merge an.
+`--vcs-ref=:current:` behält das Release des Blueprints, auf dem das Repository steht, und `--defaults` nimmt jede andere Antwort aus `.copier-answers.yml`. Der Push läuft über GitHub CLI, deren Anmeldung Workflows ändern darf. Die Regeln von `main` verlangen außerdem eine Signatur auf jedem Commit: Schalte `commit.gpgsign` ein oder ergänze `--gpg-sign` beim Commit, mit einem Schlüssel, wie ihn [die Fehlerbehebung](troubleshooting.md#ein-commit-hat-keine-verifizierte-signatur) einrichtet, und die Prüfung *signed commits* nennt einen Commit ohne Signatur und wie du ihn neu signierst. Was die Antwort in `.github/repository.toml` ändert, etwa eine Variable oder die Topics, wendet der Settings-Bot nach dem Merge an.
 
 ## Mein Code hat das Beispiel ersetzt: Wie behandeln die Updates ihn nicht länger als Beispiel?
 
@@ -113,7 +153,7 @@ Antwortet `gh workflow run` für einen Workflow, dessen Datei auf `main` liegt, 
 python3 .github/blueprint.py workflows register
 ```
 
-Das öffnet einen Pull Request mit einem Commit, den GitHub signiert und der ans Ende jedes Workflows, den GitHub nicht kennt, einen Kommentar anhängt. Merge ihn, sobald seine Checks grün sind: Der Merge ist ein Push, der sie ändert, und registriert sie. Führ den Befehl dann noch einmal aus, und er öffnet den Pull Request, der die Kommentare wieder herausnimmt, sodass die Dateien wieder die des Blueprints sind. `create` macht den ersten Schritt von selbst, wenn GitHub einen Workflow eine Minute nach seinem Push noch nicht kennt ([Anleitung](guide.md#was-create-nach-seinem-push-nachsieht)).
+Das öffnet einen Pull Request mit einem Commit, den GitHub signiert und der ans Ende jedes Workflows, den GitHub nicht kennt, einen Kommentar anhängt. Merge ihn, sobald seine Prüfungen grün sind: Der Merge ist ein Push, der sie ändert, und registriert sie. Führ den Befehl dann noch einmal aus, und er öffnet den Pull Request, der die Kommentare wieder herausnimmt, sodass die Dateien wieder die des Blueprints sind. `create` macht den ersten Schritt von selbst, wenn GitHub einen Workflow eine Minute nach seinem Push noch nicht kennt ([Anleitung](guide.md#was-create-nach-seinem-push-nachsieht)).
 
 ## Wie verlasse ich den Blueprint?
 

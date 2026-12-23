@@ -1,6 +1,6 @@
 # The fix bot reads the fixes of every workflow of its list
 
-- Status: accepted, amended by [0112](0112-the-fix-bot-leaves-a-commit-to-the-run-that-ends-last.md), by which a check that outlasts the wait gets the one commit instead of a commit of the others before it
+- Status: accepted, amended by [0112](0112-the-fix-bot-leaves-a-commit-to-the-run-that-ends-last.md), by which a check that outlasts the wait gets the one commit instead of a commit of the others before it, and by [0161](0161-each-fix-names-the-paths-that-it-writes.md), with which a check names in `writes` the paths that its fixes write, and by [1453](1453-the-fix-bot-gives-its-runner-back-while-a-check-still-runs.md), with which the bot on a branch of the repository gives its runner back instead of waiting; the picture shows the rules of today
 - Date: 2026-11-02
 
 ## Context

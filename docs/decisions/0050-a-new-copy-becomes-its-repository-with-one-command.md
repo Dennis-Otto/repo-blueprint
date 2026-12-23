@@ -1,6 +1,6 @@
 # A new copy becomes its repository on GitHub with one command that it brings
 
-- Status: accepted
+- Status: accepted, amended by [0078](0078-create-checks-what-it-needs-first-and-goes-on-where-it-stopped.md), with which `create` first checks what it needs, and goes on in a folder whose repository it made before, and by [0082](0082-a-private-repository-passes-its-checks-without-what-its-plan-lacks.md), with which what the plan of a private repository lacks fails nothing, and by [0119](0119-github-registers-every-workflow-of-a-new-repository-by-a-pull-request.md), with which `create` also opens a pull request that registers the workflows that GitHub doesn't know yet
 - Date: 2026-10-18
 
 ## Context

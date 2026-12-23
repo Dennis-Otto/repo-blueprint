@@ -144,10 +144,10 @@ ABOUT: dict[str, str] = {
     ),
     "BLUEPRINT_OWNERSHIP": (
         "`fail` makes the check *lint* fail on a pull request of a person that changes"
-        " a file of the blueprint outside the marked lines of the parts of the project"
-        " in `CONTRIBUTING.md` and `SUPPORT.md`, where it leaves a notice with any other"
-        " value or none. The report of the PR coach says where the change belongs"
-        " instead."
+        " a file of the blueprint outside the marked lines of the project in"
+        " `CONTRIBUTING.md`, `SUPPORT.md`, `SECURITY.md`, `GOVERNANCE.md` and"
+        " `.gitignore`. With any other value or none, it leaves a notice. The report of"
+        " the PR coach says where the change belongs instead."
         " Bots stay out of it: the update of the blueprint and the pull requests of"
         " the other bots."
     ),
@@ -1104,7 +1104,7 @@ WORDS: dict[str, dict[str, str]] = {
         "canary": (
             "Der Workflow Variants probiert jeden Pull Request des Blueprints, der"
             " ändert, was die Antworten von {titles} rendern, mit ihnen aus, bevor er"
-            " merged."
+            " gemergt wird."
         ),
         "and": "und",
     },

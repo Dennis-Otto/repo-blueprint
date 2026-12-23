@@ -1,6 +1,6 @@
 # The tools of a Nextcloud app run on a newer PHP than its code, which is checked on the oldest
 
-- Status: accepted
+- Status: accepted, amended by [1119](1119-the-tests-of-a-nextcloud-app-run-on-the-newest-and-the-oldest-php.md), with which the workflow *Newest PHP* also runs the tests on the newest and on the oldest PHP
 - Date: 2026-10-18
 
 ## Context

@@ -5,16 +5,16 @@ config:
 ---
 flowchart TB
     accTitle: Wie sich die Diagramme selbst reparieren
-    accDescr: Ein Pull Request, der einen mermaid-Block hinzufügt oder ein Diagramm ändert, und Renovate mit einer neuen Version von mermaid-cli führen die Prüfung diagrams aus, die die Diagramme neu zeichnet. Auf einem Branch des Repositorys committet der Diagramm-Bot die Quellen und Bilder auf den Branch, und die Prüfungen laufen erneut; ein Fork behält die fehlschlagende Prüfung, die den Befehl nennt. Nach dem Merge und jede Woche wird auch main gezeichnet: Ist ein Diagramm noch kein Bild seiner Quelle, behebt das ein Pull Request von bot/diagrams, der sich selbst merged. So sehen alle Leser jedes Diagramm.
+    accDescr: Ein Pull Request, der einen mermaid-Block hinzufügt oder ein Diagramm ändert, und Renovate mit einer neuen Version von mermaid-cli führen die Prüfung diagrams aus, die die Diagramme neu zeichnet. Auf einem Branch des Repositorys committet der Diagramm-Bot die Quellen und Bilder auf den Branch, und die Prüfungen laufen erneut; ein Fork behält die fehlschlagende Prüfung, die den Befehl nennt. Nach dem Merge und jede Woche wird auch main gezeichnet: Ist ein Diagramm noch kein Bild seiner Quelle, behebt das ein Pull Request von bot/diagrams, der sich selbst mergt. So sehen alle Leser jedes Diagramm.
 
     change["Ein Pull Request fügt einen<br>mermaid-Block hinzu<br>oder ändert ein Diagramm"]
     renovate["Renovate bringt<br>ein neues mermaid-cli"]
     check{"Die Prüfung diagrams:<br>jedes Diagramm ein Bild<br>seiner Quelle?"}
     bot["Der Diagramm-Bot committet<br>Quellen und Bilder<br>auf den Branch"]
     fork["Ein Fork: die Prüfung<br>nennt den Befehl"]
-    merged["Der Pull Request wird gemergt"]
+    mergt["Der Pull Request wird gemergt"]
     main{"main, nach jeder Änderung<br>und jede Woche:<br>jedes Diagramm ein Bild?"}
-    fix["`Ein Pull Request von<br>*bot/diagrams* merged<br>sich selbst`"]
+    fix["`Ein Pull Request von<br>*bot/diagrams* mergt<br>sich selbst`"]
     done["Alle Leser sehen<br>jedes Diagramm"]
 
     change --> check
@@ -22,7 +22,7 @@ flowchart TB
     check -- "nein, ein Branch" --> bot
     bot -- "prüft erneut" --> check
     check -- "nein, ein Fork" --> fork
-    check -- "ja" --> merged --> main
+    check -- "ja" --> mergt --> main
     main -- "ja" --> done
     main -- "nein" --> fix --> done
 

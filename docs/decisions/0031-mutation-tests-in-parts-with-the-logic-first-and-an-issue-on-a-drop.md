@@ -1,6 +1,6 @@
 # The mutation tests run in parts, list the logic first and open an issue when the score drops
 
-- Status: accepted, amended by [0152](0152-a-drop-of-the-mutation-score-counts-from-the-best-run.md): a run is compared with the best of the runs before
+- Status: accepted, amended by [0083](0083-every-repository-runs-its-schedules-at-times-of-its-own.md), with which the weekly run takes two runners at once, and by [0090](0090-mutmut-collects-its-stats-once-for-every-part.md), with which one job collects the stats for every part, and a pull request that changes how the mutants run tries a sample of them, and by [0152](0152-a-drop-of-the-mutation-score-counts-from-the-best-run.md): a run is compared with the best of the runs before
 - Date: 2026-10-18
 
 ## Context

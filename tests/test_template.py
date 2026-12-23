@@ -3100,15 +3100,19 @@ def test_adopt_adds_the_labels_that_the_bots_set(
         if label["group"] == "release"
         or label["name"] in ("maintenance", "no-bot-fixes")
     ]
+    guide = (ROOT / page).read_text(encoding="utf-8")
+    # The step with the items below it, which name what the command writes.
     step = next(
-        line
-        for line in (ROOT / page).read_text(encoding="utf-8").splitlines()
-        if line.startswith("3. ") and "labels.toml.jinja" in line
+        found
+        for found in re.findall(r"^3\. .*(?:\n   .*)*", guide, re.MULTILINE)
+        if "labels.toml.jinja" in found
     )
 
     assert bots == list(ADOPTED_LABELS)
     assert {label["name"] for label in bots} >= {"maintenance", "no-bot-fixes"}
-    assert step.startswith("3. `python3 .github/blueprint.py adopt` ")
+    assert "`python3 .github/blueprint.py adopt`" in step.splitlines()[0]
+    for name in ("release", "maintenance", "no-bot-fixes"):
+        assert f"`{name}`" in step, name
 
 
 def test_the_composer_lock_belongs_to_the_composer_json(
@@ -13335,6 +13339,34 @@ def test_the_schedules_of_a_project_start_a_dozen_runs_a_day_at_most(
     assert sum(runs.values()) <= 12 * 7, runs
     assert runs["release.yml"] == 7
     assert runs["update-branches.yml"] == 4 * 7
+
+
+def test_the_page_of_the_bots_counts_the_runs_of_the_schedules(
+    tmp_path: Path, projects: dict[str, Path]
+) -> None:
+    # An owner of a private repository plans the minutes with these numbers. They said
+    # 438 for the blueprint long after its schedules came to 424.
+    weeks = [sum(scheduled_runs_a_week(projects[kind]).values()) for kind in KINDS]
+    kinds = (min(weeks), max(weeks))
+    blueprint = sum(scheduled_runs_a_week(ROOT).values())
+    other = render(
+        tmp_path / "other",
+        project_name="Demo Project",
+        description="A project of another owner.",
+        project_type="generic",
+        owner="octo-org",
+        renovate_runner="self",
+        **OCTO_APP,
+    )
+    renovate = scheduled_runs_a_week(other)["renovate.yml"]
+    for page, (span, own, more) in {
+        "bots.md": ("{} to {}", "come to {} runs a week", "| {} more |"),
+        "bots.de.md": ("{} bis {}", "auf {} Läufe pro Woche", "| {} zusätzlich |"),
+    }.items():
+        text = (ROOT / "docs/features" / page).read_text(encoding="utf-8")
+        assert text.count(span.format(*kinds)) == 2, (page, kinds)
+        assert own.format(blueprint) in text, (page, blueprint)
+        assert more.format(renovate) in text, (page, renovate)
 
 
 @pytest.mark.parametrize("project", ["blueprint", *KINDS])

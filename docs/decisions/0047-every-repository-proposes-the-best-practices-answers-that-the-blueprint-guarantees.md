@@ -1,6 +1,6 @@
 # Every repository proposes the answers of OpenSSF Best Practices that the blueprint guarantees
 
-- Status: accepted, amended by [1046](1046-a-bot-notices-a-stale-entry-on-bestpractices-dev.md), with which Save (and continue) fills only the answers still open, a moved list of the criteria, and a weekly bot that gives the links that take in a changed answer
+- Status: accepted, amended by [1046](1046-a-bot-notices-a-stale-entry-on-bestpractices-dev.md), with which Save (and continue) fills only the answers still open, a moved list of the criteria, and a weekly bot that gives the links that take in a changed answer, and by [1088](1088-a-repository-keeps-its-own-answers-of-bestpractices-dev-in-a-file-of-the-project.md), with which a repository keeps its own answers in `.github/bestpractices.project.toml`
 - Date: 2026-10-18
 
 ## Context

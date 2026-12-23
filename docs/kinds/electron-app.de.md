@@ -14,7 +14,7 @@ cd my-app
 python3 .github/blueprint.py create
 ```
 
-Mit [uv](https://docs.astral.sh/uv/) und der GitHub CLI, wie [der Schnellstart](../guide.md#ein-repository-anlegen) zeigt. Copier fragt nach dem Namen, dem Besitzer und den übrigen Antworten, und `create` legt das Repository auf GitHub an, wendet die Einstellungen als Code an und zeigt die Checkliste.
+Mit [uv](https://docs.astral.sh/uv/) und der GitHub CLI, wie [der Schnellstart](../guide.md#ein-repository-anlegen) zeigt. Copier fragt nach dem Namen, dem Eigentümer und den übrigen Antworten, und `create` legt das Repository auf GitHub an, wendet die Einstellungen als Code an und zeigt die Checkliste.
 
 ## Was du bekommst
 
@@ -22,20 +22,20 @@ Mit [uv](https://docs.astral.sh/uv/) und der GitHub CLI, wie [der Schnellstart](
 - **Die Schritte von `scripts/check.sh` für diese Art,** auf deinem Rechner wie in der CI: die eines Node-Pakets, die Lock-Datei, Biome, tsc und node:test mit jeder Zeile, jedem Zweig und jeder Funktion abgedeckt, und dann *App*. Er baut die App und startet sie mit `scripts/e2e-app.mjs` in Electron, das fehlschlägt, wenn die Seite `require`, `process` oder sonst etwas von Node erreicht, und dann den End-to-End-Test des Projekts, `test/e2e.mjs`, gegen ihr Fenster ausführt: der des Beispiels grüßt durch es. Die Einstiege der Prozesse, `src/**/index.ts` und das Preload-Skript, die nur Electron ausführt, deckt dieser Schritt ab. `npm ci --ignore-scripts` lässt den Download von Electron mit dem Installationsskript seines Pakets aus, darum führt `scripts/fetch-electron.mjs` dieses Skript bewusst aus, das das Programm gegen die Prüfsummen des gesperrten Pakets prüft.
 - **Die Installer:** `scripts/build-installers.sh` baut die des Systems, auf dem es läuft, mit [electron-builder](https://www.electron.build/) nach `electron-builder.yml`: eine `.exe` von NSIS für Windows, ein `.dmg` und das Zip der Updates für macOS auf Apple Silicon und auf Intel und ein AppImage für Linux, jeweils mit der `latest*.yml`, aus der eine installierte App von einem Release erfährt. Sie sind unsigniert, bis die Secrets einer Signatur gesetzt sind; `docs/releases.md` des neuen Repositorys sagt, wie man sie öffnet und was eine Signatur braucht.
 - **Workflows dieser Art:** *Installers* (`installers.yml`), der im Release-Pull-Request, und von Hand für jeden Branch, die Installer auf Windows, macOS und Linux baut, dort die installierte App startet und sie eine Woche als Artefakte behält, und das neueste Node auf `main` (`newest-node.yml`).
-- **Die Schritte jeder Art:** die Textdateien, die Diagramme, die Seiten in einer Spalte, die Dateien des Projekts, die Fragmente des Changelogs, die akzeptierten Advisories, die Lock-Dateien, die Version, die Git-Hooks, ShellCheck für die Shell-Skripte und der strikte Build der Website.
-- **Alles, was jedes Repository bekommt:** der PR-Coach und der Fix-Bot, der Release-Bot, Renovate, die Einstellungen als Code, der Issue-Assistent, die Website auf Englisch und Deutsch, die Sicherheitsprüfungen und der Blueprint-Bot, wie [der Leitfaden](../guide.md#was-ein-neues-repository-bekommt) sie aufzählt.
+- **Die Schritte jeder Art:** die Textdateien, die Diagramme, die Seiten in einer Spalte, die Dateien des Projekts, die Fragmente des Changelogs, die akzeptierten Advisories, die Lock-Dateien, die Version, die Git-Hooks, ShellCheck für die Shell-Skripte und der strenge Build der Website.
+- **Alles, was jedes Repository bekommt:** den PR-Coach und den Fix-Bot, den Release-Bot, Renovate, die Einstellungen als Code, den Issue-Assistenten, die Website auf Deutsch und Englisch, die Sicherheitsprüfungen und den Blueprint-Bot, wie [die Anleitung](../guide.md#was-ein-neues-repository-bekommt) sie nennt.
 
 ## Die Prüfungen, die ein Pull Request braucht
 
-Das Ruleset *Protect main* von `.github/repository.toml` lässt einen Pull Request zusammenführen, sobald diese Prüfungen bestehen:
+Das Ruleset *Protect main* von `.github/repository.toml` lässt einen Pull Request mergen, sobald diese Prüfungen grün sind:
 
 - `check (node)`: `scripts/check.sh` mit den Werkzeugen von Node, mit der in Electron gestarteten App unter Linux.
 - `installers`: die Installer, auf Windows, macOS und Linux gebaut, jeweils in einem eigenen Job, und die dort gestartete installierte App; nur im Release-Pull-Request, in dem einer Änderung übersprungen, was als bestanden zählt. Er braucht die der Systeme, die das Release braucht, und warnt bei einem anderen nur, wie der nächste Abschnitt sagt.
-- `lint`, `diagrams`, `docs`, `conventional title`, `codeql`, `dependency-review` und `gitleaks`, die jede Art braucht: jeder Linter in einem Job, die Bilder der Diagramme, der strikte Build der Website, der Titel des Pull Requests mit seinem Eintrag im Changelog, CodeQL, die Prüfung neuer Abhängigkeiten und die Suche nach Secrets.
+- `lint`, `diagrams`, `docs`, `conventional title`, `codeql`, `dependency-review` und `gitleaks`, die jede Art braucht: jeder Linter in einem Job, die Bilder der Diagramme, der strenge Build der Website, der Titel des Pull Requests mit seinem Eintrag im Changelog, CodeQL, die Prüfung neuer Abhängigkeiten und der Secret-Scan.
 
 ## Auslieferung
 
-Das Zusammenführen des Release-Pull-Requests veröffentlicht das Release. Sein isolierter Build baut die Installer aus dem signierten Tag, jeweils auf Windows, macOS und Linux, in Jobs mit einem Token, der nur lesen darf, und ohne Secret, und startet auf jedem die installierte App. Der Job, der das Release attestiert, nimmt sie dann, attestiert sie mit den SBOMs und der signierten Provenance nach SLSA Build Level 3 und hängt sie an, und *Verify the release* prüft, dass ein Installer jedes Systems da ist und jede `latest*.yml` die Version, Installer des Releases und deren SHA-512 nennt, ohne den eine installierte App das Update ablehnt. Eine installierte App liest sie mit [electron-updater](https://www.electron.build/docs/features/auto-update/) und aktualisiert sich selbst: auf Windows und Linux unsigniert, auf macOS erst, wenn die App signiert ist. Harden-Runner zeichnet den Verkehr der Builds auf Windows und macOS auf, wo es nicht blockieren kann. [Entscheidung 1180](../decisions/1180-an-electron-app-ships-its-installers-in-its-release.md) hält fest, warum.
+Der Merge des Release-Pull-Requests veröffentlicht das Release. Sein isolierter Build baut die Installer aus dem signierten Tag, jeweils auf Windows, macOS und Linux, in Jobs mit einem Token, das nur lesen darf, und ohne Secret, und startet auf jedem die installierte App. Der Job, der das Release attestiert, nimmt sie dann, attestiert sie mit den SBOMs und der signierten Provenance nach SLSA Build Level 3 und hängt sie an, und *Verify the release* prüft, dass ein Installer jedes Systems da ist und jede `latest*.yml` die Version, Installer des Releases und deren SHA-512 nennt, ohne den eine installierte App das Update ablehnt. Eine installierte App liest sie mit [electron-updater](https://www.electron.build/docs/features/auto-update/) und aktualisiert sich selbst: auf Windows und Linux unsigniert, auf macOS erst, wenn die App signiert ist. Harden-Runner zeichnet den Verkehr der Builds auf Windows und macOS auf, wo es nicht blockieren kann. [Entscheidung 1180](../decisions/1180-an-electron-app-ships-its-installers-in-its-release.md) hält fest, warum.
 
 ### Systeme, ohne die ein Release auskommen darf
 
@@ -50,12 +50,12 @@ Die Installer eines anderen Systems werden weiter gebaut, im Release-Pull-Reques
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/diagrams/how-an-electron-app-reaches-its-users.de.dark.svg">
-  <img src="../images/diagrams/how-an-electron-app-reaches-its-users.de.svg" alt="Wie eine Electron-App zu ihren Nutzern kommt: Der Release-Pull-Request baut die Installer auf Windows, macOS und Linux und startet auf jedem die installierte App. Sein Zusammenführen veröffentlicht das Release, dessen isolierter Build die Installer aus dem signierten Tag auf jedem System baut; der Job, der das Release attestiert, attestiert sie und hängt sie mit den Dateien der Updates an. Verify the release prüft sie, und die installierte App aktualisiert sich aus dem neuesten Release.">
+  <img src="../images/diagrams/how-an-electron-app-reaches-its-users.de.svg" alt="Wie eine Electron-App zu ihren Nutzern kommt: Der Release-Pull-Request baut die Installer auf Windows, macOS und Linux und startet auf jedem die installierte App. Sein Merge veröffentlicht das Release, dessen isolierter Build die Installer aus dem signierten Tag auf jedem System baut; der Job, der das Release attestiert, attestiert sie und hängt sie mit den Dateien der Updates an. Verify the release prüft sie, und die installierte App aktualisiert sich aus dem neuesten Release.">
 </picture>
 
 ## Einmal von Hand
 
-`python3 .github/blueprint.py checklist` hakt jeden Schritt ab, den es sehen kann, und nennt den Rest, jeweils mit seinem Link: die Release-App des Besitzers mit ihrem privaten Schlüssel, wie [dein eigenes Konto](../own-account.md) zeigt, der Token des Issue-Assistenten, außer seine AI ist aus, OpenSSF Best Practices, die REUSE-API und die Social Preview.
+`python3 .github/blueprint.py checklist` hakt jeden Schritt ab, den es sehen kann, und nennt den Rest, jeweils mit seinem Link: die Release-App des Eigentümers mit ihrem privaten Schlüssel, wie [dein eigenes Konto](../own-account.md) zeigt, das Token des Issue-Assistenten, außer seine KI ist aus, OpenSSF Best Practices, die REUSE-API und die Social Preview.
 
 Diese Art bringt diese Schritte dazu:
 

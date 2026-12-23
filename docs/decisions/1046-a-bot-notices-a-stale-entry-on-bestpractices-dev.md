@@ -1,6 +1,6 @@
 # A bot notices a stale entry on bestpractices.dev and gives the links that take in the answers
 
-- Status: accepted, amends [0047](0047-every-repository-proposes-the-best-practices-answers-that-the-blueprint-guarantees.md)
+- Status: accepted, amends [0047](0047-every-repository-proposes-the-best-practices-answers-that-the-blueprint-guarantees.md) and [0178](0178-the-secret-scan-and-the-dependency-review-share-one-workflow.md), amended by [1088](1088-a-repository-keeps-its-own-answers-of-bestpractices-dev-in-a-file-of-the-project.md), with which an answer of `.github/bestpractices.project.toml` takes the place of that of `.bestpractices.json` or adds one
 - Date: 2026-11-18
 
 ## Context

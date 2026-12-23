@@ -22,5 +22,6 @@ Option 3, which replaces point 1 of [0029](0029-a-dependency-dashboard-the-whole
 ## Consequences
 
 - With the release that brings the rules, the next run of Renovate closes the issue *Dependency dashboard* of each repository, and no new one opens.
+- Since Renovate 44.232.0, both settings are one object, `dependencyDashboard: { enabled: false, title: "Dependency dashboard" }`, and Renovate refuses the two of before.
 - An update that waits for its week or for Monday shows nowhere until its pull request opens, and no checkbox opens an update ahead of its time; the checkbox in the description of a pull request of Renovate still retries or rebases it. What fails shows in *Renovate logs problems*, where the Renovate workflow of the blueprint or of the repository runs it; with the Mend Renovate app, in its log at Mend.
 - A new repository counts as one where Renovate runs only once Renovate opened its first pull request, which may be the next Monday.

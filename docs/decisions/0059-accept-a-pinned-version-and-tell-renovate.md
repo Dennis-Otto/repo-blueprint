@@ -1,6 +1,6 @@
 # A version that another package pins is accepted with every advisory, and Renovate is told
 
-- Status: accepted
+- Status: accepted, amended by [0086](0086-accepted-advisories-close-their-dependabot-alerts.md), with which the Dependabot alerts of the accepted advisories close by themselves
 - Date: 2026-10-23
 
 ## Context

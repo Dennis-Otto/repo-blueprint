@@ -1,6 +1,6 @@
 # Every download tries again, the checks cache what they download, and the CI skips no check for an unreachable server
 
-- Status: accepted
+- Status: accepted, amended by [0133](0133-the-downloads-of-the-workflows-go-through-the-api.md), with which every asset of a release on GitHub, such as krankerl, comes through the API with the token of the job, no longer with curl
 - Date: 2026-10-13
 
 ## Context

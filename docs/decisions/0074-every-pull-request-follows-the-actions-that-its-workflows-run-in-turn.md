@@ -1,6 +1,6 @@
 # Every pull request follows the actions that its workflows run, also in turn, through a few queries of GraphQL
 
-- Status: accepted, amends [0038](0038-new-alerts-and-unlisted-actions-stop-a-pull-request.md)
+- Status: accepted, amends [0038](0038-new-alerts-and-unlisted-actions-stop-a-pull-request.md), amended by [0077](0077-a-second-app-writes-the-administration.md), with which the blueprint bot adds what an update needs to the list on GitHub before it pushes the update, once the settings app is set up
 - Date: 2026-10-25
 
 ## Context

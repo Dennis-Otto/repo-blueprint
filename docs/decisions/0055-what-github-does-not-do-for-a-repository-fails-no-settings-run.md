@@ -15,7 +15,11 @@
 
 ## Decision
 
-Option 3. `settings apply` writes every switch that differs, as before. A switch of `security_and_analysis` that depends on the plan of the repository, today the generic patterns, and that still differs after GitHub accepted its write is named under *GitHub doesn't do this for the repository, which fails nothing*, as is a switch that GitHub doesn't offer at all, with the line that stops asking for it. Only these switches: secret scanning and its push protection, which GitHub offers on every public repository, still fail the run when GitHub keeps one off, since a security control that stays off silently must not pass, and a ruleset, a variable or another setting that still differs after its write fails the run as before, since that is a fault of the blueprint or of GitHub that someone has to see. A write that GitHub refused shows nothing about what it keeps, so its switches stay a difference. `settings check` writes nothing and can't tell a switch that GitHub keeps off from one that is off; it names it as a difference, which `settings apply` then turns into the notice.
+Option 3. `settings apply` writes every switch that differs, as before. A switch of `security_and_analysis` that depends on the plan of the repository, today the generic patterns, and that still differs after GitHub accepted its write is named under *GitHub doesn't do this for the repository, which fails nothing*, as is a switch that GitHub doesn't offer at all, with the line that stops asking for it.
+
+Only such a switch becomes a notice: secret scanning and its push protection, which GitHub offers on every public repository, still fail the run when GitHub keeps one off, since a security control that stays off silently must not pass, and a ruleset, a variable or another setting that still differs after its write fails the run as before, since that is a fault of the blueprint or of GitHub that someone has to see. A write that GitHub refused shows nothing about what it keeps, so its switches stay a difference.
+
+`settings check` writes nothing and can't tell a switch that GitHub keeps off from one that is off; it names it as a difference, which `settings apply` then turns into the notice.
 
 ## Consequences
 

@@ -1,6 +1,6 @@
 # The branch bot takes what Renovate merges itself into its line, and merges it once every check of its head passed
 
-- Status: accepted, amends [0028](0028-bring-one-pull-request-at-a-time-up-to-date.md) and [0151](0151-the-bots-after-the-checks-start-the-branch-bot-when-a-check-failed-for-good.md)
+- Status: accepted, amends [0028](0028-bring-one-pull-request-at-a-time-up-to-date.md), [0151](0151-the-bots-after-the-checks-start-the-branch-bot-when-a-check-failed-for-good.md) and [0157](0157-the-reviews-of-main-bind-people-and-the-branch-bot-merges-the-bots-past-them.md)
 - Date: 2026-12-21
 
 ## Context

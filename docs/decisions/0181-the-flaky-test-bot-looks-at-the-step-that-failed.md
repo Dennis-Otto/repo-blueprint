@@ -1,6 +1,6 @@
 # The flaky-test bot looks at the step that failed, not only at the workflow
 
-- Status: accepted, amends [0014](0014-recover-from-a-stalled-check-without-a-person.md)
+- Status: accepted, amends [0014](0014-recover-from-a-stalled-check-without-a-person.md), amended by [1096](1096-the-flaky-test-bot-reports-only-a-failure-of-the-code.md), with which a failure outside the code runs again as before, but lands in the issue of flaky tests only when it comes back for the third time in 7 days
 - Date: 2026-11-18
 
 ## Context

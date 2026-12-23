@@ -1,6 +1,6 @@
 # The Biome of a Node project leaves the files of the blueprint to the Biome of the blueprint
 
-- Status: accepted, follows up [1402](1402-the-code-of-the-blueprint-is-linted-with-the-ruff-of-the-blueprint.md)
+- Status: accepted, amends [0043](0043-a-node-package-lints-with-biome-and-installs-without-scripts.md) and follows up [1402](1402-the-code-of-the-blueprint-is-linted-with-the-ruff-of-the-blueprint.md)
 - Date: 2026-12-21
 
 ## Context
@@ -28,7 +28,9 @@ A tool reads its own settings, which no other version can read in its place: `bi
 
 Option 4. `biome.jsonc` lists each file of the blueprint outside `.github/` other than its Markdown and YAML, which it leaves out by their kind already, from the same list as `.github/blueprint/owned.txt`, so a new file of the blueprint stays out without a change of the settings. Biome reads `biome.jsonc` in any case, so an override turns its formatter, its linter and its assist off for that file alone: the Biome of the project only takes its settings from it.
 
-The step *Lint the code of the blueprint* of the check *lint*, which checks the Python code of the blueprint with its Ruff, gets a part for Biome, which runs where the lock of that Biome is: it installs the Biome of `.github/biome-package.json` and `.github/biome-package-lock.json` with `npm ci --ignore-scripts`, which checks the hash of each package, outside the checkout, and checks every file of the blueprint outside `.github/` with the settings of `.github/biome-blueprint.jsonc`: the rules of `biome.jsonc` and the indentation of `.editorconfig`, which Biome finds only beside its settings, so the file states it. The template takes the Biome of that lock, with its packages and hashes, from the lock of the blueprint's Node stack, with which the tests of the blueprint check these files before its release; Renovate moves it there with the other tools of the Node packages. The names keep both files from Renovate, the refresh of the lock files and the dependency graph of GitHub, which read files named `package.json` and `package-lock.json`, so only an update of the blueprint moves them.
+The step *Lint the code of the blueprint* of the check *lint*, which checks the Python code of the blueprint with its Ruff, gets a part for Biome, which runs where the lock of that Biome is: it installs the Biome of `.github/biome-package.json` and `.github/biome-package-lock.json` with `npm ci --ignore-scripts`, which checks the hash of each package, outside the checkout, and checks every file of the blueprint outside `.github/` with the settings of `.github/biome-blueprint.jsonc`: the rules of `biome.jsonc` and the indentation of `.editorconfig`, which Biome finds only beside its settings, so the file states it.
+
+The template takes the Biome of that lock, with its packages and hashes, from the lock of the blueprint's Node stack, with which the tests of the blueprint check these files before its release; Renovate moves it there with the other tools of the Node packages. The names keep both files from Renovate, the refresh of the lock files and the dependency graph of GitHub, which read files named `package.json` and `package-lock.json`, so only an update of the blueprint moves them.
 
 The settings of the other tools stay where they are, and so does the canary of Psalm. A newer tool of the project can fail on its settings only when they no longer mean what they meant, which these tools do in a major version, and then the project needs new settings from the blueprint for that version in any case. The canary would lose its point with another Psalm.
 

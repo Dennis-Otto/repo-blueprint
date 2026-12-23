@@ -1,11 +1,15 @@
 # A refused ruleset or variable leaves the others applied
 
-- Status: accepted
+- Status: accepted, amends [0157](0157-the-reviews-of-main-bind-people-and-the-branch-bot-merges-the-bots-past-them.md)
 - Date: 2026-11-17
 
 ## Context
 
-The settings as code were applied to a new repository in which the release app was not installed ([issue 1030](https://github.com/Dennis-Otto/repo-blueprint/issues/1030)). GitHub refused the ruleset *Release tag creation*, and *Reviews of main* with the app as its bypass actor, with 422 and the error `Actor … integration must be part of the ruleset source or owner organization`. `settings apply` printed only `Validation Failed`: the reason, a string in `errors`, was dropped. The rulesets went in one request after the other in one `try`, so the refusal also ended the step before the unwanted *Reviews of main* was deleted, and GitHub went on requiring a review that the file no longer asked for. The step of the variables then set `REVIEWS_OF_MAIN` to what the file wanted, the opposite of what GitHub had, and it stopped at the first variable that GitHub refused, which was the empty `RELEASE_AUTOMATION_APP_ID` that the run had used to take the app out of the rulesets. `settings check` was clean while the default branch on GitHub had no `CODEOWNERS` for the review of the code owners, and the line of a drifted ruleset named only its key, on the wrong side.
+The settings as code were applied to a new repository in which the release app was not installed ([issue 1030](https://github.com/Dennis-Otto/repo-blueprint/issues/1030)). GitHub refused the ruleset *Release tag creation*, and *Reviews of main* with the app as its bypass actor, with 422 and the error `Actor … integration must be part of the ruleset source or owner organization`. `settings apply` printed only `Validation Failed`: the reason, a string in `errors`, was dropped.
+
+The rulesets went in one request after the other in one `try`, so the refusal also ended the step before the unwanted *Reviews of main* was deleted, and GitHub went on requiring a review that the file no longer asked for. The step of the variables then set `REVIEWS_OF_MAIN` to what the file wanted, the opposite of what GitHub had, and it stopped at the first variable that GitHub refused, which was the empty `RELEASE_AUTOMATION_APP_ID` that the run had used to take the app out of the rulesets.
+
+`settings check` was clean while the default branch on GitHub had no `CODEOWNERS` for the review of the code owners, and the line of a drifted ruleset named only its key, on the wrong side.
 
 ## Options
 

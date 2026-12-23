@@ -27,4 +27,4 @@ The kind of `.github/fleet.toml` must be the `project_type` of the answers, whic
 
 ## Consequences
 
-A repository made from the sample can leave it at any time, and no update changes its code afterwards. An answer that only warns can still wait unnoticed: the Downstream workflow names it each week, but nothing commits it yet.
+A repository made from the sample can leave it at any time, and no update changes its code afterwards. An answer that only warns can still wait unnoticed: the Downstream workflow names it each week, but nothing commits it yet. Since release 1.18.0, the weekly run fails on such an answer, and the fix bot brings the answer of the repository to `main` in its pull request of the fixes of `main`.

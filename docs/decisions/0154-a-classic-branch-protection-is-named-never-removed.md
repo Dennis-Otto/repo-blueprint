@@ -1,6 +1,6 @@
 # A classic branch protection of main is named, never removed
 
-- Status: accepted
+- Status: accepted, followed up by [0157](0157-the-reviews-of-main-bind-people-and-the-branch-bot-merges-the-bots-past-them.md), with which `required_approvals` of `[branch]` has the rulesets ask for the approvals of a team
 - Date: 2026-11-13
 
 ## Context

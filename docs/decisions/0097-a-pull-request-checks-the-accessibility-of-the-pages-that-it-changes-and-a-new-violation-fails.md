@@ -1,6 +1,6 @@
 # A pull request checks the accessibility of the pages that it changes, and a new violation fails
 
-- Status: accepted, amended by [0113](0113-the-accessibility-check-opens-every-page-as-a-phone-shows-it.md), which doubles the time of a run of every page and raises its limits, and by [1458](1458-a-merge-takes-no-runner-for-what-its-pull-request-showed.md), with which a push to `main` opens only the pages that differ as well, and a stylesheet, a script or an accepted violation counts for its pages alone
+- Status: accepted, amended by [0113](0113-the-accessibility-check-opens-every-page-as-a-phone-shows-it.md), which doubles the time of a run of every page and raises its limits, and by [1458](1458-a-merge-takes-no-runner-for-what-its-pull-request-showed.md), with which a push to `main` opens only the pages that differ as well, and a stylesheet, a script or an accepted violation counts for its pages alone; the picture shows the rules of today
 - Date: 2026-11-01
 
 ## Context
