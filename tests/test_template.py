@@ -10376,8 +10376,9 @@ def test_psalm_checks_a_nextcloud_app_at_its_strictest_level(
     oldest = ElementTree.parse(project / "appinfo/info.xml").find("dependencies/php")
     assert oldest is not None
     canary = ElementTree.parse(project / ".github/psalm/canary.xml").getroot()
-    for root in (config, canary):
-        assert root.get("phpVersion") == oldest.get("min-version")
+    assert canary.get("phpVersion") == oldest.get("min-version")
+    # Psalm takes the lowest PHP of composer.json where its configuration names none.
+    assert config.get("phpVersion") in (None, oldest.get("min-version"))
     # The findings that it leaves out, each with its reason above it, and no baseline
     # that would hold the ones of today.
     handlers = config.find("psalm:issueHandlers", PSALM)
