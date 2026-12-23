@@ -34619,9 +34619,9 @@ def test_the_answers_are_those_of_each_repository_of_the_rollout() -> None:
 
 @pytest.mark.parametrize("name", list(ANSWERS))
 def test_the_answers_of_each_repository_render_every_file(
-    tmp_path: Path, name: str
+    repositories: Mapping[str, Path], name: str
 ) -> None:
-    project = render(tmp_path / name, **ANSWERS[name])
+    project = repositories[name]
     for path in text_files(project):
         text = path.read_text(encoding="utf-8")
         assert not LEFTOVER.search(text), path
