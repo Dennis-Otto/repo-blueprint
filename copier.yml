@@ -45,6 +45,7 @@ _skip_if_exists:
   - /docs/decisions
   - .github/ISSUE_TEMPLATE/bug_report.yml
   - .github/ISSUE_TEMPLATE/feature_request.yml
+  - .github/ISSUE_TEMPLATE/question.yml
   - .github/ISSUE_TEMPLATE/config.yml
   - .github/DISCUSSION_TEMPLATE/q-a.yml
   - .github/DISCUSSION_TEMPLATE/ideas.yml
@@ -233,15 +234,24 @@ license:
     GPL 3.0 or later: GPL-3.0-or-later
     AGPL 3.0 or later: AGPL-3.0-or-later
 
+# The words of Python itself, which no code can import. Never asked and not stored.
+python_keywords:
+  type: yaml
+  when: false
+  default: >-
+    [and, as, assert, async, await, break, class, continue, def, del, elif, else,
+    except, finally, for, from, global, if, import, in, is, lambda, nonlocal, not,
+    or, pass, raise, return, try, while, with, yield]
+
 # A name of Python starts with a letter: py_ before a slug that starts with a digit,
-# such as py_2fa_helper for 2FA Helper.
+# such as py_2fa_helper for 2FA Helper, and before a word of Python, such as py_import.
 python_package:
   type: str
   help: The name of the Python package or module
-  default: "{= ('py_' if project_slug | regex_search('^[0-9]') else '') ~ project_slug | replace('-', '_') =}"
+  default: "{= ('py_' if project_slug | regex_search('^[0-9]') or project_slug in python_keywords else '') ~ project_slug | replace('-', '_') =}"
   when: "{= project_type in ['python-package', 'github-action', 'home-assistant'] =}"
   validator: >-
-    [% if not (python_package | regex_search('^[a-z_][a-z0-9_]*$')) %]Use lowercase letters, digits and underscores.[% endif %]
+    [% if not (python_package | regex_search('^[a-z_][a-z0-9_]*$')) %]Use lowercase letters, digits and underscores.[% elif python_package in python_keywords %]Take another name, such as py_{= python_package =}: {= python_package =} is a word of Python, which no code can import.[% endif %]
 
 ha_domain:
   type: str
@@ -249,7 +259,7 @@ ha_domain:
   default: "{= python_package =}"
   when: "{= project_type == 'home-assistant' =}"
   validator: >-
-    [% if not (ha_domain | regex_search('^[a-z_][a-z0-9_]*$')) %]Use lowercase letters, digits and underscores.[% endif %]
+    [% if not (ha_domain | regex_search('^[a-z_][a-z0-9_]*$')) %]Use lowercase letters, digits and underscores.[% elif ha_domain in python_keywords %]Take another domain, such as py_{= ha_domain =}: {= ha_domain =} is a word of Python, which Home Assistant can't import.[% endif %]
 
 # The App Store takes an id of 32 characters at most, from a lowercase letter to a
 # letter or a digit, as the schema of appinfo/info.xml says: app_ before a slug that
@@ -314,7 +324,7 @@ successor:
 # the manifest of an integration or an app link it.
 homepage:
   type: str
-  help: The website of the project; by default the one that the Docs workflow publishes on GitHub Pages, empty for none
+  help: The website of the project; by default the one that the Docs workflow publishes on GitHub Pages; empty for none, which leaves GitHub Pages off
   default: "https://{= owner | lower =}.github.io/[% if project_slug != (owner | lower) ~ '.github.io' %]{= project_slug =}/[% endif %]"
   validator: >-
     [% if homepage and not (homepage | regex_search('^https?://[A-Za-z0-9._~:/?#@!$&*+,;=%-]+$')) %]Name the address of the website, such as https://octo-org.github.io/demo/, or leave it empty.[% endif %]

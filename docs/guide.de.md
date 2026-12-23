@@ -19,8 +19,9 @@ Wie man ein Repository anlegt, die Arten von Projekten, was jedes Repository bek
 - **Deine Anmeldung:** die GitHub CLI mit den Scopes `repo` und `workflow`, und `read:org` für eine Organisation.
 - **Das Repository:** ein Eigentümer, bei dem dein Konto es anlegen darf, und ein Name, den GitHub noch nicht hat.
 - **Deine Signatur:** ob Git jeden Commit signiert, was `main` nach dem ersten verlangt.
+- **Der Name eines Pakets** für PyPI oder npm: ob ihn dort schon jemand hat.
 
-Ein Befund mit ✘ hält `create` an, bevor etwas entsteht, und nennt den Befehl, der ihn behebt, etwa `gh auth refresh --hostname github.com --scopes workflow`. Einer mit · warnt nur, etwa ein Git, das keinen Commit signiert: [Richte einmal einen Schlüssel ein](troubleshooting.md#ein-commit-hat-keine-verifizierte-signatur). [Die Fehlerbehebung](troubleshooting.md#create-hält-bei-seiner-vorabprüfung-an) erklärt jeden Befund.
+Ein Befund mit ✘ hält `create` an, bevor etwas entsteht, und nennt den Befehl, der ihn behebt, etwa `gh auth refresh --hostname github.com --scopes workflow`. Einer mit · warnt nur, etwa der vergebene Name eines Pakets oder ein Git, das keinen Commit signiert: [Richte einmal einen Schlüssel ein](troubleshooting.md#ein-commit-hat-keine-verifizierte-signatur). [Die Fehlerbehebung](troubleshooting.md#create-hält-bei-seiner-vorabprüfung-an) erklärt jeden Befund.
 
 - **Die Vorabprüfung allein:** `python3 .github/blueprint.py doctor`. `create --dry-run` zeigt die Vorabprüfung und die Befehle und führt keinen aus.
 - **Ein Lauf, der mittendrin aufgehört hat,** beim Push oder bei den Einstellungen: Starte `create` noch einmal. In einem Ordner, dessen `origin` zum Repository auf GitHub pusht, macht es beim ersten Schritt weiter, der noch fehlt. Einen Ordner, der zu einem anderen Repository pusht, lehnt es ab.

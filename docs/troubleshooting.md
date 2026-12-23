@@ -43,7 +43,7 @@ Most problems explain themselves where they happen: a check that fails says in i
 
 **What you see:** `python3 .github/blueprint.py create` shows *The preflight of OWNER/NAME* with a line marked ✘ and the command that fixes it below, and ends with *the preflight found 1 problem that would stop create, which made nothing*.
 
-**Why:** before its first step, `create` checks what its steps need, so that a missing tool or right can't leave a repository that is half made. The preflight only asks git and gh, and `create` makes nothing while a finding is marked with ✘. A finding marked with · is one that GitHub didn't answer, that the preflight can't tell or that only warns, such as a Git that signs no commit, and it stops nothing. `python3 .github/blueprint.py doctor` runs the preflight alone, and `create --dry-run` shows it with the commands.
+**Why:** before its first step, `create` checks what its steps need, so that a missing tool or right can't leave a repository that is half made. The preflight only asks git, gh and the registry of a package, and `create` makes nothing while a finding is marked with ✘. A finding marked with · is one that GitHub didn't answer, that the preflight can't tell or that only warns, such as a Git that signs no commit, and it stops nothing. `python3 .github/blueprint.py doctor` runs the preflight alone, and `create --dry-run` shows it with the commands.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/diagrams/how-create-checks-first-and-goes-on-where-it-stopped.dark.svg">
@@ -64,6 +64,7 @@ Most problems explain themselves where they happen: a check that fails says in i
 - **No member of the organization, or invited:** an owner of the organization adds you, or you accept the invitation at `https://github.com/orgs/OWNER/invitation`.
 - **A member of the organization, not an owner (·):** `gh repo create` works where the organization lets its members create repositories, and you then administer the repository that you made, which `settings apply` needs. Otherwise an owner runs `create`.
 - **The name is taken:** choose another with `--repo OWNER/NAME`. When it is the repository that an earlier run of `create` made, connect the folder to it with `git remote add origin https://github.com/OWNER/NAME.git` and run `create` again, which goes on from there.
+- **The name of the package is taken on PyPI or npm (·):** `create` goes on, but the first release would fail there, and until then the installation in the README leads to the package of somebody else. Unless that package is yours, name this one otherwise, as `name` in `pyproject.toml` or `package.json` and in `README.md`; the repository keeps its name.
 - **origin pushes to a repository that GitHub doesn't have:** it was deleted, or the address is wrong. `git remote remove origin`, then `create` again.
 
 ## create stopped midway

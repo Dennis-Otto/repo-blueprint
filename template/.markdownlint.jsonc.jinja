@@ -1,0 +1,6 @@
+// The rules of the Markdown lint of this project.
+{
+  "extends": ".github/markdownlint.jsonc"[% if project_name.rstrip()[-1] in '.,;:!。，；：！' %],
+  // The name of the project, the heading of its README, ends with a punctuation mark.
+  "MD026": false[% endif %]
+}

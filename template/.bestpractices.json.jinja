@@ -91,7 +91,7 @@
   "license_location_justification": "{= files =}LICENSE",
 [%- if on_github %]
   "sites_https_status": "Met",
-  "sites_https_justification": "The repository, its issues and its releases are on GitHub, and the website on GitHub Pages, all served only over HTTPS: {= repository =}",
+  "sites_https_justification": "The repository, its issues and its releases are on GitHub[% if homepage %], and the website on GitHub Pages[% endif %], all served only over HTTPS: {= repository =}",
 [%- endif %]
   "discussion_status": "Met",
   "discussion_justification": "{= channels =}: searchable, with a URL for every topic and comment, open to everyone with a GitHub account and usable in any browser: {= repository =}/issues",
@@ -179,7 +179,7 @@
   "documentation_current_justification": "The documentation changes in the pull request that changes what it describes, as the checklist of the pull request template asks, and the maintainer keeps it true to the latest release, as GOVERNANCE.md says; the website is built and checked on every change, and the Links workflow checks the links of the documentation whenever it changes and every week and keeps an issue open while one is broken: {= files =}.github/pull_request_template.md",
 [%- if on_github %]
   "sites_password_security_status": "Met",
-  "sites_password_security_justification": "The sites of the project are on GitHub and GitHub Pages[% if publish_to == 'nextcloud-appstore' %], and the page of the app in the Nextcloud App Store, which Nextcloud runs[% elif publish_to == 'hacs' %]; HACS installs from the GitHub releases and has no site of the project[% endif %]; the website has no sign-in, and the project stores no passwords.",
+  "sites_password_security_justification": "The sites of the project are on GitHub[% if homepage %] and GitHub Pages[% endif %][% if publish_to == 'nextcloud-appstore' %], and the page of the app in the Nextcloud App Store, which Nextcloud runs[% elif publish_to == 'hacs' %]; HACS installs from the GitHub releases and has no site of the project[% endif %]; [% if homepage %]the website has no sign-in, and [% endif %]the project stores no passwords.",
 [%- endif %]
   "vulnerability_response_process_status": "Met",
   "vulnerability_response_process_justification": "SECURITY.md documents the process: private reporting through GitHub, an acknowledgement within 7 days, a first assessment within 14 days, a fix of a confirmed vulnerability within 90 days at the latest, an update at least every 14 days when a fix takes longer, the disclosure in a GitHub security advisory and the release notes, and credit for the reporter in the advisory and the release notes: {= files =}SECURITY.md#what-happens-next",
@@ -239,7 +239,7 @@
   "osps_br_01_03_justification": "The workflows of a pull request run with a read-only token and without secrets, every secret is in an environment that only main may use, and the workflows of outside contributors wait for the maintainer's approval: {= files =}SECURITY.md#trust-boundaries",
 [%- if on_github %]
   "osps_br_03_01_status": "Met",
-  "osps_br_03_01_justification": "The channels of the project, the repository with its issues[% if discussions %], discussions[% endif %] and releases on GitHub and the website on GitHub Pages, are served only over HTTPS: {= repository =}",
+  "osps_br_03_01_justification": "The channels of the project, the repository with its issues[% if discussions %], discussions[% endif %] and releases on GitHub[% if homepage %] and the website on GitHub Pages[% endif %], are served only over HTTPS: {= repository =}",
 [%- endif %]
   "osps_br_03_02_status": "Met",
   "osps_br_03_02_justification": "Releases are distributed over HTTPS, from GitHub{= registry =}, with an attestation of GitHub and the build provenance signed with Sigstore, which gh release verify checks: {= files =}SECURITY.md#verify-a-release",

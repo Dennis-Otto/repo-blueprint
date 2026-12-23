@@ -24,7 +24,7 @@ Copier asks these 27 questions when it copies the blueprint, in this order, and 
 - [`languages`](#languages): The languages of the code, which CodeQL analyzes (it has no PHP)
 - [`discussions`](#discussions): Use GitHub Discussions for questions, ideas and the announcements of releases
 - [`successor`](#successor): The owner has designated a successor through GitHub's account successor setting, who can take over the repository
-- [`homepage`](#homepage): The website of the project; by default the one that the Docs workflow publishes on GitHub Pages, empty for none
+- [`homepage`](#homepage): The website of the project; by default the one that the Docs workflow publishes on GitHub Pages; empty for none, which leaves GitHub Pages off
 - [`topics`](#topics): The topics of the repository, separated by commas; up to 20, each of lowercase letters, digits and hyphens
 - [`sponsor`](#sponsor): The GitHub Sponsors account of the sponsor button; empty for none
 - [`release_app`](#release_app): The GitHub App of the owner that opens the release and update pull requests, by the name in its address (github.com/apps/NAME); empty to register one after the copy, as the checklist shows
@@ -155,15 +155,15 @@ The license.
 
 The name of the Python package or module.
 
-A name of Python starts with a letter: py\_ before a slug that starts with a digit, such as py\_2fa\_helper for 2FA Helper.
+A name of Python starts with a letter: py\_ before a slug that starts with a digit, such as py\_2fa\_helper for 2FA Helper, and before a word of Python, such as py\_import.
 
 - **Type:** text
 - **Asked:** only when `project_type in ['python-package', 'github-action', 'home-assistant']`
-- **When Copier refuses an answer, it says:** Use lowercase letters, digits and underscores.
+- **When Copier refuses an answer, it says:** Use lowercase letters, digits and underscores. Take another name, such as py\_`python_package`: `python_package` is a word of Python, which no code can import.
 - **Default:** a template of Copier, from the answers before it:
 
 ```text
-{= ('py_' if project_slug | regex_search('^[0-9]') else '') ~ project_slug | replace('-', '_') =}
+{= ('py_' if project_slug | regex_search('^[0-9]') or project_slug in python_keywords else '') ~ project_slug | replace('-', '_') =}
 ```
 
 ### `ha_domain`
@@ -172,7 +172,7 @@ The domain of the integration in Home Assistant.
 
 - **Type:** text
 - **Asked:** only when `project_type == 'home-assistant'`
-- **When Copier refuses an answer, it says:** Use lowercase letters, digits and underscores.
+- **When Copier refuses an answer, it says:** Use lowercase letters, digits and underscores. Take another domain, such as py\_`ha_domain`: `ha_domain` is a word of Python, which Home Assistant can't import.
 - **Default:** `{= python_package =}`, a template of Copier
 
 ### `nextcloud_app_id`
@@ -260,7 +260,7 @@ The owner has designated a successor through GitHub's account successor setting,
 
 ### `homepage`
 
-The website of the project; by default the one that the Docs workflow publishes on GitHub Pages, empty for none.
+The website of the project; by default the one that the Docs workflow publishes on GitHub Pages; empty for none, which leaves GitHub Pages off.
 
 The website that the Docs workflow publishes on GitHub Pages, at the address that mkdocs.yml names: the README, the About box of the repository, the issue forms and the manifest of an integration or an app link it.
 
@@ -472,6 +472,13 @@ release_app_client_id: Iv23liP9PIEHOV74AiIA
 release_app_id: '4739928'
 ```
 
+### `python_keywords`
+
+The words of Python itself, which no code can import. Never asked and not stored.
+
+- **Type:** YAML
+- **Default:** `[and, as, assert, async, await, break, class, continue, def, del, elif, else, except, finally, for, from, global, if, import, in, is, lambda, nonlocal, not, or, pass, raise, return, try, while, with, yield]`
+
 ### `stack`
 
 - **Type:** text
@@ -587,7 +594,7 @@ The slot of the schedules of this repository, so that the scheduled workflows of
 After the first copy, these belong to the project: an update never overwrites them. Renovate keeps the dependency manifests of the project current. The patterns follow .gitignore: those without a slash would match at any depth, so the files of the root start with one. template/AGENTS.md.jinja lists them for coding agents, and a test keeps both lists equal.
 
 <details markdown>
-<summary>The 64 patterns of the files of a project</summary>
+<summary>The 65 patterns of the files of a project</summary>
 
 - `/README.md`
 - `/CHANGELOG.md`
@@ -603,6 +610,7 @@ After the first copy, these belong to the project: an update never overwrites th
 - `/docs/decisions`
 - `.github/ISSUE_TEMPLATE/bug_report.yml`
 - `.github/ISSUE_TEMPLATE/feature_request.yml`
+- `.github/ISSUE_TEMPLATE/question.yml`
 - `.github/ISSUE_TEMPLATE/config.yml`
 - `.github/DISCUSSION_TEMPLATE/q-a.yml`
 - `.github/DISCUSSION_TEMPLATE/ideas.yml`

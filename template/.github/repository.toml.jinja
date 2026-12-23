@@ -180,10 +180,11 @@ ISSUE_ASSISTANT_AI = "{= 'on' if issue_assistant_ai else 'off' =}"
 # workflow Release by hand. Set it in .github/repository.project.toml (CONTRIBUTING.md).
 RELEASE_MERGE = "maintainer"
 
-# GitHub Pages, which publishes the website that the Docs workflow builds from
+[% if homepage %]# GitHub Pages, which publishes the website that the Docs workflow builds from
 # mkdocs.yml and docs/.
 [pages]
-build_type = "workflow"
+build_type = "workflow"[% else %]# No website, as the answer homepage is empty: these settings leave GitHub Pages as it
+# is, and the Docs workflow only checks that mkdocs.yml and docs/ build.[% endif %]
 
 # Environments and the secrets they need; only main may use them.
 [environments.release]

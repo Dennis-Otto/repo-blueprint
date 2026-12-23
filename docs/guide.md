@@ -19,8 +19,9 @@ How to start a repository, the kinds of projects, what every repository gets, an
 - **Your sign-in:** GitHub CLI with the scopes `repo` and `workflow`, and `read:org` for an organization.
 - **The repository:** an owner where your account may create it, and a name that GitHub doesn't have yet.
 - **Your signature:** whether Git signs every commit, which `main` asks for after the first one.
+- **The name of a package** that goes to PyPI or npm: whether somebody has it there already.
 
-A finding marked with ✘ stops `create` before anything is made and names the command that fixes it, such as `gh auth refresh --hostname github.com --scopes workflow`. One marked with · only warns, such as a Git that signs no commit: [set up a key](troubleshooting.md#a-commit-has-no-verified-signature), once. [The troubleshooting](troubleshooting.md#create-stops-at-its-preflight) explains each finding.
+A finding marked with ✘ stops `create` before anything is made and names the command that fixes it, such as `gh auth refresh --hostname github.com --scopes workflow`. One marked with · only warns, such as the taken name of a package or a Git that signs no commit: [set up a key](troubleshooting.md#a-commit-has-no-verified-signature), once. [The troubleshooting](troubleshooting.md#create-stops-at-its-preflight) explains each finding.
 
 - **The preflight alone:** `python3 .github/blueprint.py doctor`. `create --dry-run` prints the preflight and the commands, and runs none.
 - **A run that stopped midway,** at the push or at the settings: run `create` again. In a folder whose `origin` pushes to the repository on GitHub, it goes on from the first step that is left. It refuses a folder that pushes to another repository.
