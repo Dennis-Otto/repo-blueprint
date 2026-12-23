@@ -54,6 +54,7 @@ from test_template.rendering import (
     accepted_dangerous_triggers,
     app_permissions,
     in_slot,
+    job_expression,
     path_without,
     project_slot,
     render,
@@ -915,23 +916,20 @@ def assert_main_has_the_rendered_commit(
 def test_only_a_run_of_release_that_published_a_release_starts_its_followers() -> None:
     # Issue lifecycle and Screenshots followed the end of every run of Release, though
     # only a run that publishes a release gives them work: 263 of 288 runs in a week
-    # published nothing (#1000). Release now starts them itself, by hand, in a last
-    # job, the way After the checks starts Update branches only when it has work.
-    release = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
-    parsed = parse(release)
-    followers = job_in(parsed, "followers")
+    # published nothing (#1000). The verification of a release that Release published
+    # starts them itself, by hand, in a last job, the way After the checks starts
+    # Update branches only when it has work.
+    verify = (ROOT / ".github/workflows/verify-release.yml").read_text(encoding="utf-8")
+    followers = job_in(verify, "followers")
     assert followers["name"] == "start the bots after the release"
-    # Once the whole run passed, the verification and the Dependabot alerts included,
-    # as the end of a successful run did, and only when it published a release, also
-    # one that it took up from a draft.
-    assert set(followers["needs"]) == set(parsed["jobs"]) - {"assets", "followers"}
+    # Once the verification passed, and only of a release that Release published: that
+    # of the week and that of a release of somebody else start none.
+    assert followers["needs"] == "verify"
     assert condition_of(followers) == (
-        "!cancelled() && needs.release-please.outputs.created == 'true' && "
-        "needs.verify.result == 'success' && "
-        "!contains(needs.*.result, 'failure') && "
-        "!contains(needs.*.result, 'cancelled')"
+        "github.event_name == 'repository_dispatch' || inputs.released != ''"
     )
-    outputs = job_in(parsed, "release-please")["outputs"]
+    release = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+    outputs = job_in(release, "release-please")["outputs"]
     assert "steps.resume.outputs.tag != ''" in outputs["created"]
     assert outputs["beta"] == "${{ steps.beta.outputs.tag != '' }}"
     # The token of the job starts a workflow by hand, as no other event of it does;
@@ -981,8 +979,8 @@ def test_only_a_run_of_release_that_published_a_release_starts_its_followers() -
     # The sweep that the job starts is the one that closes the fixed issues: not a
     # dry run, and only after a final release, as the issue assistant closes none
     # with a prerelease.
-    assert '[[ "$VERSION" == *-* ]]' in script
-    assert script.index('[[ "$VERSION" == *-* ]]') < script.index(
+    assert '[[ "$TAG" == *-* ]]' in script
+    assert script.index('[[ "$TAG" == *-* ]]') < script.index(
         "start issue-lifecycle.yml "
     )
     assert "Issue lifecycle" in watched_after_the_checks(flows["bot-health.yml"])
@@ -1001,8 +999,10 @@ def test_every_kind_starts_the_followers_of_a_release_alike(
     # Release that published a release, as in the blueprint.
     project = projects[kind]
     rendered = workflows(project)
-    own = parse((ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8"))
-    assert job_in(rendered["release.yml"], "followers") == job_in(own, "followers")
+    own = workflows(ROOT)["verify-release.yml"]
+    assert job_in(rendered["verify-release.yml"], "followers") == job_in(
+        own, "followers"
+    )
     assert "workflow_run" not in parse(rendered["screenshot-bot.yml"])["on"]
     assert (project / "scripts/screenshots.sh").is_file()
     # Its Issue lifecycle is the blueprint's, without the start after every run of
@@ -1043,12 +1043,33 @@ def test_every_kind_closes_an_issue_whose_fix_makes_no_release(
         "issues": "write",
         "pull-requests": "read",
     }
-    # Not after a failed run, nor after one by hand, which may be a dry run.
-    assert condition_of(close) == (
-        "!github.event.repository.fork && (github.event_name == 'workflow_dispatch' || "
-        "(github.event.workflow_run.conclusion == 'success' && "
-        "github.event.workflow_run.event != 'workflow_dispatch'))"
-    )
+    # Not after a failed run, nor after one by hand, which may be a dry run, nor after
+    # the merge of a pull request that can't fix an issue without a release: 120 of
+    # 145 on a busy day.
+    condition = condition_of(close)
+    by_hand = "github.event_name == 'workflow_dispatch'"
+    assert condition.startswith(f"!github.event.repository.fork && ({by_hand} || ")
+    runs = job_expression(condition.replace(by_hand, "False"))
+    merged = {
+        "conclusion": "success",
+        "event": "pull_request_target",
+        "display_title": "docs: say how the cards count",
+        "head_branch": "docs/cards",
+    }
+    assert runs(merged)
+    assert runs(merged | {"event": "schedule", "display_title": "Issue lifecycle"})
+    for other in (
+        {"conclusion": "failure"},
+        {"event": "workflow_dispatch"},
+        {"display_title": "feat(cards): count the darts"},
+        {"display_title": "fix!: count the darts"},
+        {"display_title": "perf: count faster"},
+        {"head_branch": "renovate/python-3.x"},
+        {"head_branch": "release-please--branches--main--components--demo"},
+        {"head_branch": "blueprint/update"},
+        {"head_branch": "bot/screenshots"},
+    ):
+        assert not runs(merged | other), other
     step = step_named(close, "Close the issues whose every fix makes no release")
     assert step["env"]["DRY_RUN"] == "${{ inputs.dry_run || false }}"
     assert "unreleased-fixes" in step["run"]

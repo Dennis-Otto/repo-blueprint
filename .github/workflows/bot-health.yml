@@ -17,10 +17,11 @@ name: Bot health
 # their steps and their first errors, and the next run that passes closes it once every
 # job that failed ran again in it, in every leg of its matrix, and passed: a run that
 # skipped such a job, as a push that only plans the screenshots, leaves it open. A run
-# that passed at its first attempt and that a push or the end of another workflow
-# started takes no runner here: there are hundreds a day, and hardly one has an issue to
-# close, so the next run by a schedule or by hand closes it, a second attempt, or the
-# nightly look (decision 1456). Every night it also looks at the latest run of every
+# that passed at its first attempt and that a push, the end of another workflow, a
+# release or a bot started takes no runner here: there are hundreds a day, and hardly
+# one has an issue to close, so the next run by a schedule or that a person starts
+# closes it, a second attempt, or the nightly look (decision 1456). Neither does a run
+# of Findings or Update branches whose place a newer one took (decision 1480). Every night it also looks at the latest run of every
 # workflow, those of the project and the checks of main too, in case GitHub lost an
 # event, and starts a workflow whose schedule GitHub missed or switched off. A failure
 # of Lint at a commit that the branch has left says nothing any more, because a pull
@@ -93,8 +94,12 @@ jobs:
     # The workflows with a last job left the list of workflow_run, and Issue
     # assistant was never in it, so their ends never reach this job; the names stay here
     # as a guard against a workflow of a fork or a later list that takes one of them
-    # (decision 0176). A pass at the first attempt after a push or the end of another
-    # workflow waits for the nightly look (decision 1456).
+    # (decision 0176). What comes by the hundred waits for the nightly look: a pass at
+    # the first attempt after a push, the end of another workflow, a release or a start
+    # by a bot (decision 1456). Nor does it start for a run of Findings or Update
+    # branches that a push or the end of another workflow started and that was
+    # cancelled: a newer one took its place, and a job that ran out of its time ends so in
+    # the next run of their schedule as well, which starts it (decision 1480).
     if: >-
       github.event_name == 'workflow_run' &&
       !github.event.repository.fork &&
@@ -106,7 +111,12 @@ jobs:
       contains(fromJSON('["success", "failure", "timed_out", "cancelled", "startup_failure"]'), github.event.workflow_run.conclusion) &&
       (github.event.workflow_run.conclusion != 'success' ||
       github.event.workflow_run.run_attempt > 1 ||
-      !contains(fromJSON('["push", "workflow_run"]'), github.event.workflow_run.event))
+      !(contains(fromJSON('["push", "workflow_run", "repository_dispatch"]'), github.event.workflow_run.event) ||
+      (github.event.workflow_run.event == 'workflow_dispatch' &&
+      endsWith(github.event.workflow_run.triggering_actor.login, '[bot]')))) &&
+      !(github.event.workflow_run.conclusion == 'cancelled' &&
+      contains(fromJSON('["push", "workflow_run"]'), github.event.workflow_run.event) &&
+      contains(fromJSON('["Findings", "Update branches"]'), github.event.workflow_run.name))
     # One run at a time for each workflow, so that two ends never open two issues.
     concurrency:
       group: ${{ github.workflow }}-${{ github.event.workflow_run.workflow_id }}

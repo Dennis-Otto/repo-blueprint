@@ -139,7 +139,7 @@ It shows what is left for a person and which steps are done: the release app, th
 The release app can do everything that the bots need, the administration of each repository included: its rulesets, environments, variables and the actions that may run. A second app, the **settings app**, can take the administration over, so that the release app, which most workflows use, can give it up: a stolen key of the release app then can't change a ruleset or let a new action run.
 
 - **The settings bot** applies the settings as the settings app, every week and after each change of them.
-- **The Release workflow,** after every push to `main` and every day, closes the Dependabot alerts of the advisories that an `osv-scanner.toml` accepts, with the reason and the end of the acceptance, and opens again each one that it closed once the acceptance is gone: the token of a workflow can't read the Dependabot alerts.
+- **The Release workflow,** every day and after a push to `main` that changes an `osv-scanner.toml`, closes the Dependabot alerts of the advisories that such a file accepts, with the reason and the end of the acceptance, and opens again each one that it closed once the acceptance is gone: the token of a workflow can't read the Dependabot alerts.
 - **The blueprint bot** lets the actions of a new release of the blueprint start before it pushes the update: it adds the patterns of the release's `[actions.selected]` to the list of the allowed actions on GitHub, and takes none away, so the checks of the update's pull request start without a `settings apply` from its branch. The settings bot narrows the list to the settings after the merge.
 - **The release app** then needs no *Administration*, *Pages*, *Variables*, *Environments* and *Secrets* any more.
 

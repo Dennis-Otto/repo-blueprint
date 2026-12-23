@@ -1,6 +1,6 @@
 # An issue whose every fix makes no release closes at once
 
-- Status: accepted
+- Status: accepted, amended by [1480](1480-what-follows-a-public-release-has-a-run-of-its-own.md), with which the merge of a type that makes a release and that of a bot start no look
 - Date: 2026-12-06
 
 ## Context

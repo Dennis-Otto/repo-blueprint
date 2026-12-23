@@ -328,6 +328,7 @@ EVENTS = {
     "workflow_dispatch": "hand",
     "workflow_run": "the end of another workflow",
     "release": "a published release",
+    "repository_dispatch": "the event of another workflow",
 }
 
 

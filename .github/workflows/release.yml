@@ -19,9 +19,10 @@ name: Release
 # github-action, chrome-web-store, which publish-store.yml takes over once this workflow
 # has passed, cloudflare-workers, which Workers Builds deploys outside GitHub,
 # installers, the installers of an Electron app that the release itself carries and from
-# which an installed app updates, or none. Then verify-release.yml checks the release as
-# its users can, and once the run passed, it starts the bots that follow a release,
-# Issue lifecycle and Screenshots. A release that only updates dependencies merges
+# which an installed app updates, or none. Then the run hands the release over to
+# verify-release.yml, whose run checks it as its users can and starts the bots that
+# follow a release, Issue lifecycle and Screenshots; this one ends, and the next
+# release has its turn (decision 1480). A release that only updates dependencies merges
 # itself once its checks pass, once a day, or at once with a fix of a vulnerability;
 # where the variable RELEASE_MERGE is daily, as in the blueprint, every release does, at
 # most one a day, and at once when the workflow is started by hand (decision 0180).
@@ -101,6 +102,11 @@ jobs:
       major: ${{ steps.release.outputs.major || steps.resume.outputs.major }}
       # Whether it is a beta of the next release, after which no picture renders.
       beta: ${{ steps.beta.outputs.tag != '' }}
+      # Whether the commit of the release has scripts/release-assets.sh, and whether
+      # the push changed what an osv-scanner.toml accepts: a job that neither gives work
+      # takes no runner. Empty where GitHub didn't say, and the job runs then.
+      project-assets: ${{ steps.work.outputs.project-assets }}
+      acceptances: ${{ steps.work.outputs.acceptances }}
     steps:
       - name: Block every host that the job doesn't need
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
@@ -703,6 +709,34 @@ jobs:
             echo "version=$version"
           } >> "$GITHUB_OUTPUT"
           echo "The beta v$version of $next is on its way." >> "$GITHUB_STEP_SUMMARY"
+      # A job can't ask for a file before it has a runner, for which it may wait twenty
+      # minutes on a busy day, so this one, which has its runner, looks for the others
+      # (decision 1480). A look that GitHub fails leaves its answer out, and the job runs.
+      - name: Look which jobs have work
+        id: work
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ steps.release.outputs.sha || steps.beta.outputs.sha || steps.resume.outputs.sha }}
+        run: |
+          look() {
+            gh api --header "$API_VERSION_HEADER" "repos/$GITHUB_REPOSITORY/$1" "${@:2}" 2> "$RUNNER_TEMP/error"
+          }
+          # The tag stands at this commit, which the build checks before anything else.
+          if [[ -n "$SHA" ]]; then
+            if look "contents/scripts/release-assets.sh?ref=$SHA" --silent; then
+              echo "project-assets=true" >> "$GITHUB_OUTPUT"
+            elif grep -qF 'HTTP 404' "$RUNNER_TEMP/error"; then
+              echo "project-assets=false" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+          # GitHub names the first 300 files of a comparison; a push of so many counts
+          # as one that changed an acceptance.
+          if [[ "$GITHUB_EVENT_NAME" == push ]] &&
+            acceptances="$(look "compare/$BEFORE...$GITHUB_SHA" \
+              --jq '(.files | length) >= 300 or any(.files[] | .filename, (.previous_filename // ""); test("(^|/)osv-scanner[.]toml$"))')"; then
+            echo "acceptances=$acceptances" >> "$GITHUB_OUTPUT"
+          fi
       - name: Wait until Harden-Runner has removed Docker
         # Harden-Runner removes Docker with apt-get in the background; a job that ends
         # before it finishes hangs in "Cleaning up orphan processes" until its timeout.
@@ -730,6 +764,7 @@ jobs:
       tag: ${{ needs.release-please.outputs.tag }}
       sha: ${{ needs.release-please.outputs.sha }}
       version: ${{ needs.release-please.outputs.version }}
+      project-assets: ${{ needs.release-please.outputs.project-assets != 'false' }}
 
   publish:
     name: publish the release
@@ -986,6 +1021,34 @@ jobs:
             echo "The release is announced in the discussions." >> "$GITHUB_STEP_SUMMARY"
           fi
           three_times publish --draft=false --latest "${announce[@]}" || unpublished
+      # Nothing after a public release concerns the next one, which waits in the group
+      # of this workflow until the last job here ends. So the verification, and the bots
+      # that follow a release, have a run of their own, which this event starts: the one
+      # event beside a start by hand for which the token of a job starts a workflow, and
+      # the contents that this job writes anyway are the only right that it takes
+      # (decision 1480). Where a job below delivers the release, the verification asks
+      # for it there as well, so the job after the delivery starts it. A failure here
+      # turns the run red, and the second try of the job makes nothing public twice.
+      - name: Hand the public release over to its verification
+        if: >-
+          !contains(fromJSON('["pypi", "npm", "ghcr", "nextcloud-appstore", "github-action"]'), vars.PUBLISH_TO)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.release-please.outputs.tag }}
+          BETA: ${{ needs.release-please.outputs.beta }}
+        run: |
+          for wait in 10 20 0; do
+            if gh api --header "$API_VERSION_HEADER" --method POST "repos/$GITHUB_REPOSITORY/dispatches" \
+              -f event_type=release-published -f "client_payload[tag]=$TAG" -f "client_payload[beta]=$BETA"; then
+              echo "*Release verification* checks $TAG in a run of its own, and then starts the bots that follow a release." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            ((wait)) || break
+            echo "GitHub didn't take the event, so the job tries again in $wait seconds."
+            sleep "$wait"
+          done
+          echo "::error title=The release isn't verified::GitHub failed three times to start the verification of $TAG, which is public. Run this job again, or start Release verification by hand."
+          exit 1
       - name: Wait until Harden-Runner has removed Docker
         # Harden-Runner removes Docker with apt-get in the background; a job that ends
         # before it finishes hangs in "Cleaning up orphan processes" until its timeout.
@@ -1454,40 +1517,22 @@ jobs:
           done
           echo "::warning::Harden-Runner still removes Docker after two minutes; the job may hang until its timeout."
 
-  verify:
-    name: verify
+  # After the delivery, whichever of them ran: the verification looks for the release
+  # where the job above delivered it, so it starts only now. It has a run of its own, as
+  # for a release without a delivery, which the job publish the release hands over; a
+  # delivery alone has no right to start one, so this job has it (decision 1480).
+  hand-over:
+    name: hand the delivered release over
     needs: [release-please, publish, pypi, npm, ghcr, nextcloud-appstore, github-action]
-    # After the delivery, whichever of them ran: the release as its users check it.
-    if: always() && needs.publish.result == 'success'
-    permissions:
-      attestations: read
-      contents: read
-    uses: ./.github/workflows/verify-release.yml
-    with:
-      tag: ${{ needs.release-please.outputs.tag }}
-
-  # A release that the job publish the release makes public with the token of its job
-  # starts no workflow by release: published, so the bots that follow a release start
-  # here, by hand, as GitHub starts a workflow that the token of a job dispatches: only
-  # once a run published a release, also one that it took up from a draft, and only
-  # once the whole run passed, the verification and the Dependabot alerts included.
-  # The push of every other merge and the daily run only keep the release pull request
-  # current, and start neither (decision 0173). Should GitHub not start one, the
-  # morning sweep of Issue lifecycle and the weekly run of Screenshots catch up.
-  followers:
-    name: start the bots after the release
-    needs: [release-please, publish, pypi, npm, ghcr, nextcloud-appstore, github-action, verify, dependabot]
     if: >-
-      !cancelled() && needs.release-please.outputs.created == 'true' &&
-      needs.verify.result == 'success' &&
+      !cancelled() && needs.publish.result == 'success' &&
+      contains(fromJSON('["pypi", "npm", "ghcr", "nextcloud-appstore", "github-action"]'), vars.PUBLISH_TO) &&
       !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    # Actions for the token of the job, which starts the bots, and the contents, to see
-    # whether the repository has the script of the screenshot bot.
+    # Actions for the token of the job, which starts the verification.
     permissions:
       actions: write
-      contents: read
     steps:
       - name: Block every host that the job doesn't need
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
@@ -1589,48 +1634,25 @@ jobs:
               sleep 3
             done
           done
-      - name: Start the bots that follow a release
+      - name: Start the verification of the release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.release-please.outputs.tag }}
-          VERSION: ${{ needs.release-please.outputs.version }}
-          BETA: ${{ needs.release-please.outputs.beta }}
-        # A call that GitHub fails, as in an outage, tries again twice; one that still
-        # fails warns, and the safety net of the bot catches up.
+          RELEASED: ${{ needs.release-please.outputs.beta == 'true' && 'beta' || 'release' }}
         run: |
-          start() {
-            local workflow="$1" name="$2" later="$3"
-            shift 3
-            for wait in 10 20 0; do
-              if gh api --header "$API_VERSION_HEADER" --method POST "repos/$GH_REPO/actions/workflows/$workflow/dispatches" -f ref=main "$@"; then
-                echo "$name started after $TAG." >> "$GITHUB_STEP_SUMMARY"
-                return 0
-              fi
-              ((wait)) || break
-              echo "GitHub didn't start $name, so the job tries again in $wait seconds."
-              sleep "$wait"
-            done
-            echo "::warning title=$name didn't start::GitHub didn't start $name after $TAG; $later."
-          }
-          # The issue assistant closes the issues that a release fixes, with its link,
-          # only with a final release: a prerelease, such as a beta, closes none.
-          if [[ "$VERSION" == *-* ]]; then
-            echo "$TAG is a prerelease, which closes no issue, so Issue lifecycle waits for its morning sweep." >> "$GITHUB_STEP_SUMMARY"
-          else
-            start issue-lifecycle.yml "Issue lifecycle" "its morning sweep closes the issues that the release fixes" -f 'inputs[dry_run]=false'
-          fi
-          # A picture may show the version of a release, not that of a beta. Without
-          # scripts/screenshots.sh, the run would only end after its first job; when
-          # GitHub can't tell, the bot starts all the same and decides itself.
-          if [[ "$BETA" == true ]]; then
-            echo "$TAG is a beta of the next release, so the pictures stay as they are." >> "$GITHUB_STEP_SUMMARY"
-          elif ! gh api --header "$API_VERSION_HEADER" --silent "repos/$GH_REPO/contents/scripts/screenshots.sh?ref=main" 2> "$RUNNER_TEMP/script.txt" &&
-            grep -q 'HTTP 404' "$RUNNER_TEMP/script.txt"; then
-            echo "The repository has no \`scripts/screenshots.sh\`, so the screenshot bot renders no pictures." >> "$GITHUB_STEP_SUMMARY"
-          else
-            start screenshot-bot.yml Screenshots "its weekly run renders the pictures"
-          fi
+          for wait in 10 20 0; do
+            if gh api --header "$API_VERSION_HEADER" --method POST "repos/$GH_REPO/actions/workflows/verify-release.yml/dispatches" \
+              -f ref=main -f "inputs[tag]=$TAG" -f "inputs[released]=$RELEASED"; then
+              echo "*Release verification* checks $TAG in a run of its own, and then starts the bots that follow a release." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            ((wait)) || break
+            echo "GitHub didn't start the verification, so the job tries again in $wait seconds."
+            sleep "$wait"
+          done
+          echo "::error title=The release isn't verified::GitHub failed three times to start the verification of $TAG, which is public and delivered. Run this job again, or start Release verification by hand."
+          exit 1
       - name: Wait until Harden-Runner has removed Docker
         # Harden-Runner removes Docker with apt-get in the background; a job that ends
         # before it finishes hangs in "Cleaning up orphan processes" until its timeout.
@@ -1645,16 +1667,22 @@ jobs:
   # Dependabot doesn't read osv-scanner.toml, so it keeps an alert open for every
   # advisory that the project accepts, such as each of the Pillow that Home Assistant
   # pins for the tests. GitHub opens such an alert whenever an advisory is published,
-  # not when main changes, so the job runs every day as well as after every push to
-  # main, and closes it within a day; the daily run of this workflow is there anyway,
-  # so the job costs no schedule of its own. The token of a workflow can't read the
+  # not when main changes, so the job runs every day, and closes it within a day, and
+  # after a push that changes an acceptance; the daily run of this workflow is there
+  # anyway, so the job costs no schedule of its own. The token of a workflow can't read the
   # Dependabot alerts: an app of the owner closes them, with the permission Dependabot
   # alerts (read and write) alone, for this repository alone (decision 0086). Its last
   # step, with the token of the job, warns of each acceptance that ends within two
   # weeks and keeps the one issue that names them.
   dependabot:
     name: dependabot alerts
-    if: ${{ !github.event.repository.fork }}
+    needs: release-please
+    # Every day and by hand, and after a push that changed an osv-scanner.toml or of
+    # which GitHub didn't say what it changed: no other merge changes what is accepted,
+    # and an alert that it opens closes with the next daily run (decision 1480).
+    if: >-
+      !cancelled() && !github.event.repository.fork &&
+      (github.event_name != 'push' || needs.release-please.outputs.acceptances != 'false')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     # The environment holds the private keys of the release app and of the settings

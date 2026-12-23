@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-import json
 import re
 import subprocess
 import sys
+import tomllib
 from collections.abc import Iterator, Mapping
 from pathlib import Path
 
@@ -31,7 +31,6 @@ from test_template.rendering import (
     ROOT,
     app_permissions,
     names_of,
-    names_of_jobs,
     steps_using,
     values_of,
     workflows,
@@ -45,33 +44,35 @@ def test_every_release_of_the_blueprint_rolls_out_one_repository_at_a_time(
     parsed = parse(rollout)
     plan = job_in(parsed, "plan")
     job = job_in(parsed, "rollout")
-    # After a successful run of the Release workflow on main, and only in the blueprint.
-    assert parsed["on"]["workflow_run"]["workflows"] == ["Release"]
+    # Once the verification of a release that the Release workflow published passed, and
+    # only in the blueprint: neither that of the week nor one that a person started, and
+    # no merge, starts a runner.
+    assert parsed["on"]["workflow_run"]["workflows"] == ["Release verification"]
     assert parsed["on"]["workflow_run"]["branches"] == ["main"]
-    assert "github.event.workflow_run.conclusion == 'success'" in values_of(plan)
-    assert "github.repository == 'Dennis-Otto/repo-blueprint'" in condition_of(plan)
-    # A run of any event can make a release: for a push only the merge of a release
-    # pull request, whose title the merge commit starts with, so that the merges of
-    # every other pull request start no runner.
-    assert "github.event.workflow_run.event != 'push' ||" in condition_of(plan)
-    prefix = "chore: release "
-    assert (
-        f"startsWith(github.event.workflow_run.head_commit.message, '{prefix}')"
-        in condition_of(plan)
+    assert condition_of(plan) == (
+        "github.repository == 'Dennis-Otto/repo-blueprint' && ("
+        " github.event_name == 'workflow_dispatch' || ("
+        " github.event.workflow_run.conclusion == 'success' &&"
+        " github.event.workflow_run.event == 'repository_dispatch' ) )"
     )
-    config = json.loads(
-        (ROOT / "release-please-config.json").read_text(encoding="utf-8")
+    assert plan["permissions"] == {"contents": "read"}
+    # The blueprint delivers its release nowhere else, so the job that publishes it sends
+    # that event, and no start by hand takes its place.
+    settings = tomllib.loads(
+        (ROOT / ".github/repository.toml").read_text(encoding="utf-8")
     )
-    assert config["packages"]["."]["pull-request-title-pattern"].startswith(prefix)
-    # The release that the run published, not the one at its commit: the job of the
-    # Release workflow that makes it public tells, in every attempt that ran it.
+    assert settings["variables"]["PUBLISH_TO"] == "none"
+    # The release that the verification checked, by the title of its run, not the one at
+    # its commit.
     assert "HEAD_SHA" not in rollout
-    release = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
-    assert "publish the release" in names_of_jobs(release)
+    find = workflow_steps.step_in(plan, "Find the release that the repositories get")
+    assert find["env"]["VERIFIED"] == "${{ github.event.workflow_run.display_title }}"
+    verify = workflow_steps.workflow("verify-release.yml")
     assert (
-        'select(.name == "publish the release" and .conclusion != "skipped"'
-        in values_of(plan)
+        "format('The release {0}', github.event.client_payload.tag"
+        in (verify["run-name"])
     )
+    assert '"The release $tag"' in find["run"]
     # One repository after the other, every one of them, each with a token of its own
     # that can only start workflows and read; 15 looks at most before the next one.
     assert job["strategy"] == {
@@ -93,7 +94,7 @@ def test_every_release_of_the_blueprint_rolls_out_one_repository_at_a_time(
     assert job["timeout-minutes"] == 25
     assert "gh workflow run blueprint-update.yml" in values_of(job)
     # One rollout at a time in each repository, never for the whole workflow: GitHub
-    # starts a Rollout run after every run of the Release workflow, and a group of the
+    # starts a Rollout run after every run of Release verification, and a group of the
     # workflow would let one that rolls nothing out cancel the waiting rollout of a
     # release. The group is on the job that a run without a release skips.
     assert "concurrency" not in parsed

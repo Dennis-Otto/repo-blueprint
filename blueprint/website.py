@@ -157,6 +157,7 @@ WORDS: dict[str, dict[str, str]] = {
         "on merge_group": "the merge queue",
         "on workflow_dispatch": "by hand",
         "on workflow_call": "when another workflow calls it",
+        "on repository_dispatch": "an event that another workflow or an app sends",
         "on issues": "new and changed issues",
         "on issue_comment": "comments",
         "on release": "a release",
@@ -237,6 +238,9 @@ WORDS: dict[str, dict[str, str]] = {
         "on merge_group": "die Merge-Queue",
         "on workflow_dispatch": "von Hand",
         "on workflow_call": "wenn ein anderer Workflow ihn aufruft",
+        "on repository_dispatch": (
+            "ein Ereignis, das ein anderer Workflow oder eine App sendet"
+        ),
         "on issues": "neue und geänderte Issues",
         "on issue_comment": "Kommentare",
         "on release": "ein Release",

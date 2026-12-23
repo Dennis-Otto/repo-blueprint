@@ -1,0 +1,4 @@
+### Features
+
+- **A release is out sooner, and the next one waits less.** On a busy day, each job waits a quarter of an hour for a runner, so the release waits for fewer of them: the job for a project's own assets runs only where the project has a `scripts/release-assets.sh`, and the verification and the bots after a release have a run of their own, *Release verification*, for which no other release waits. By the last 28 releases, one is public after 24 minutes instead of 38, and the next can start after 37 instead of 64.
+- **Fewer runners that find nothing to do:** the job *dependabot alerts* runs every day and after a change of an `osv-scanner.toml`, no longer after every merge, *Unreleased fixes* only after a pull request that may have fixed an issue without a release, and the bot-health bot no longer for a run that a newer one replaced. On a busy day, that is some 750 jobs less in nine repositories.

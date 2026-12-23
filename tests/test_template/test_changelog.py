@@ -1078,20 +1078,14 @@ def test_the_build_checks_the_tag_before_it_builds(name: str) -> None:
     assert manifest in release
 
 
-def test_a_release_of_a_scheduled_run_is_verified_in_full() -> None:
-    # Called by the release workflow, verify-release.yml has the event of its run,
-    # which may be its daily schedule; only its own weekly run is lenient.
+def test_only_the_verification_of_the_week_is_lenient() -> None:
     verify = (ROOT / ".github/workflows/verify-release.yml").read_text(encoding="utf-8")
-    weekly = "github.event_name == 'schedule' && inputs.tag == ''"
+    weekly = "github.event_name == 'schedule'"
     assert f"          WEEKLY: ${{{{ {weekly} }}}}\n" in verify
     assert "GITHUB_EVENT_NAME" not in verify
     # The leniencies of the weekly run, the one for an image made before its own
     # isolated build too.
     assert verify.count('[[ "$WEEKLY" == true ]]') == 7
-    release = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
-    job = job_in(release, "verify")
-    assert job["uses"] == "./.github/workflows/verify-release.yml"
-    assert job["with"]["tag"] == "${{ needs.release-please.outputs.tag }}"
 
 
 @pytest.mark.parametrize("kind", KINDS)
@@ -2516,7 +2510,13 @@ def test_the_dependabot_alert_bot_asks_for_the_alerts_alone(
         assert app_permissions({"steps": [token]}) == {"vulnerability-alerts": "write"}
         # A refused token is the next step's to explain, not a failure of the step.
         assert token["continue-on-error"] is True
-    assert job["if"] == "${{ !github.event.repository.fork }}"
+    # Every day and by hand, and after a push that changed what is accepted, or of which
+    # GitHub didn't say it: every other merge took a runner for nothing.
+    assert condition_of(job) == (
+        "!cancelled() && !github.event.repository.fork && "
+        "(github.event_name != 'push' || "
+        "needs.release-please.outputs.acceptances != 'false')"
+    )
     # The blueprint's owner, whose apps have the permission, fails the check.
     lacks = workflow_steps.step_in(job, DEPENDABOT_LACKS)
     assert lacks["env"]["STRICT"] == "true"

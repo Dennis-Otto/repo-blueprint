@@ -33,16 +33,10 @@ def failing_or(pattern: str, failed: bool, out: str) -> Answer:
 
 def answer(kind: str, outcome: str, values: dict[str, str]) -> Answer:
     """How gh answers a kind of call with an outcome that the test planned: the
-    release, the jobs of the run, the listing of the repositories, the look for
-    the blueprint bot of a repository, its start, its run and its pull request."""
+    release, the listing of the repositories, the look for the blueprint bot of a
+    repository, its start, its run and its pull request."""
     if kind == "release":
         return failing_or(r"release view .*", outcome == "fail", values["latest"])
-    if kind == "jobs":
-        return failing_or(
-            r"api repos/o/r/actions/runs/7/jobs\?filter=all&per_page=100 .*",
-            outcome == "fail",
-            values["publish"],
-        )
     if kind == "listing":
         return failing_or(r"api --paginate .*", outcome == "fail", values["listing"])
     if kind.startswith("lookup-"):
@@ -95,7 +89,6 @@ def answer(kind: str, outcome: str, values: dict[str, str]) -> Answer:
 # The usual outcome of each kind of call, once the test planned no more.
 USUAL = {
     "release": "ok",
-    "jobs": "ok",
     "listing": "ok",
     **{f"lookup-{name}": "200" for name in REPOSITORIES},
     **{f"dispatch-{name}": "ok" for name in REPOSITORIES},
@@ -131,13 +124,12 @@ class Rollout:
         step: str,
         *,
         latest: str = "",
-        publish: str = "",
         listing: str = "",
         **variables: str,
     ) -> StepResult:
         """Runs the step whose name starts with step as GitHub does: gh answers
-        the release with latest, the jobs of the run with publish and the
-        repositories of the release app with listing, one name after the other."""
+        the release with latest and the repositories of the release app with listing,
+        one name after the other."""
         jobs = workflow_steps.workflow("rollout.yml")["jobs"]
         [(job, name)] = [
             (job_id, found["name"])
@@ -147,7 +139,6 @@ class Rollout:
         ]
         values = {
             "latest": f"{latest}\n",
-            "publish": f"{publish}\n",
             "listing": "".join(f"{each}\n" for each in listing.split()),
         }
         return workflow_steps.run_step(
@@ -170,159 +161,45 @@ def slept(result: StepResult) -> list[str]:
     return [call for call in result.stubbed if call.startswith("sleep ")]
 
 
-# The latest release went public at 10:00:30.
-LATEST = "v1.2.0 2026-10-13T10:00:30Z"
-
-
 @pytest.mark.parametrize(
-    ("publish", "tag"),
+    ("verified", "tag"),
     [
-        # The run published it, whatever started it: the merge of the release pull
-        # request, the daily schedule after the run of the merge failed, or a start by
-        # hand that took up a draft; and however far main moved on meanwhile.
-        ("2026-10-13T10:00:10Z 2026-10-13T10:00:40Z", "v1.2.0"),
-        # At the second at which the job started or ended.
-        ("2026-10-13T10:00:30Z 2026-10-13T10:00:50Z", "v1.2.0"),
-        ("2026-10-13T10:00:10Z 2026-10-13T10:00:30Z", "v1.2.0"),
-        # In an attempt before the last: GitHub failed the job of that attempt after
-        # it had made the release public, as with v1.11.1 (#661), and the attempt
-        # that ran the job again found the release public already.
-        (
-            "2026-10-13T10:00:10Z 2026-10-13T10:00:40Z\n"
-            "2026-10-13T10:01:10Z 2026-10-13T10:01:30Z",
-            "v1.2.0",
-        ),
-        # The run published a beta, which leaves the latest release as it was.
-        ("2026-10-13T11:00:10Z 2026-10-13T11:00:30Z", ""),
-        # After the job had ended: GitHub finished the call after its last error, or
-        # a person published the release before the run's failed jobs ran again.
-        ("2026-10-13T09:59:50Z 2026-10-13T10:00:20Z", "v1.2.0"),
-        # The latest release went public before the job started.
-        ("2026-10-13T10:00:40Z 2026-10-13T10:00:50Z", ""),
-        # The run made no release: no job that publishes ran.
-        ("", ""),
+        # Started by hand.
+        ("", "v1.2.0"),
+        # After the verification of the release, whichever run published it.
+        ("The release v1.2.0", "v1.2.0"),
+        # That of a beta, which leaves the latest release as it was, and that of a
+        # release that a newer one has overtaken, which brings both.
+        ("The release v1.3.0-beta.1", ""),
+        ("The release v1.1.9", ""),
+        ("The latest release", ""),
     ],
 )
-def test_the_rollout_takes_the_release_that_the_run_published(
-    rollout: Rollout, publish: str, tag: str
+def test_the_rollout_takes_the_release_that_passed_its_verification(
+    rollout: Rollout, verified: str, tag: str
 ) -> None:
-    result = rollout.run("Find the release", RUN_ID="7", latest=LATEST, publish=publish)
+    result = rollout.run("Find the release", VERIFIED=verified, latest="v1.2.0")
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert result.outputs == ({"tag": tag} if tag else {})
-    made_none = (
-        "The run made no release; the latest one, v1.2.0, went public before the "
-        "run's job that publishes started."
-    )
-    assert (made_none in result.summary) == (not tag)
-
-
-def publish_job(
-    attempt: int, conclusion: str | None, started_at: str, completed_at: str | None
-) -> dict[str, object]:
-    """The job of the Release workflow that makes a release public, as GitHub lists it."""
-    return {
-        "name": "publish the release",
-        "run_attempt": attempt,
-        "conclusion": conclusion,
-        "started_at": started_at,
-        "completed_at": completed_at,
-    }
-
-
-# The jobs that publish of the run of v1.11.1, which needed four attempts, as GitHub
-# listed them: the first two skipped the job, with dates of a job that never ran; the
-# third failed with an HTTP 502 of GitHub after the release had gone public at
-# 10:06:02; and the fourth found it public and passed (#661).
-RUN_OF_1_11_1 = [
-    publish_job(1, "skipped", "2026-11-04T09:58:28Z", "2026-11-04T09:58:28Z"),
-    publish_job(2, "skipped", "2026-11-04T10:00:43Z", "2026-11-04T10:00:25Z"),
-    publish_job(3, "failure", "2026-11-04T10:05:51Z", "2026-11-04T10:06:14Z"),
-    publish_job(4, "success", "2026-11-04T10:06:54Z", "2026-11-04T10:07:11Z"),
-    {"name": "release assets / release assets", "run_attempt": 4},
-]
-
-
-@pytest.mark.skipif(shutil.which("jq") is None, reason="the filter of gh needs jq")
-@pytest.mark.parametrize(
-    ("jobs", "latest", "tag"),
-    [
-        # The job of the only attempt.
-        (
-            [publish_job(1, "success", "2026-10-13T10:00:10Z", "2026-10-13T10:00:40Z")],
-            LATEST,
-            "v1.2.0",
-        ),
-        # A run that GitHub started again, whose release went public in an attempt
-        # before the last.
-        (RUN_OF_1_11_1, "v1.11.1 2026-11-04T10:06:02Z", "v1.11.1"),
-        # A job that GitHub skipped made nothing public, whatever its dates say.
-        (
-            [publish_job(1, "skipped", "2026-10-13T10:00:00Z", "2026-10-13T10:01:00Z")],
-            LATEST,
-            "",
-        ),
-        # A job that hasn't ended.
-        ([publish_job(1, None, "2026-10-13T10:00:00Z", None)], LATEST, ""),
-        # A run without that job, among the other jobs.
-        ([{"name": "release assets", "run_attempt": 1}], LATEST, ""),
-    ],
-)
-def test_a_release_that_went_public_in_any_attempt_of_the_run_counts(
-    rollout: Rollout, jobs: list[dict[str, object]], latest: str, tag: str
-) -> None:
-    # The list with every job of every attempt, which also holds one that GitHub dates
-    # before the start of the run, as on 2026-11-01 when the clocks of the US went
-    # back and the Rollout took v1.3.0 for no release.
-    pattern = r"api repos/o/r/actions/runs/7/jobs\?filter=all&per_page=100 .*"
-    rollout.first = [Answer(pattern, json={"jobs": jobs})]
-
-    result = rollout.run("Find the release", RUN_ID="7", latest=latest)
-
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert result.outputs == ({"tag": tag} if tag else {})
-
-
-def test_started_by_hand_the_rollout_takes_the_latest_release(
-    rollout: Rollout,
-) -> None:
-    result = rollout.run("Find the release", RUN_ID="", latest=LATEST)
-
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert result.outputs == {"tag": "v1.2.0"}
-    assert result.called("api") == []
+    assert ("is not that of the latest release, v1.2.0" in result.summary) == (not tag)
 
 
 @pytest.mark.parametrize(
-    ("release", "jobs", "tag"),
-    [
-        # GitHub fails for a moment.
-        (["fail"], ["fail"], "v1.2.0"),
-        (["fail", "fail", "fail"], [], ""),
-        ([], ["fail", "fail", "fail"], ""),
-    ],
+    ("release", "tag"), [(["fail", "fail"], "v1.2.0"), (["fail"] * 3, "")]
 )
 def test_github_is_asked_again_for_the_release(
-    rollout: Rollout, release: list[str], jobs: list[str], tag: str
+    rollout: Rollout, release: list[str], tag: str
 ) -> None:
     rollout.plan("release", *release)
-    rollout.plan("jobs", *jobs)
 
-    result = rollout.run(
-        "Find the release",
-        RUN_ID="7",
-        latest=LATEST,
-        publish="2026-10-13T10:00:10Z 2026-10-13T10:00:40Z",
-    )
+    result = rollout.run("Find the release", VERIFIED="", latest="v1.2.0")
 
     # Three times at most, 15 seconds apart.
     assert slept(result) == ["sleep 15", "sleep 15"]
     assert result.outputs == ({"tag": tag} if tag else {})
     assert result.returncode == (0 if tag else 1), result.stdout + result.stderr
-    error = (
-        "::error::The latest release, or the jobs of the run of the Release "
-        "workflow, could not be read."
-    )
+    error = "::error::The latest release could not be read."
     assert (error in result.stdout) == (not tag)
 
 

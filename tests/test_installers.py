@@ -96,7 +96,8 @@ def test_the_release_publishes_without_the_installers_that_it_may_go_without() -
     assets = job("build-release.yml", "assets")
     assert assets["needs"] == ["project-assets", "installers"]
     assert assets["if"] == (
-        "${{ !cancelled() && needs.project-assets.result == 'success' }}"
+        '${{ !cancelled() && contains(fromJSON(\'["success", "skipped"]\'), '
+        "needs.project-assets.result) }}"
     )
     # The build says whether its job assets passed, which the release takes when such
     # a leg failed the build as a whole.

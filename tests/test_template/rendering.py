@@ -1202,6 +1202,11 @@ def job_expression(condition: str) -> Callable[[dict[str, Any]], bool]:
         lambda found: f"run[{found[1]!r}]",
         python,
     )
+    python = re.sub(
+        r"(starts|ends)With\(([^,()]+), ('[^']*')\)",
+        lambda found: f"{found[2]}.{found[1]}with({found[3]})",
+        python,
+    )
     python = python.replace("&&", " and ").replace("||", " or ")
     python = re.sub(r"!(?!=)", " not ", python)
 

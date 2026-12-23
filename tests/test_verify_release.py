@@ -234,6 +234,10 @@ def verify(
                 {"commit": {"verification": {"verified": True}}},
             ),
             exact(f"release download {tag}"),
+            api(
+                f"api repos/{repository}/releases/latest --jq .tag_name",
+                {"tag_name": tag},
+            ),
             Answer(
                 rf"attestation verify (?!oci://)\S+ --repo {re.escape(repository)}"
                 rf" --signer-workflow {workflows}/build-release\.yml"
@@ -428,6 +432,7 @@ NEXTCLOUD_BETA: dict[str, Any] = {
     },
 }
 MAJOR_TAG = "api repos/o/r/commits/v1 --jq .sha"
+LATEST = "api repos/o/r/releases/latest --jq .tag_name"
 ACTION: dict[str, Any] = {
     "publish_to": "github-action",
     "answers": [api(MAJOR_TAG, {"sha": COMMIT})],
@@ -514,6 +519,29 @@ PASSES: dict[str, tuple[dict[str, Any], str]] = {
         NEXTCLOUD_BETA,
         "The appinfo/info.xml in demo.tar.gz has the version 1.3.0-beta.1, which the"
         " App Store takes for its release.",
+    ),
+    # The next release doesn't wait for the verification, and may be out before it.
+    "a Nextcloud app that a newer release has replaced": (
+        {
+            **NEXTCLOUD,
+            "answers": [
+                *NEXTCLOUD["answers"],
+                api(LATEST, {"tag_name": "v1.10.0"}),
+            ],
+            "served": {APP_PAGE: "the newer release", RELEASES_PAGE: OFFERED},
+        },
+        f"The Nextcloud App Store offers the package of demo {VERSION}.",
+    ),
+    "an action whose major tag a newer release has moved on": (
+        {
+            **ACTION,
+            "answers": [
+                api(MAJOR_TAG, {"sha": OTHER_COMMIT}),
+                api(LATEST, {"tag_name": "v1.10.0"}),
+            ],
+        },
+        "The major tag v1 belongs to the newer release v1.10.0, whose own verification"
+        " checks it.",
     ),
     "the major tag of an action": (ACTION, "The major tag v1 points at the release."),
     "a prerelease of an action": (
@@ -836,6 +864,16 @@ PROBLEMS: dict[str, tuple[dict[str, Any], str]] = {
         {**ACTION, "answers": [api(MAJOR_TAG, {"sha": OTHER_COMMIT})]},
         f"The major tag v1 points at {OTHER_COMMIT}, not at the release.",
     ),
+    "a major tag at another commit, with a newer release of the next major version": (
+        {
+            **ACTION,
+            "answers": [
+                api(MAJOR_TAG, {"sha": OTHER_COMMIT}),
+                api(LATEST, {"tag_name": "v2.0.0"}),
+            ],
+        },
+        f"The major tag v1 points at {OTHER_COMMIT}, not at the release.",
+    ),
     "no major tag": (
         {**ACTION, "answers": [exact(MAJOR_TAG, code=1)]},
         "The major tag v1 points at nothing, not at the release.",
@@ -940,7 +978,7 @@ def assert_verified(done: StepResult, tag: str = TAG) -> None:
     assert done.summary.endswith(f"The release {tag} verifies.\n"), done.summary
 
 
-def test_the_bot_only_reads_and_this_file_runs_its_one_step_that_calls_gh() -> None:
+def test_the_check_only_reads_and_this_file_runs_its_one_step_that_calls_gh() -> None:
     verification = workflow(WORKFLOW)
     calling_gh = [
         (job_id, found.get("name"))
@@ -948,7 +986,11 @@ def test_the_bot_only_reads_and_this_file_runs_its_one_step_that_calls_gh() -> N
         for found in settings["steps"]
         if re.search(r"^[^#\n]*\bgh\b", found.get("run", ""), re.MULTILINE)
     ]
-    assert calling_gh == [("verify", STEP)]
+    # The job after it starts the bots that follow a release: test_workflow_steps.py.
+    assert calling_gh == [
+        ("verify", STEP),
+        ("followers", "Start the bots that follow a release"),
+    ]
     # Read-only by its script and by the rights of its token.
     assert acts_of(SCRIPT) == []
     assert verification["permissions"] == {}

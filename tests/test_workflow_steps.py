@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import ast
 import base64
+import dataclasses
 import io
 import json
 import re
@@ -647,6 +648,16 @@ TESTED = {
     ): "test_workflow_steps.py",
     (
         "release.yml",
+        "publish",
+        "Hand the public release over to its verification",
+    ): "test_workflow_steps.py",
+    (
+        "release.yml",
+        "hand-over",
+        "Start the verification of the release",
+    ): "test_workflow_steps.py",
+    (
+        "verify-release.yml",
         "followers",
         "Start the bots that follow a release",
     ): "test_workflow_steps.py",
@@ -5114,7 +5125,7 @@ def start_the_followers(
 ) -> StepResult:
     done = run_step(
         tmp_path,
-        "release.yml",
+        "verify-release.yml",
         "followers",
         FOLLOWERS,
         answers=answers,
@@ -5122,7 +5133,6 @@ def start_the_followers(
             "GH_TOKEN": "job-token",
             "GH_REPO": "o/r",
             "TAG": f"v{version}",
-            "VERSION": version,
             "BETA": beta,
         },
         stubs={"sleep": recording("sleep")},
@@ -5215,6 +5225,147 @@ def test_a_bot_that_github_does_not_start_is_a_warning(tmp_path: Path) -> None:
         " after v1.3.0; its weekly run renders the pictures."
     ) in done.stdout
     assert "started after" not in done.summary
+
+
+# What hands a public release over to its verification, in a run of its own.
+HANDED_OVER = (
+    (
+        "publish",
+        "Hand the public release over to its verification",
+        "api --method POST repos/o/r/dispatches -f event_type=release-published"
+        " -f client_payload[tag]=v1.3.0-beta.2 -f client_payload[beta]=true",
+        {"BETA": "true"},
+    ),
+    (
+        "hand-over",
+        "Start the verification of the release",
+        "api --method POST repos/o/r/actions/workflows/verify-release.yml/dispatches"
+        " -f ref=main -f inputs[tag]=v1.3.0-beta.2 -f inputs[released]=beta",
+        {"RELEASED": "beta"},
+    ),
+)
+
+
+@pytest.mark.parametrize(("name", "step_name", "call", "env"), HANDED_OVER)
+@pytest.mark.parametrize(
+    ("failures", "sleeps"),
+    [(0, []), (2, ["sleep 10", "sleep 20"]), (3, ["sleep 10", "sleep 20"])],
+)
+def test_a_public_release_is_handed_over_to_its_verification(
+    tmp_path: Path,
+    name: str,
+    step_name: str,
+    call: str,
+    env: dict[str, str],
+    failures: int,
+    sleeps: list[str],
+) -> None:
+    refused = exact(call, code=1, err="gh: Server Error (HTTP 502)")
+    done = run_step(
+        tmp_path,
+        "release.yml",
+        name,
+        step_name,
+        answers=[
+            *[dataclasses.replace(refused, once=True)] * failures,
+            exact(call),
+        ],
+        env={"GH_TOKEN": "job-token", "GH_REPO": "o/r", "TAG": "v1.3.0-beta.2"} | env,
+        stubs={"sleep": recording("sleep")},
+    )
+
+    assert done.commands == [call] * min(failures + 1, 3)
+    assert done.stubbed == sleeps
+    # A release that nothing verifies turns the run red, so that the job runs again.
+    assert done.returncode == (failures == 3), done.stdout + done.stderr
+    assert ("*Release verification* checks v1.3.0-beta.2" in done.summary) == (
+        failures < 3
+    )
+    assert ("::error title=The release isn't verified::" in done.stdout) == (
+        failures == 3
+    )
+
+
+# Which jobs of the release workflow have work, which the release bot looks up.
+SCRIPT_OF_THE_ASSETS = (
+    "api repos/o/r/contents/scripts/release-assets.sh?ref=abc --silent"
+)
+PUSHED = r"api repos/o/r/compare/before\.\.\.after --jq .*"
+
+
+def look_for_work(
+    tmp_path: Path, *answers: Answer, event: str = "push", sha: str = ""
+) -> dict[str, str]:
+    done = run_step(
+        tmp_path,
+        "release.yml",
+        "release-please",
+        "Look which jobs have work",
+        answers=answers,
+        env={
+            "GITHUB_EVENT_NAME": event,
+            "GITHUB_SHA": "after",
+            "BEFORE": "before",
+            "SHA": sha,
+        },
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    return done.outputs
+
+
+@pytest.mark.parametrize(
+    ("answer", "outputs"),
+    [
+        (exact(SCRIPT_OF_THE_ASSETS), {"project-assets": "true"}),
+        (
+            exact(SCRIPT_OF_THE_ASSETS, code=1, err="gh: Not Found (HTTP 404)\n"),
+            {"project-assets": "false"},
+        ),
+        # Without an answer, the job runs and finds out itself.
+        (exact(SCRIPT_OF_THE_ASSETS, code=1, err="gh: Bad Gateway (HTTP 502)\n"), {}),
+    ],
+)
+def test_the_assets_of_a_project_take_a_runner_only_with_their_script(
+    tmp_path: Path, answer: Answer, outputs: dict[str, str]
+) -> None:
+    assert look_for_work(tmp_path, answer, event="schedule", sha="abc") == outputs
+
+
+@pytest.mark.parametrize(
+    ("answer", "outputs"),
+    [
+        (Answer(PUSHED, "true\n"), {"acceptances": "true"}),
+        (Answer(PUSHED, "false\n"), {"acceptances": "false"}),
+        # The first push of a repository, or a moment in which GitHub fails.
+        (Answer(PUSHED, code=1, err="gh: Not Found (HTTP 404)\n"), {}),
+    ],
+)
+def test_the_alerts_take_a_runner_only_after_a_change_of_what_is_accepted(
+    tmp_path: Path, answer: Answer, outputs: dict[str, str]
+) -> None:
+    assert look_for_work(tmp_path, answer) == outputs
+
+
+@pytest.mark.skipif(shutil.which("jq") is None, reason="the filter of gh needs jq")
+@pytest.mark.parametrize(
+    ("files", "changed"),
+    [
+        ([{"filename": "README.md"}], "false"),
+        ([{"filename": "docs/osv-scanner.toml.md"}], "false"),
+        ([{"filename": "README.md"}, {"filename": "osv-scanner.toml"}], "true"),
+        ([{"filename": "stacks/node/osv-scanner.toml"}], "true"),
+        ([{"filename": "old.toml", "previous_filename": "osv-scanner.toml"}], "true"),
+        ([], "false"),
+        # GitHub names no more than 300 files.
+        ([{"filename": f"{number}.md"} for number in range(300)], "true"),
+    ],
+)
+def test_a_push_changes_what_is_accepted_by_its_files(
+    tmp_path: Path, files: list[dict[str, str]], changed: str
+) -> None:
+    answer = Answer(PUSHED, json={"files": files})
+
+    assert look_for_work(tmp_path, answer) == {"acceptances": changed}
 
 
 # The plans of the two bots of pictures.

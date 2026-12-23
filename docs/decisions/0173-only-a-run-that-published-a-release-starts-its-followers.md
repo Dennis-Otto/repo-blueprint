@@ -1,6 +1,6 @@
 # Only a run that published a release starts its followers
 
-- Status: accepted, amended by [0182](0182-only-the-release-starts-the-sweep-after-a-release.md), by which Issue lifecycle no longer follows the end of every run of Release
+- Status: accepted, amended by [0182](0182-only-the-release-starts-the-sweep-after-a-release.md), by which Issue lifecycle no longer follows the end of every run of Release, and by [1480](1480-what-follows-a-public-release-has-a-run-of-its-own.md), with which the verification starts the followers in a run of its own
 - Date: 2026-11-17
 
 ## Context

@@ -947,6 +947,23 @@ def test_the_verification_of_a_published_release_opens_the_issue(
     assert "Only a run for `v1.2.3` closes this issue" in github.issues[1]["body"]
 
 
+def test_the_verification_of_a_release_of_the_release_workflow_opens_the_issue(
+    github: FakeGitHub,
+) -> None:
+    # A run of its own for main, which the release workflow starts by an event once the
+    # release is public (decision 1480), so its issue is that of the workflow.
+    github.runs[1] = run_of(
+        1, name="Release verification", event="repository_dispatch", attempt=2
+    )
+    github.jobs[(1, 2)] = [job_of_a_run(11, "verify the release", "failure")]
+
+    result = watch_run(api_of(github), REPO, 1, NOW)
+
+    assert result.startswith("Release verification: ")
+    assert github.issues[1]["title"] == "Release verification fails on main"
+    assert "started by the event of another workflow." in github.issues[1]["body"]
+
+
 def test_a_verification_of_a_published_release_that_never_started_runs_again(
     github: FakeGitHub,
 ) -> None:

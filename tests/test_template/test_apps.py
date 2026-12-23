@@ -528,7 +528,8 @@ def test_only_an_electron_app_builds_its_installers(
     assets = build["jobs"]["assets"]
     assert assets["needs"] == ["project-assets", "installers"]
     assert assets["if"] == (
-        "${{ !cancelled() && needs.project-assets.result == 'success' }}"
+        '${{ !cancelled() && contains(fromJSON(\'["success", "skipped"]\'), '
+        "needs.project-assets.result) }}"
     )
     taken = step_named(assets, "Check the installers of each system")
     assert taken["env"]["REQUIRED"] == "${{ vars.INSTALLERS_REQUIRED }}"
@@ -2470,17 +2471,33 @@ def test_the_store_gets_no_prerelease_and_no_draft(
     [
         ("schedule", {}, True),
         ("workflow_dispatch", {}, True),
-        ("workflow_run", {"event": "push", "conclusion": "success"}, True),
-        ("workflow_run", {"event": "workflow_dispatch", "conclusion": "success"}, True),
-        # A failed run published no release, and one of the schedule publishes none.
-        ("workflow_run", {"event": "push", "conclusion": "failure"}, False),
+        # The verification of a release that the release workflow published.
+        (
+            "workflow_run",
+            {"event": "repository_dispatch", "conclusion": "success"},
+            True,
+        ),
+        # One that it failed waits for the daily run, and that of the week or of a
+        # person brings no release.
+        (
+            "workflow_run",
+            {"event": "repository_dispatch", "conclusion": "failure"},
+            False,
+        ),
         ("workflow_run", {"event": "schedule", "conclusion": "success"}, False),
+        (
+            "workflow_run",
+            {"event": "workflow_dispatch", "conclusion": "success"},
+            False,
+        ),
     ],
 )
 def test_the_store_workflow_starts_after_what_can_have_made_a_release(
     event: str, run: dict[str, str], starts: bool
 ) -> None:
     condition = condition_of(workflow_steps.job("publish-store.yml", "status"))
+    after = workflow_steps.workflow("publish-store.yml")["on"]["workflow_run"]
+    assert after["workflows"] == ["Release verification"]
     for target in ("chrome-web-store", "npm"):
         runs = job_expression(
             condition.replace("vars.PUBLISH_TO", f"'{target}'").replace(
