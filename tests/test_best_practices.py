@@ -882,14 +882,14 @@ def test_the_blueprint_names_what_its_code_takes_besides_the_standard_library() 
     # Each package that the code imports besides the standard library is one that the
     # answers name, in the file that takes it, and nothing else (issue 1109).
     assert taken == {
-        "PIL": {"blueprint/screenshots.py"},
+        "PIL": {"blueprint/screenshots.py", "blueprint/website.py"},
         "yaml": {"blueprint/website.py"},
     }
     for criterion in ("external_dependencies", "osps_qa_02_01"):
         words, _, link = str(given[f"{criterion}_justification"]).rpartition(": ")
         assert "pyproject.toml" not in words
         assert "the screenshot bot, which takes Pillow from" in words
-        assert "one step of the website, which takes PyYAML" in words
+        assert "the website, whose steps take PyYAML and Pillow" in words
         named = re.findall(r"[\w/.-]+\.(?:in|txt)\b", words)
         assert named == [
             "stacks/screenshots/requirements.in",

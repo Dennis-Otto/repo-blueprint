@@ -1194,6 +1194,9 @@ def test_the_pictures_of_markdown_are_those_outside_of_comments_and_code(
         ("assets/external/example.org/guide.de.1a2b3c4d.png", "guide"),
         ("images/diagram.dark.svg", "diagram.dark"),
         ("images/a%20b.webp", "a b"),
+        # The WebP that the hooks show in the place of a PNG.
+        ("images/guide.de.png.webp#only-dark", "guide"),
+        ("images/guide.dark.webp", "guide.dark"),
         ("https://github.com/user-attachments/assets/0f1e", "0f1e"),
         ("images/.de.png", ".de"),
     ],

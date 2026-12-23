@@ -1,4 +1,6 @@
 ---
+title: Vorlage für GitHub-Repositorys, die sich selbst pflegen
+description: "Copier-Vorlage für GitHub-Repositorys, die sich selbst testen, releasen, absichern und aktualisieren: CI, signierte Releases nach SLSA L3 und Renovate."
 hide:
   - navigation
   - toc

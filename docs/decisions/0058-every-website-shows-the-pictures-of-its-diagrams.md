@@ -1,6 +1,6 @@
 # Every website shows the pictures of its diagrams, so that a page with a diagram stays within 1.2 MB
 
-- Status: accepted; replaces the part of [0016](0016-diagrams-as-pictures-of-their-sources.md) in which the website draws the source
+- Status: accepted; replaces the part of [0016](0016-diagrams-as-pictures-of-their-sources.md) in which the website draws the source, amended by [1475](1475-a-page-of-a-website-loads-first-what-its-reader-sees.md), by which a large PNG shows as a WebP and the picture that shows first loads beside the stylesheets
 - Date: 2026-10-23
 
 ## Context

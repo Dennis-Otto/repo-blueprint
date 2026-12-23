@@ -1,6 +1,6 @@
 # Each language of a website searches and describes itself
 
-- Status: accepted
+- Status: accepted, amended by [1475](1475-a-page-of-a-website-loads-first-what-its-reader-sees.md), by which the search loads once the reader goes to it and ranks the pages
 - Date: 2026-10-18
 
 ## Context
