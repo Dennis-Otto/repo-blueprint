@@ -20428,11 +20428,11 @@ def test_a_pull_request_fails_that_runs_an_action_that_the_list_lacks() -> None:
     assert step["env"] == {"GH_TOKEN": "${{ github.token }}"}
     assert step["run"] == "python3 .github/blueprint.py settings actions"
     names = names_of(variant)
-    for render in (
+    for rendering in (
         "Render the project from this commit",
         "Render the project from the latest release and update it to this commit",
     ):
-        assert names.index(render) < names.index(name)
+        assert names.index(rendering) < names.index(name)
 
 
 @pytest.mark.parametrize("project", ["blueprint", *KINDS])
