@@ -78,15 +78,57 @@ JQ_AS_ON_LINUX = (
 @dataclass(frozen=True)
 class Answer:
     """How gh answers a call whose arguments, joined by spaces, match args in full:
-    with out, err and code, or with json through the filter of --jq, which needs jq.
-    An answer with once answers one call, and a later answer the next."""
+    with out, err and code, with json through the filter of --jq, which needs jq, or
+    with page, the status of an answer that is the page of a gateway, as in an outage.
+    An answer with once answers one call, and a later answer the next. A call of gh api
+    that fails prints the body of GitHub's answer too, as gh does (tests/fake_gh.py)."""
 
     args: str
     out: str = ""
     err: str = ""
     code: int = 0
     json: Any = None
+    page: int = 0
     once: bool = False
+
+
+# What the GitHub CLI prints when GitHub failed or gave no answer.
+NO_ANSWERS = (
+    "HTTP 503: Service Unavailable (https://api.github.com/repos/o/r)",
+    "gh: Server Error (HTTP 500)",
+    # The lookup of its address failed; gh tells it in words of its own.
+    "error connecting to api.github.com\ncheck your internet connection or"
+    " https://githubstatus.com",
+    'Get "https://api.github.com/repos/o/r": dial tcp 140.82.121.6:443: i/o timeout',
+    'Get "https://api.github.com/repos/o/r": context deadline exceeded',
+    'Get "https://api.github.com/repos/o/r": net/http: TLS handshake timeout',
+    'Get "https://api.github.com/repos/o/r": EOF',
+    'Get "https://api.github.com/repos/o/r": unexpected EOF',
+    "read tcp 10.1.0.4:39532->140.82.121.6:443: read: connection reset by peer",
+    "dial tcp 140.82.121.6:443: connect: connection refused",
+    "dial tcp 140.82.121.6:443: connect: network is unreachable",
+    "dial tcp 140.82.121.6:443: connect: no route to host",
+    "http2: server sent GOAWAY and closed the connection",
+    "stream error: stream ID 3; INTERNAL_ERROR; received from peer",
+    "gh: Something went wrong while executing your query. Please include `FC97` when"
+    " reporting this issue.",
+    # The page of a gateway in place of JSON, and one without a body: gh api --jq fails
+    # on its first character, and gh pr merge and gh release view have words of their
+    # own for it, where every other command says HTTP 502.
+    "invalid character '<' looking for beginning of value",
+    "unexpected end of JSON input",
+    'non-200 OK status code: 502 Bad Gateway body: "<html></html>"',
+)
+# Answers of GitHub, which another try doesn't change.
+REFUSALS = (
+    "gh: Not Found (HTTP 404)",
+    "HTTP 403: Resource not accessible by integration",
+    "HTTP 422: Validation Failed",
+    'non-200 OK status code: 401 Unauthorized body: "{}"',
+    "invalid character in the name of a label",
+    "no artifact matches any of the names or patterns provided",
+    "run 5 cannot be rerun; This workflow is already running",
+)
 
 
 def exact(command: str, out: str = "", *, code: int = 0, err: str = "") -> Answer:

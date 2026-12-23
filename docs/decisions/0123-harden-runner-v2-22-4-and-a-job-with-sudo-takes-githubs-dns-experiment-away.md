@@ -1,6 +1,6 @@
 # Harden-Runner v2.22.4 everywhere, and a job with sudo takes GitHub's DNS experiment away
 
-- Status: accepted, amends [0088](0088-jobs-that-block-wait-for-their-hosts-and-try-again-when-they-hang.md)
+- Status: accepted, amends [0088](0088-jobs-that-block-wait-for-their-hosts-and-try-again-when-they-hang.md), amended by [1279](1279-every-workflow-pins-harden-runner-v2-24-0-at-least.md), with which every workflow pins v2.24.0 at least
 - Date: 2026-11-08
 
 ## Context

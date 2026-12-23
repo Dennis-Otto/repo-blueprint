@@ -12,7 +12,7 @@ hide:
 [Vergleichen](compare.md){ .md-button }
 [Zur Anleitung](guide.md){ .md-button }
 
-![Die Social Preview des Blueprints: zehn Arten von Projekten mit einem Standard und ein Terminal, in dem copier copy nach der Art des Projekts fragt, die Prüfungen und Bots ankommen, blueprint.py settings apply die Rulesets, Environments und Labels setzt und copier update jeder neuen Version folgt](images/social-preview.webp)
+--8<-- "README.de.md:points"
 
 ## Wie sich ein Repository selbst pflegt
 
@@ -50,7 +50,7 @@ hide:
 
     ---
 
-    Renovate, das der Blueprint mehrmals am Tag ausführt: Actions und Abhängigkeiten eine Woche nach ihrem Release und ein Image, für das seine Registry kein Datum seines Releases nennt, und die Pakete von Playwright, die die Browser eines solchen Images starten, bei seinem nächsten Lauf, montags, sofort ein Update, das eine Schwachstelle eines Pakets behebt, das ein Manifest wie `package.json` nennt, oder den neuen Commit eines Branches, dem eine Action folgt; ein indirektes Paket kommt mit der wöchentlichen Auffrischung der Lock-Dateien, oder mit einem Override, solange die Pakete, die es verlangen, keine Behebung zulassen; seine Behebung hält die Woche der Auffrischung ein, wo die Auffrischung sie einhält, und kommt so mit Absicht ein bis zwei Wochen nach ihrem Release. Jedes Update, auch ein Major-Update, und die wöchentliche Auffrischung der Lock-Dateien aus Versionen, die eine Woche alt sind, mergen sich selbst, sobald alle Prüfungen grün sind. Renovate hält kein Issue offen.
+    Renovate öffnet für jedes Update einen Pull Request, eine Woche nach dem Release, und sofort für die Behebung einer Schwachstelle in einem Paket, das du selbst nennst. Jedes Update mergt sich selbst, sobald alle Prüfungen grün sind, auch ein Major-Update, ebenso die wöchentliche Auffrischung der Lock-Dateien. [Was wann kommt](features/updates.md#abhängigkeiten).
 
 - :material-robot-outline:{ .lg .middle } **Issues**
 
@@ -74,7 +74,7 @@ hide:
 
     ---
 
-    Die Bilder des Projekts erneuern sich selbst: Nach einer Änderung dessen, was sie zeigen, nach jedem Release und jede Woche führt der Screenshot-Bot `scripts/screenshots.sh` aus und hält einen Pull Request mit den Bildern, deren Pixel sich geändert haben, der sich selbst merged. Ein neues Repository fotografiert von Anfang an seine Website und, nach seiner Art, seine Integration oder seine App.
+    Die Bilder des Projekts erneuern sich selbst: Nach einer Änderung dessen, was sie zeigen, nach jedem Release und jede Woche führt der Screenshot-Bot `scripts/screenshots.sh` aus und hält einen Pull Request mit den Bildern, deren Pixel sich geändert haben, der sich selbst mergt. Ein neues Repository fotografiert von Anfang an seine Website und, nach seiner Art, seine Integration oder seine App.
 
 - :material-cog-outline:{ .lg .middle } **Einstellungen als Code**
 
@@ -86,7 +86,7 @@ hide:
 
     ---
 
-    Nach jedem Release und jede Woche, und innerhalb eines Tages für ein Repository, das der Rollout nicht erreicht, prüft der Blueprint-Bot das Release, das unveränderlich und vom Release-Workflow des Blueprints signiert sein muss, führt dann `copier update` aus und hält einen Pull Request aktuell. Ohne Konflikte merged er sich selbst, sobald alle Prüfungen grün sind; die Dateien des Projekts und deine Commits auf seinem Branch werden nie überschrieben.
+    Innerhalb eines Tages nach jedem Release prüft es der Blueprint-Bot: Es muss unveränderlich und vom Release-Workflow des Blueprints signiert sein. Dann führt er `copier update` aus und hält einen Pull Request aktuell, der sich selbst mergt, sobald alle Prüfungen grün sind, außer er hat Konflikte. Die Dateien des Projekts und deine Commits auf seinem Branch werden nie überschrieben.
 
 - :material-account-group-outline:{ .lg .middle } **Community**
 
@@ -102,7 +102,7 @@ hide:
 
 </div>
 
-Die [Anleitung](guide.md#was-ein-neues-repository-bekommt) nennt jeden Bereich, auch den PR-Coach, die Abdeckung jedes Pull Requests, Mutationstests, wackelige Tests, abgebrochene Prüfungen, gescheiterte Releases, das Aufräumen und den Dev-Container.
+Die [Anleitung](guide.md#was-ein-neues-repository-bekommt) hat eine Seite für jeden Bereich, auch für wackelige Tests, abgebrochene Prüfungen und Releases, die Mutationstests, das Aufräumen und den Dev-Container.
 
 ## Arten von Projekten
 
@@ -196,7 +196,7 @@ Jede Art startet mit einem kleinen, funktionierenden Beispiel samt Tests, das du
 
 --8<-- "README.de.md:quick-start"
 
-Die Anleitung beschreibt, wie [dein eigenes Konto](guide.md#dein-eigenes-konto) zu seiner Release-App kommt und seine Antworten behält, und die Seite [Dein eigenes Konto](own-account.md) führt Schritt für Schritt durch ein eigenes Repository, mit Renovate im Repository oder als Mend-App und dem Issue-Assistenten mit oder ohne KI; die Anleitung sagt auch, was jedes Repository [einmal](guide.md#einmal-pro-repository) braucht und wie [ein bestehendes Repository](guide.md#ein-bestehendes-repository) den Blueprint übernimmt.
+**Danach:** Die Seite [Dein eigenes Konto](own-account.md) führt Schritt für Schritt durch den Rest, von der Release-App bis zur Checkliste. Die Anleitung sagt, was jedes Repository [einmal](guide.md#einmal-pro-repository) braucht und wie [ein bestehendes Repository](guide.md#ein-bestehendes-repository) den Blueprint übernimmt.
 
 ## Mit dem Blueprint gebaut
 
@@ -217,6 +217,22 @@ Die Anleitung beschreibt, wie [dein eigenes Konto](guide.md#dein-eigenes-konto) 
     Alles, was ein neues Repository bekommt, die Einstellungen als Code, die Updates und was einem Projekt gehört.
 
     [:octicons-arrow-right-24: Zur Anleitung](guide.md)
+
+- :material-frequently-asked-questions:{ .lg .middle } **Fragen und Antworten**
+
+    ---
+
+    Ob der Blueprint etwas für ein kleines Projekt ist, was die Wörter bedeuten, was ein privates Repository kostet, welche Dateien dir gehören und wie du wieder gehst.
+
+    [:octicons-arrow-right-24: Fragen und Antworten](faq.md)
+
+- :material-lifebuoy:{ .lg .middle } **Fehlerbehebung**
+
+    ---
+
+    Ein Update mit Konflikten, eine Prüfung, die rot bleibt oder nie berichtet, ein Commit ohne Signatur, ein Bot, der stehen bleibt.
+
+    [:octicons-arrow-right-24: Fehlerbehebung](troubleshooting.md)
 
 - :material-compare-horizontal:{ .lg .middle } **Vergleich**
 
@@ -262,7 +278,7 @@ Die Anleitung beschreibt, wie [dein eigenes Konto](guide.md#dein-eigenes-konto) 
 
     ---
 
-    Jedes öffentliche Repository des Besitzers auf einen Blick: das Release des Blueprints, auf dem es steht, seine Releases, Pull Requests, Workflow-Läufe, Website, Scorecard und Gesundheit, mit denselben Daten als JSON und einem Feed jedes Releases.
+    Jedes öffentliche Repository des Eigentümers auf einen Blick: das Release des Blueprints, auf dem es steht, seine Releases, Pull Requests, Workflow-Läufe, Website, Scorecard und Gesundheit, mit denselben Daten als JSON und einem Feed jedes Releases.
 
     [:octicons-arrow-right-24: Dashboard](https://dennis-otto.github.io/repo-blueprint/dashboard/) · [JSON](https://dennis-otto.github.io/repo-blueprint/dashboard/repos.json) · [Feed](https://dennis-otto.github.io/repo-blueprint/dashboard/releases.atom)
 

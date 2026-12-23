@@ -4,13 +4,46 @@ description: "What to do when something in a repository of Repo Blueprint doesn'
 
 # Troubleshooting
 
-Most problems explain themselves where they happen: a check that fails says in its summary and in the report of the PR coach what it found and how to fix it, a bot says in the summary of its run what is missing, and the bot-health bot keeps one issue open for each bot that fails on `main`. This page covers what needs a person beyond that. The common questions are on the page [Questions and answers](faq.md).
+Most problems explain themselves where they happen: a check that fails says in its summary and in the comment of the PR coach on the pull request what it found and how to fix it, a bot says in the summary of its run what is missing, and the bot-health bot keeps one issue open for each bot that fails on `main`. Read that first. This page covers what needs a person beyond that. The common questions are on the page [Questions and answers](faq.md).
+
+**A new repository:**
+
+- [create stops at its preflight](#create-stops-at-its-preflight), or [stopped midway](#create-stopped-midway)
+- [app register doesn't go on](#app-register-doesnt-go-on)
+- [A script or the hook is not executable](#a-script-or-the-hook-is-not-executable)
+- [A workflow can't be started (404)](faq.md#a-workflow-of-mine-cant-be-started-404)
+
+**A pull request that doesn't merge:**
+
+- [An update of the blueprint conflicts](#an-update-of-the-blueprint-conflicts)
+- [A commit has no verified signature](#a-commit-has-no-verified-signature)
+- [A required check never reports](#a-required-check-never-reports)
+- [The release pull request has no checks](#the-release-pull-request-has-no-checks)
+- [The refresh of the lock files waits](#the-refresh-of-the-lock-files-waits)
+- [A release moves a file of the project](#a-release-moves-a-file-of-the-project)
+- [The title changed, or a file appeared in changelog.d](#the-title-of-a-pull-request-changed-or-a-file-appeared-in-changelogd)
+
+**A check that stays red:**
+
+- [OSV-Scanner reports a version that another package pins](#osv-scanner-reports-a-version-that-another-package-pins)
+- [A lock file no longer matches its source](#a-lock-file-no-longer-matches-its-source)
+- [The check renovate rules fails](#the-check-renovate-rules-fails)
+- [No commit of the diagram bot comes](#no-commit-of-the-diagram-bot-comes)
+- [The website names a picture that git doesn't track](#the-website-names-a-picture-that-git-doesnt-track)
+
+**A bot that stands still:**
+
+- [A bot says that it needs the release app](#a-bot-says-that-it-needs-the-release-app)
+- [Renovate opens no updates](#renovate-opens-no-updates), [leaves a branch alone](#renovate-leaves-a-branch-alone) or [skips a lock file](#renovate-skips-a-lock-file)
+- [The settings bot fails at its token](#the-settings-bot-fails-at-its-token), or [names a switch that GitHub doesn't do](#the-settings-name-a-switch-that-github-doesnt-do)
+- [Applying the settings without administrator rights](#applying-the-settings-without-administrator-rights)
+- [A scheduled workflow didn't run](#a-scheduled-workflow-didnt-run)
 
 ## create stops at its preflight
 
 **What you see:** `python3 .github/blueprint.py create` shows *The preflight of OWNER/NAME* with a line marked ✘ and the command that fixes it below, and ends with *the preflight found 1 problem that would stop create, which made nothing*.
 
-**Why:** before its first step, `create` checks what its steps need, so that a missing tool or right can't leave a repository that is half made. The preflight only asks git and gh, and `create` makes nothing while a finding is marked with ✘. A finding marked with · is one that GitHub didn't answer, that the preflight can't tell or that only warns, such as a Git that signs no commit, and it stops nothing. `python3 .github/blueprint.py doctor` runs the preflight alone, and `create --dry-run` shows it with the commands.
+**Why:** before its first step, `create` checks what its steps need, so that a missing tool or right can't leave a repository that is half made. The preflight only asks git, gh and the registry of a package, and `create` makes nothing while a finding is marked with ✘. A finding marked with · is one that GitHub didn't answer, that the preflight can't tell or that only warns, such as a Git that signs no commit, and it stops nothing. `python3 .github/blueprint.py doctor` runs the preflight alone, and `create --dry-run` shows it with the commands.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/diagrams/how-create-checks-first-and-goes-on-where-it-stopped.dark.svg">
@@ -31,6 +64,7 @@ Most problems explain themselves where they happen: a check that fails says in i
 - **No member of the organization, or invited:** an owner of the organization adds you, or you accept the invitation at `https://github.com/orgs/OWNER/invitation`.
 - **A member of the organization, not an owner (·):** `gh repo create` works where the organization lets its members create repositories, and you then administer the repository that you made, which `settings apply` needs. Otherwise an owner runs `create`.
 - **The name is taken:** choose another with `--repo OWNER/NAME`. When it is the repository that an earlier run of `create` made, connect the folder to it with `git remote add origin https://github.com/OWNER/NAME.git` and run `create` again, which goes on from there.
+- **The name of the package is taken on PyPI or npm (·):** `create` goes on, but the first release would fail there, and until then the installation in the README leads to the package of somebody else. Unless that package is yours, name this one otherwise, as `name` in `pyproject.toml` or `package.json` and in `README.md`; the repository keeps its name.
 - **origin pushes to a repository that GitHub doesn't have:** it was deleted, or the address is wrong. `git remote remove origin`, then `create` again.
 
 ## create stopped midway
@@ -216,7 +250,13 @@ When the token of the app fails, as for an app that isn't installed on the repos
 
 **What you see:** no pull request of Renovate, and the checklist doesn't tick Renovate off.
 
-**Why, and what to do:** first, the rules may hold an update back: it comes a week after its release, on a Monday, unless it fixes a vulnerability of a package that a manifest such as `package.json` names (an indirect one comes with the weekly refresh of the lock files, which keeps its week for such a fix too where it keeps one, so the fix comes one to two weeks after its release, on purpose: [decision 1286](decisions/1286-the-fix-of-an-indirect-package-keeps-the-week-of-the-refresh.md)), and an image whose registry gives Renovate no date of its release, such as one of ghcr.io, comes at the next Monday run without the week ([decision 0148](decisions/0148-an-image-without-a-date-comes-without-a-release-age-and-its-new-digest-in-a-branch-of-its-own.md)); the new digest of a tag that stays comes in a pull request of its own, *update the digests of …*, beside that of the new versions. Renovate keeps no issue that lists what waits ([decision 0057](decisions/0057-renovate-keeps-no-dependency-dashboard.md)). Otherwise it depends on who runs Renovate, by the answer [`renovate_runner`](reference/questions.md#renovate_runner):
+**Why:** the rules may hold an update back, on purpose, and nothing lists what waits ([decision 0057](decisions/0057-renovate-keeps-no-dependency-dashboard.md)):
+
+- **An update** comes a week after its release, on a Monday.
+- **The fix of a vulnerability** comes at once in a package that a manifest such as `package.json` names. In an indirect one it comes with the weekly refresh of the lock files, one to two weeks after its release ([decision 1286](decisions/1286-the-fix-of-an-indirect-package-keeps-the-week-of-the-refresh.md)).
+- **An image whose registry gives no date of its release,** such as one of ghcr.io, comes at the next Monday run without the week ([decision 0148](decisions/0148-an-image-without-a-date-comes-without-a-release-age-and-its-new-digest-in-a-branch-of-its-own.md)). The new digest of a tag that stays comes in a pull request of its own, *update the digests of …*.
+
+**What to do:** when an update is due and still missing, it depends on who runs Renovate, by the answer [`renovate_runner`](reference/questions.md#renovate_runner):
 
 - **`self`, a workflow of the repository:** `.github/workflows/renovate.yml` runs as the release app; a run without the app says in its summary what is missing. *Actions → Renovate → Run workflow* starts one at once, and a pull request that changes the rules or a lock file shows whether Renovate still accepts and reads them.
 - **`mend`, the Mend Renovate app:** install the [Mend Renovate app](https://github.com/apps/renovate) on the repository; it comes at every push.
@@ -261,7 +301,12 @@ Then let `blueprint.py` write the rule of Renovate for it, and commit both files
 python3 .github/blueprint.py advisories --fix
 ```
 
-`.github/renovate-accepted.json5` then has a rule for each such version, which `.github/renovate-blueprint.json5` extends: Renovate makes no update of that version in the lock files of that folder, which only the package that pins it moves. The step *Accepted advisories* of `scripts/check.sh` fails while the rules and the `osv-scanner.toml` files disagree, and when OSV-Scanner couldn't use a file: it ignores a whole file with a key that it doesn't know. After `effectiveUntil`, OSV-Scanner reports the advisories again; once the package that pins the version moves it, delete the entry. Two weeks before the date, the job *dependabot alerts* of the Release workflow, which runs after every push to `main` and every day, warns and opens the issue *An acceptance of advisories in osv-scanner.toml ends soon*, which names the file, the package, the version and the date, also of an `ignoreUntil` of `[[IgnoredVulns]]`: take the update that moves the version, or look at the advisories again and move the date with a reason that still holds. The issue closes by itself once no acceptance ends within two weeks, and `blueprint.py advisories` names such an acceptance as well. An advisory that doesn't affect the project, of a version that an update could move, goes into `[[IgnoredVulns]]` alone, with its `id` and reason, and the OpenVEX document of each release states those of the `osv-scanner.toml` in the root ([decision 0059](decisions/0059-accept-a-pinned-version-and-tell-renovate.md)).
+`.github/renovate-accepted.json5` then has a rule for each such version, which `.github/renovate-blueprint.json5` extends: Renovate makes no update of that version in the lock files of that folder, which only the package that pins it moves ([decision 0059](decisions/0059-accept-a-pinned-version-and-tell-renovate.md)).
+
+- **The check:** the step *Accepted advisories* of `scripts/check.sh` fails while the rules and the `osv-scanner.toml` files disagree, and when OSV-Scanner couldn't use a file: it ignores a whole file with a key that it doesn't know.
+- **The end:** after `effectiveUntil`, OSV-Scanner reports the advisories again. Once the package that pins the version moves it, delete the entry.
+- **The warning before it:** two weeks before the date, the job *dependabot alerts* of the Release workflow opens the issue *An acceptance of advisories in osv-scanner.toml ends soon*, which names the file, the package, the version and the date, also of an `ignoreUntil` of `[[IgnoredVulns]]`. Take the update that moves the version, or look at the advisories again and move the date with a reason that still holds. The issue closes by itself once no acceptance ends within two weeks.
+- **An advisory that doesn't affect the project,** of a version that an update could move, goes into `[[IgnoredVulns]]` alone, with its `id` and reason. The OpenVEX document of each release states those of the `osv-scanner.toml` in the root.
 
 Dependabot doesn't read `osv-scanner.toml` either. After the merge, and every day, the job *dependabot alerts* of the Release workflow closes each Dependabot alert that an entry covers, as a tolerable risk with a comment that starts with *Accepted in* and names the file, the end and the reason; an entry of `[[IgnoredVulns]]` closes the alerts of its advisory once it has `ignoreUntil` and `reason`. It opens them again once the date has passed, the entry is gone or an update moved the version. When the job fails because GitHub refused the token, the app lacks the permission *Dependabot alerts* (read and write), as [your own account](own-account.md#8-the-settings-app-optional) shows ([decision 0086](decisions/0086-accepted-advisories-close-their-dependabot-alerts.md)). To see what it would do:
 
@@ -311,9 +356,20 @@ After a comment that the bot couldn't commit, the summary of its run names what 
 
 **What you see:** a pull request of Renovate's weekly refresh, such as `chore(deps): lock file maintenance` or `chore(deps): refresh pip-compile outputs`, doesn't merge: the check dependency-review fails at its step *Check the age of what the refresh of the lock files brings*, which names each version younger than a week, or each version of `main` that the refresh takes back, or a branch of the refresh begins with `renovate/review-`.
 
-**Why:** the refresh merges by itself only from versions at least a week old, as every other update waits a week after its release ([decision 0137](decisions/0137-the-refresh-of-the-lock-files-merges-by-itself-from-versions-a-week-old.md)). Renovate gives npm `--before=` a week ago, and after Renovate, `python3 .github/blueprint.py locks --refresh` compiles the lock files of pip-compile again from uploads a week old, keeping what `main` pins, and builds each `package-lock.json` again from that of `main`, keeping each package that a `package.json` names, which moves with an update of its own; a version of `main` younger than the week stays as it is, while the other packages keep to the week ([decision 0172](decisions/0172-a-young-version-of-main-stays-in-the-refresh-and-a-refresh-that-takes-one-back-holds.md), [decision 1399](decisions/1399-the-refresh-moves-only-what-no-update-of-its-own-moves.md)). A younger version comes when the project asks for one, such as the fix of a vulnerability of the last days in `package.json`, or when that compile failed, which the pull request shows as an artifact error of Renovate. When npm can't build a `package-lock.json` again, which the log of Renovate's task names, it stays as Renovate refreshed it, with each range resolved anew: when that takes back a young version that `main` got within the range, such as the fix of a vulnerability, the check holds the refresh for as long as it does, also once the version of `main` is a week old, so that it doesn't take the fix back. A `package.json` from which the refresh only takes out entries of `overrides`, as Renovate does with an override that the refresh made needless ([decision 1112](decisions/1112-renovate-removes-an-override-of-npm-that-an-update-made-needless.md)), passes: the `package-lock.json` beside it shows each version that npm takes without them, and the step dates those; any other change of a `package.json` holds the refresh ([decision 1297](decisions/1297-a-refresh-that-takes-out-a-needless-override-of-npm-passes-the-check-of-its-age.md)). Composer can't keep to that age, and its authors set its dates, so its refresh merges by itself on `renovate/composer-lock-file-maintenance` with versions of any age: the step names each of them as a version that nothing dates and lets it pass ([decision 0174](decisions/0174-the-refresh-of-composer-merges-by-itself-with-versions-of-any-age.md)). After Renovate, `locks --refresh` builds each `composer.lock` again from that of `main` as well, keeping each package that `composer.json` names, such as Psalm, which moves with an update of its own ([decision 1399](decisions/1399-the-refresh-moves-only-what-no-update-of-its-own-moves.md)). The refresh of pip-compile under the Mend Renovate app, which runs no command of the blueprint, waits for you on `renovate/review-lock-file-maintenance`.
+**Why:** the refresh merges by itself only from versions at least a week old, as every other update waits a week after its release ([decision 0137](decisions/0137-the-refresh-of-the-lock-files-merges-by-itself-from-versions-a-week-old.md)). For the lock files of npm and pip-compile, `python3 .github/blueprint.py locks --refresh` keeps to that after Renovate, and leaves a version of `main` that is younger than the week as it is. The refresh waits when:
 
-**What to do:** nothing. The step's notice *When the refresh may pass* names the minute from which each version that it names is a week old, and the nightly look of the bot-health bot then ticks the box for a rebase of the pull request: Renovate builds the refresh anew from `main`, from the versions a week old by then, which keep a version of `main` that it took back, and every check judges it again. The look ticks the box as well once `main` has moved on since a build at least 20 hours old, also for a file whose versions the step can't date, so at most once a day, and never while a check of the head still runs ([decision 1398](decisions/1398-the-bot-health-bot-asks-for-a-new-build-of-a-refresh-that-only-its-age-held.md)). To be quicker, tick the box yourself; running the check again helps only a young version that the refresh adds, never a version of `main` that it takes back. A refresh on `renovate/review-…` waits for your review: merge it when its versions are fine. A lock file whose versions the check can't date, such as a `yarn.lock`, gets a rule in `.github/renovate.json5` that lets its refresh wait, by the name of the file, as `yarn.lock` belongs to Renovate's manager `npm` like `package-lock.json`:
+- **It brings a younger version.** The project asks for one, such as the fix of a vulnerability of the last days in `package.json`, or the compile of `locks --refresh` failed, which the pull request shows as an artifact error of Renovate.
+- **It takes back a young version of `main`,** such as the fix of a vulnerability, because npm couldn't build the `package-lock.json` again, which the log of Renovate's task names. The check holds the refresh for as long as it does, so that it doesn't take the fix back ([decision 0172](decisions/0172-a-young-version-of-main-stays-in-the-refresh-and-a-refresh-that-takes-one-back-holds.md)).
+- **It changes a `package.json`,** other than taking out entries of `overrides` that it made needless ([decision 1297](decisions/1297-a-refresh-that-takes-out-a-needless-override-of-npm-passes-the-check-of-its-age.md)).
+- **It is one that waits for you:** that of pip-compile under the Mend Renovate app, which runs no command of the blueprint, and that of any other package manager, on a branch such as `renovate/review-lock-file-maintenance`.
+
+The refresh of Composer never waits for the age: nothing dates its versions, so the step names each one and lets it pass ([decision 0174](decisions/0174-the-refresh-of-composer-merges-by-itself-with-versions-of-any-age.md)). A package that `package.json` or `composer.json` names itself moves with an update of its own, not with the refresh ([decision 1399](decisions/1399-the-refresh-moves-only-what-no-update-of-its-own-moves.md)).
+
+**What to do:** nothing, for a refresh that only its age holds. The step's notice *When the refresh may pass* names the minute from which each version is a week old, and the nightly look of the bot-health bot then ticks the box for a rebase of the pull request, at most once a day: Renovate builds the refresh anew from `main`, and every check judges it again ([decision 1398](decisions/1398-the-bot-health-bot-asks-for-a-new-build-of-a-refresh-that-only-its-age-held.md)).
+
+- **To be quicker,** tick the box yourself. Running the check again helps only a young version that the refresh adds, never a version of `main` that it takes back.
+- **A refresh on `renovate/review-…`** waits for your review: merge it when its versions are fine.
+- **A lock file whose versions the check can't date,** such as a `yarn.lock`, gets a rule in `.github/renovate.json5` that lets its refresh wait, by the name of the file, as `yarn.lock` belongs to Renovate's manager `npm` like `package-lock.json`:
 
 ```json5
 {

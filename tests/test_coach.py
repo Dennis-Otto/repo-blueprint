@@ -1784,7 +1784,7 @@ def test_a_variant_keeps_its_own_explanation_with_the_step() -> None:
     # The project that the variant made stopped at the step; the fix is in the
     # template, as the explanation of the variant says, not in this repository.
     assert "It stopped at the step **Ruff** of `scripts/check.sh`." in part
-    assert "python -m pytest tests/test_template.py" in part
+    assert "python -m pytest tests/test_template" in part
     assert "ruff format ." not in part
     assert "Then run every check on your machine" not in part
 

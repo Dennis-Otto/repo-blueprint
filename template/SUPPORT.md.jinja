@@ -5,10 +5,12 @@
 | Report a reproducible bug | a [bug report](https://github.com/{= owner =}/{= project_slug =}/issues/new?template=bug_report.yml) |
 | Suggest a feature | a [feature request](https://github.com/{= owner =}/{= project_slug =}/issues/new?template=feature_request.yml) |[% if discussions %]
 | Ask a question or share an idea | the [discussions](https://github.com/{= owner =}/{= project_slug =}/discussions) |
-| Hear of every new release | the [announcements](https://github.com/{= owner =}/{= project_slug =}/discussions/categories/announcements), or *Watch* → *Custom* → *Releases* |[% endif %]
+| Hear of every new release | the [announcements](https://github.com/{= owner =}/{= project_slug =}/discussions/categories/announcements), or *Watch* → *Custom* → *Releases* |[% else %]
+| Ask a question | the form for [questions](https://github.com/{= owner =}/{= project_slug =}/issues/new?template=question.yml) |
+| Hear of every new release | *Watch* → *Custom* → *Releases* on the page of the repository |[% endif %]
 | Report a vulnerability | privately, as described in [SECURITY.md](SECURITY.md) |
 
-Please read the [README](README.md) first. For bugs, include [% if project_type == 'nextcloud-app' %]the app version, the Nextcloud version, relevant sanitized logs, the expected behavior[% elif project_type == 'github-action' %]the release, the workflow run[% elif project_type == 'home-assistant' %]the integration version, the Home Assistant version[% else %]the release, the set-up[% endif %] and the steps to reproduce.
+Please read the [README](README.md) first. For bugs, include [% if project_type == 'nextcloud-app' %]the app version, the Nextcloud version, relevant sanitized logs, the expected behavior[% elif project_type == 'github-action' %]the release, the workflow run[% elif project_type == 'home-assistant' %]the integration version, the Home Assistant version[% elif project_type == 'chrome-extension' %]the release, the browser and its version[% elif project_type == 'electron-app' %]the release, the system and its version[% else %]the release, the set-up[% endif %] and the steps to reproduce.
 
 English and German are both welcome. This community project has no guaranteed response times and offers no private operational support.
 

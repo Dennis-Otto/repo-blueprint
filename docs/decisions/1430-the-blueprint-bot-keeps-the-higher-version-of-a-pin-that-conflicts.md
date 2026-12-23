@@ -28,7 +28,13 @@ Option 3. After `copier update`, `resolve_pins` of `blueprint/update.py` looks a
 - an action pinned to a commit, `uses: owner/repo[/path]@<sha> # v1.2.3`, also without the `v`, as `shivammathur/setup-php` writes its version;
 - an image pinned to its digest, with its version as its tag, `name:v1.2.3[-suffix]@sha256:<digest>`, or such a version alone behind a key, as `renovate-version: 45.47.0@sha256:<digest>`.
 
-Everything but the version and the commit or digest must be the same on both lines of a pin, the indentation, the key and the suffix of the tag too. The versions compare as numbers, part by part, so 4.39.10 comes after 4.39.9, and the line with the higher one stays. Most hunks are one line on each side; `git merge-file`, which Copier runs, joins two conflicts fewer than three lines apart into one, such as the pins of Harden-Runner and of the checkout at the start of a job, with the lines between them on both sides, and such a hunk resolves pin by pin. A hunk with a pin whose versions are equal, as two commits of v4.39.7 or v4 against v4.0.0, a version that can't be read, as `main` or the tag `ubuntu-24.04`, more on a line than the pin, or any other line that differs stays a conflict, as before. The bot names each resolved pin in the description of the pull request, under *Pins kept at the higher version*, in its log and in the summary of its job, as `file: action v4.39.7 (repository) vs v4.39.6 (blueprint) -> kept v4.39.7`, and an update with no conflict left merges itself.
+Everything but the version and the commit or digest must be the same on both lines of a pin, the indentation, the key and the suffix of the tag too. The versions compare as numbers, part by part, so 4.39.10 comes after 4.39.9, and the line with the higher one stays.
+
+Most hunks are one line on each side; `git merge-file`, which Copier runs, joins two conflicts fewer than three lines apart into one, such as the pins of Harden-Runner and of the checkout at the start of a job, with the lines between them on both sides, and such a hunk resolves pin by pin.
+
+A hunk with a pin whose versions are equal, as two commits of v4.39.7 or v4 against v4.0.0, a version that can't be read, as `main` or the tag `ubuntu-24.04`, more on a line than the pin, or any other line that differs stays a conflict, as before.
+
+The bot names each resolved pin in the description of the pull request, under *Pins kept at the higher version*, in its log and in the summary of its job, as `file: action v4.39.7 (repository) vs v4.39.6 (blueprint) -> kept v4.39.7`, and an update with no conflict left merges itself.
 
 Downstream updates each repository with the same function, so a conflict of a pin fails neither the update there nor the check *downstream gate*, and the checks of each repository run on the file with the higher version, as its update pull request will have it.
 

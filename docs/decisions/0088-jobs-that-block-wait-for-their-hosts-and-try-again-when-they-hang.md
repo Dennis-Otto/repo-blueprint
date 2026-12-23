@@ -1,6 +1,6 @@
 # Jobs that block wait for their hosts, and try again when they hang
 
-- Status: accepted, amended by [0123](0123-harden-runner-v2-22-4-and-a-job-with-sudo-takes-githubs-dns-experiment-away.md), with which every workflow takes Harden-Runner v2.22.4 and a job that blocks and keeps sudo takes GitHub's DNS experiment away itself, and by [0124](0124-the-wait-asks-each-host-on-its-own-port-and-a-project-limits-its-render.md), with which the wait asks each host on its own port, and by [0134](0134-a-job-stops-when-harden-runner-doesnt-block.md), with which a job that blocks stops when Harden-Runner has no agent that blocks
+- Status: accepted, amended by [0123](0123-harden-runner-v2-22-4-and-a-job-with-sudo-takes-githubs-dns-experiment-away.md), with which every workflow takes Harden-Runner v2.22.4 (v2.24.0 at least since [1279](1279-every-workflow-pins-harden-runner-v2-24-0-at-least.md)) and a job that blocks and keeps sudo takes GitHub's DNS experiment away itself, and by [0124](0124-the-wait-asks-each-host-on-its-own-port-and-a-project-limits-its-render.md), with which the wait asks each host on its own port, and by [0134](0134-a-job-stops-when-harden-runner-doesnt-block.md), with which a job that blocks stops when Harden-Runner has no agent that blocks, and by [1096](1096-the-flaky-test-bot-reports-only-a-failure-of-the-code.md), with which the flaky-test bot reports a job that hung after its work only when that comes back for the third time in 7 days
 - Date: 2026-10-31
 
 ## Context
@@ -45,6 +45,6 @@ A job that blocks takes a moment longer, less than a second when nothing is wron
 
 ### The way to audit and back
 
-To audit: set `egress-policy: audit` and name the step *Record the network traffic of the job* in every job that blocks, without its `allowed-endpoints` and `disable-sudo-and-containers`, remove the warm-up and the wait for Docker of those jobs, add each job to `AUDITED_PRIVILEGED_JOBS` of `tests/test_template.py` with a link to this decision as its reason, and say so in `SECURITY.md`, `template/SECURITY.md.jinja` and `docs/security.md`. The hosts stay in the history of the files.
+To audit: set `egress-policy: audit` and name the step *Record the network traffic of the job* in every job that blocks, without its `allowed-endpoints` and `disable-sudo-and-containers`, remove the warm-up and the wait for Docker of those jobs, name each job with a link to this decision as its reason in the list of `SECURITY.md` and `template/SECURITY.md.jinja`, which the tests read since [decision 0130](0130-jobs-that-reach-any-host-hold-no-token-that-writes.md) in place of `AUDITED_PRIVILEGED_JOBS` of `tests/test_template.py`, and say so in `docs/security.md`. The hosts stay in the history of the files.
 
 Back to block, once [#708](https://github.com/step-security/harden-runner/issues/708) is closed and a run on `westus2` shows no dropped address: revert that pull request. The warm-up can go on its own, with its test, once the jobs of a release have passed a month without a warning of it.

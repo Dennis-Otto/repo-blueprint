@@ -1,6 +1,6 @@
 """Tests of the upstream bot of a Nextcloud app, upstream.yml, which raises max-version
 to a new major version of Nextcloud: its step runs in bash, as GitHub runs it, with the
-one fake gh, tests/fake_gh.py. Its dry run has its test in tests/test_template.py, next to
+one fake gh, tests/fake_gh.py. Its dry run has its test in tests/test_template/, next to
 the project that it changes there."""
 
 from __future__ import annotations

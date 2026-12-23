@@ -1194,7 +1194,7 @@ def test_the_guard_refuses_what_is_no_text_too_large_or_no_plain_file() -> None:
 
 def test_the_guard_takes_a_fix_of_the_largest_file_of_tests() -> None:
     # An update of a tool of the blueprint often fails in this file.
-    largest = max((ROOT / "tests").glob("*.py"), key=lambda path: path.stat().st_size)
+    largest = max((ROOT / "tests").rglob("*.py"), key=lambda path: path.stat().st_size)
 
     assert largest.stat().st_size * 2 < MOST_BYTES
 

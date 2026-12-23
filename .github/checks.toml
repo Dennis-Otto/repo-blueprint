@@ -902,7 +902,7 @@ why = """Every repository made from the blueprint must pass its own checks from 
 commit."""
 fix = """The log of the check shows the step that failed in the project of that kind.
 The tests of the template make every kind of project:"""
-commands = ["python -m pytest tests/test_template.py"]
+commands = ["python -m pytest tests/test_template"]
 docs = "CONTRIBUTING.md#tests"
 autofix = """A kind of project that fails its checks needs a fix of the template."""
 
@@ -924,7 +924,7 @@ the template; for a file of the project, which an update keeps, add a migration 
 path to `MOVED` of `blueprint/migrate.py`, with its successor or `None`, as the
 troubleshooting page says under "A release moves a file of the project" (decision 1051).
 The tests of the template update a project of every kind as well:"""
-commands = ["python -m pytest tests/test_template.py"]
+commands = ["python -m pytest tests/test_template"]
 docs = "CONTRIBUTING.md#tests"
 autofix = """An update that conflicts or fails needs a fix of the template."""
 
@@ -943,7 +943,7 @@ fails there holds it up."""
 fix = """Read the log of the check: it shows the conflict or the step that failed. Fix
 the template for these answers. The tests of the template render every file of
 `tests/answers/`:"""
-commands = ["python -m pytest tests/test_template.py -k answers"]
+commands = ["python -m pytest tests/test_template -k answers"]
 docs = "CONTRIBUTING.md#tests"
 autofix = """An update that conflicts or fails needs a fix of the template."""
 

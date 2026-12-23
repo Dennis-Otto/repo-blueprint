@@ -1,6 +1,6 @@
 # Every workflow pins Harden-Runner v2.24.0 at least, and a stop names the host that failed at both resolvers
 
-- Status: accepted, amends [0171](0171-a-job-that-one-failed-lookup-stopped-says-so.md)
+- Status: accepted, amends [0088](0088-jobs-that-block-wait-for-their-hosts-and-try-again-when-they-hang.md), [0123](0123-harden-runner-v2-22-4-and-a-job-with-sudo-takes-githubs-dns-experiment-away.md) and [0171](0171-a-job-that-one-failed-lookup-stopped-says-so.md)
 - Date: 2026-12-12
 
 ## Context

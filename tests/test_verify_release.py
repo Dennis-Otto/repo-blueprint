@@ -4,7 +4,7 @@ real release is verified. Its step runs in bash, as GitHub runs it, with the one
 tests/fake_gh.py, against a table of releases: a complete one, one that lacks an asset,
 one with a wrong checksum or signature, and one that is still a draft. Each case checks
 the exit code, the annotation and the job summary. The delivery to HACS has its own
-table in tests/test_template.py, next to the build of its zip."""
+table in tests/test_template/, next to the build of its zip."""
 
 from __future__ import annotations
 
@@ -63,6 +63,7 @@ GITSIGN_DOWNLOAD = (
     )
     + r"\S+/gitsign --clobber"
 )
+SERVER_ERROR = "gh: Server Error (HTTP 502)\n"
 GITHUB_504 = (
     "HTTP 504: Gateway Timeout"
     " (https://api.github.com/repos/sigstore/gitsign/releases/assets/1)\n"
@@ -553,6 +554,11 @@ PROBLEMS: dict[str, tuple[dict[str, Any], str]] = {
         },
         f"Its commit {COMMIT} is not signed.",
     ),
+    # No verdict on the signature: GitHub gave none in three tries.
+    "a commit whose signature GitHub doesn't tell": (
+        {"answers": [exact(SIGNED_COMMIT, code=1, err=SERVER_ERROR)]},
+        f"GitHub doesn't say whether the commit {COMMIT} is signed.",
+    ),
     "a tag without a commit": (
         {"answers": [exact(f"api repos/o/r/commits/{TAG} --jq .sha", code=1)]},
         f"GitHub doesn't show the commit of the tag {TAG}.",
@@ -957,7 +963,7 @@ def test_every_delivery_of_the_step_has_a_case_that_passes_and_one_that_fails() 
     assert "pypi" in deliveries
     for table in (PASSES, PROBLEMS):
         tested = {change.get("publish_to") for change, _ in table.values()}
-        # HACS has its cases in tests/test_template.py, with the build of its zip.
+        # HACS has its cases in tests/test_template/, with the build of its zip.
         assert tested - {None} == deliveries - {"hacs"}
 
 
@@ -1037,6 +1043,47 @@ def test_a_repository_without_a_release_has_nothing_to_verify(tmp_path: Path) ->
     assert "The repository has no release yet.\n" in done.stdout
     assert done.summary == "The repository has no release yet.\n"
     assert len(done.commands) == 1
+
+
+@WITH_JQ
+def test_an_outage_is_no_repository_without_a_release(tmp_path: Path) -> None:
+    # An error of GitHub counted as no release: the weekly run passed, and nothing was
+    # verified.
+    done = verify(
+        tmp_path,
+        named=False,
+        answers=[Answer(r"release view --json tagName .*", page=502)],
+    )
+
+    assert done.returncode == 1
+    assert (
+        "::error::GitHub didn't name the latest release in three tries, so it isn't"
+        " verified. Run the check again once GitHub works.\n"
+    ) in done.stdout
+    assert "no release yet" not in done.stdout + done.summary
+    assert done.stubbed == ["sleep 10", "sleep 20", "sleep 0"]
+
+
+@WITH_JQ
+@pytest.mark.parametrize(
+    "call",
+    [
+        f"api repos/o/r/releases/tags/{TAG}",
+        f"api repos/o/r/commits/{TAG} --jq .sha",
+        SIGNED_COMMIT,
+        MAJOR_TAG,
+    ],
+)
+def test_a_moment_in_which_github_fails_is_no_problem_of_the_release(
+    tmp_path: Path, call: str
+) -> None:
+    # The body of the error, which gh prints as well, never gets into an answer.
+    failed = Answer(re.escape(call), err=SERVER_ERROR, code=1, once=True)
+    done = verify(tmp_path, **{**ACTION, "answers": [failed, *ACTION["answers"]]})
+
+    assert_verified(done)
+    assert "sleep 10" in done.stubbed
+    assert len(done.called(f"{re.escape(call)}$")) == 2
 
 
 @WITH_JQ

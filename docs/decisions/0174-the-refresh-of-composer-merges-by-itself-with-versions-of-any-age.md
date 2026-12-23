@@ -1,6 +1,6 @@
 # The refresh of Composer merges by itself, with versions of any age
 
-- Status: accepted, amended by [1399](1399-the-refresh-moves-only-what-no-update-of-its-own-moves.md), with which the refresh of Composer keeps each package that an update of its own moves as `main` has it
+- Status: accepted, amends [0012](0012-lock-refresh-waits-for-the-maintainer.md), [0137](0137-the-refresh-of-the-lock-files-merges-by-itself-from-versions-a-week-old.md) and [0150](0150-a-major-update-merges-by-itself-once-every-check-passes.md), amended by [1399](1399-the-refresh-moves-only-what-no-update-of-its-own-moves.md), with which the refresh of Composer keeps each package that an update of its own moves as `main` has it
 - Date: 2026-11-17
 
 ## Context

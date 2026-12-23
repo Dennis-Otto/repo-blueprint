@@ -1,6 +1,6 @@
 # The empty commit of a refresh with nothing to bring needs nothing
 
-- Status: accepted, amends [0019](0019-a-failing-bot-keeps-one-issue-open.md) and [0137](0137-the-refresh-of-the-lock-files-merges-by-itself-from-versions-a-week-old.md)
+- Status: accepted, amends [0019](0019-a-failing-bot-keeps-one-issue-open.md) and [0137](0137-the-refresh-of-the-lock-files-merges-by-itself-from-versions-a-week-old.md), amended by [1399](1399-the-refresh-moves-only-what-no-update-of-its-own-moves.md), with which `locks --refresh` builds the refresh of npm and of Composer as well, whose empty commit needs nothing either since release 1.33.0
 - Date: 2026-11-23
 
 ## Context

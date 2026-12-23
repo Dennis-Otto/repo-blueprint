@@ -4562,6 +4562,24 @@ def test_only_an_error_of_github_means_that_it_is_unavailable(
     assert GitHubError(status, message).unavailable is unavailable
 
 
+@pytest.mark.parametrize(
+    ("status", "message", "used_up"),
+    [
+        (403, "API rate limit exceeded for installation ID 1.", True),
+        (429, "You have exceeded a secondary rate limit.", True),
+        # A query of GraphQL and a command of gh name no status.
+        (0, "GraphQL: API rate limit already exceeded for user ID 1.", True),
+        (403, "Resource not accessible by integration", False),
+        (0, "gh: not logged in", False),
+        (404, "no rate limit here", False),
+    ],
+)
+def test_a_rate_limit_is_known_by_its_words(
+    status: int, message: str, used_up: bool
+) -> None:
+    assert GitHubError(status, message).rate_limited is used_up
+
+
 def test_a_call_that_stalls_ends_as_one_without_an_answer(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -4629,6 +4647,12 @@ def test_a_query_of_graphql_is_asked_again_after_an_error_of_github(
             True,
         ),
         ('Post "https://api.github.com/graphql": EOF', 0, True),
+        # The page of a gateway in place of JSON, as gh pr merge or gh release list name
+        # it, and as the filter of gh api --jq meets it.
+        ('non-200 OK status code: 502 Bad Gateway body: "<html>"', 502, True),
+        ('non-200 OK status code: 401 Unauthorized body: "{}"', 401, False),
+        ("invalid character '<' looking for beginning of value", 0, True),
+        ("unexpected end of JSON input", 0, True),
     ],
 )
 def test_a_command_of_gh_that_fails_names_the_status_of_github(

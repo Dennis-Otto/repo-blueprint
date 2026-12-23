@@ -1,6 +1,6 @@
 # The steps of a website that need no generator are steps of blueprint.py
 
-- Status: accepted, follows up [0146](0146-every-website-moves-to-zensical-before-the-maintenance-of-material-for-mkdocs-ends.md) and [0160](0160-a-trial-build-with-zensical-measures-the-move.md)
+- Status: accepted, amends [0045](0045-every-website-shows-its-automation-written-from-its-workflows.md) and follows up [0146](0146-every-website-moves-to-zensical-before-the-maintenance-of-material-for-mkdocs-ends.md) and [0160](0160-a-trial-build-with-zensical-measures-the-move.md)
 - Date: 2026-11-15
 
 ## Context

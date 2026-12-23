@@ -27,3 +27,5 @@ Option 3.
 ## Consequences
 
 The test base of an integration follows Home Assistant on the day of each release, without waiting for a person to copy its fixtures, and the advisories that a release of Home Assistant fixes leave the tests with its update. Two things behave differently in the tests of an integration: the `hass` of the plugin names `tests/testing_config` as its configuration, without creating it, so a test that writes there takes `hass_tmp_config_dir` for `hass_config_dir`; and its `freezer` moves the clock of the event loop too, so a poll that a coordinator schedules comes due on `freezer.tick`.
+
+Since release 1.28.12, `stacks/home-assistant/osv-scanner.toml` accepts a version again that Home Assistant pins and that no release fixes, such as orjson 3.13.0, each with its reason and its end, and the template takes its rules again.

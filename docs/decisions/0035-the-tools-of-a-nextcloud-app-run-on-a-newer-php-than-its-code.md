@@ -1,6 +1,6 @@
 # The tools of a Nextcloud app run on a newer PHP than its code, which is checked on the oldest
 
-- Status: accepted
+- Status: accepted, amended by [1119](1119-the-tests-of-a-nextcloud-app-run-on-the-newest-and-the-oldest-php.md), with which the workflow *Newest PHP* also runs the tests on the newest and on the oldest PHP
 - Date: 2026-10-18
 
 ## Context
@@ -22,7 +22,7 @@ A Nextcloud app of the blueprint runs on PHP 8.2 and newer, as `<php min-version
 Option 2:
 
 1. The tools run on the PHP of `config.platform.php` in `composer.json`, `8.3.16` for a new app, the oldest PHP 8.3 that Psalm 6 accepts, with PHPUnit 12. The CI and the Variants read that PHP and the oldest PHP of `appinfo/info.xml` from the files of the app, set up the oldest one first and the PHP of the tools last, so that `php` runs the tools, and set up only one when both are the same. An app made before keeps its tools on PHP 8.2 until its own `composer.json` moves them.
-2. The new step *Oldest PHP* of `scripts/check.sh` parses what the app ships, `appinfo/`, `lib/` and `templates/`, with that PHP, as `php8.2` or the like, and runs `composer check-platform-reqs --lock --no-dev` with it, so that a package of the run time that needs a newer PHP fails as well. The CI fails without that PHP; on a computer without it, the step says that the CI checks it. Psalm checks the code for PHP 8.2, as `phpVersion` of `psalm.xml` says, so a function or class of a newer PHP fails there.
+2. The new step *Oldest PHP* of `scripts/check.sh` parses what the app ships, `appinfo/`, `lib/` and `templates/`, with that PHP, as `php8.2` or the like, and runs `composer check-platform-reqs --lock --no-dev` with it, so that a package of the run time that needs a newer PHP fails as well. The CI fails without that PHP; on a computer without it, the step says that the CI checks it. Psalm checks the code for the lowest PHP that `composer.json` requires, so a function or class of a newer PHP fails there. (At first `phpVersion` of `psalm.xml` named it, PHP 8.2 for every app, also for one whose oldest PHP was newer.)
 3. Renovate filters the Composer packages by PHP 8.3, proposes each major version in a pull request of its own, `separateMultipleMajor`, so that one that needs a newer PHP holds back none that the app can take, and holds PHPUnit below 13 until the tools run on PHP 8.4.
 4. `phpunit.xml` runs the tests in a new random order each time, each after the tests that it depends on (`executionOrder="depends,random"`, `resolveDependencies="true"`), and fails a test that prints (`beStrictAboutOutputDuringTests`) or that uses what PHPUnit deprecates (`failOnPhpunitDeprecation`): attributes that PHPUnit 10.5, 11.5, 12 and 13 all know, so that the file of the blueprint fits every app, whichever major version its `composer.json` installs.
 

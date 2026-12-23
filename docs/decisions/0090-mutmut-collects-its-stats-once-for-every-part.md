@@ -1,6 +1,6 @@
 # mutmut collects its stats once for every part, and a pull request tries a sample
 
-- Status: accepted
+- Status: accepted, amended by [1167](1167-every-pull-request-generates-the-mutants-of-the-python-that-it-changes.md), with which every pull request also generates the mutants of the Python that it changes, and fails where they aren't valid Python
 - Date: 2026-10-25
 
 ## Context

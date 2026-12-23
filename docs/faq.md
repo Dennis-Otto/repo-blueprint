@@ -6,6 +6,27 @@ description: "Answers to the common questions about Repo Blueprint: your own acc
 
 The questions that come up most when a repository takes the blueprint. What to do when something doesn't work is on the page [Troubleshooting](troubleshooting.md), every question of Copier and every variable and secret in the [reference](reference/questions.md).
 
+## Is the blueprint for my one small project?
+
+Yes, when you want its tests, its releases and its updates to look after themselves: a repository of the blueprint is made for one maintainer with little time. You answer a few questions, run one command, confirm one page for the app that your bots act as, and from then on you review and merge pull requests, as [the walkthrough](own-account.md) shows. You need to know none of the tools before.
+
+- **What you see:** more than 30 workflows in the tab *Actions*, and pull requests of bots, most of which merge themselves once their checks pass.
+- **What it costs:** nothing for a public repository. A [private one](#can-a-repository-be-private-and-what-does-it-cost) uses the minutes of your plan, and on GitHub Free it lacks a good part.
+- **What it asks of you:** changes as pull requests, also your own, and commits that are [signed](troubleshooting.md#a-commit-has-no-verified-signature). Your code stays yours, every file can be changed, and [you can leave](#how-do-i-leave-the-blueprint) by deleting one file.
+
+No, when you want a copy of a few files and nothing after it, or no app of your own: [the comparison](compare.md#where-another-tool-fits-better) says which tool fits better.
+
+## What do the words mean?
+
+- **Copier** makes a new repository from a template and asks you the questions of it. Later it merges the changes of the template into your files.
+- **The release app** is a GitHub App that belongs to you alone. Your bots act as it, because the token of a workflow may not do what they need ([why](#why-do-the-bots-need-a-release-app)).
+- **Renovate** looks for new versions of your dependencies and opens a pull request for each.
+- **A ruleset** is GitHub's rule for a branch or a tag, such as *only pull requests whose checks pass reach `main`*.
+- **An environment** is where GitHub keeps a secret for the few jobs that may use it.
+- **An SBOM** lists everything that a release contains, with its versions, so that a scanner can tell whether a known vulnerability is in it. An **OpenVEX** document says which of these findings don't affect the release, and why.
+- **Provenance** is a signed statement of which workflow built a file, and from which commit. **SLSA Build Level 3** asks that this build runs on its own, where nothing else can reach its signature.
+- **A fragment** is a small file in `changelog.d/` with the changelog entry of one pull request.
+
 ## Does the blueprint work for my own account or organization?
 
 Yes, for every account and organization on GitHub. A repository made from it names nothing of the blueprint's owner but the links to the blueprint, and every bot acts as an app of yours. You bring two things: a **release app**, once for all of your repositories, which the checklist helps you register, and **your defaults** in Copier's settings file, so that each new repository asks only what is new. Renovate runs in a workflow of each repository or as the Mend Renovate app, by the answer [`renovate_runner`](reference/questions.md#renovate_runner). The page [Your own account](own-account.md) walks through every step, from the copy to a checklist without a cross.
@@ -39,7 +60,11 @@ In a repository of the release app of the blueprint's owner, within minutes: the
 
 ## Can a repository be private, and what does it cost?
 
-Yes: `python3 .github/blueprint.py create --private` creates a private repository. Public repositories run GitHub Actions for free. A private one on GitHub Free has 2,000 minutes a month, and GitHub rounds every job up to a whole minute. The schedules of a project, and the runs that they start, come to about 20 runs a day, about 600 a month; the checks of the pull requests cost more, which is why the blueprint runs a check only where it can change a result and keeps the jobs few (decisions [0009](decisions/0009-run-a-check-only-where-it-can-change-a-result.md) and [0027](decisions/0027-few-jobs-that-each-run-several-checks.md)).
+Yes: `python3 .github/blueprint.py create --private` creates a private repository. Public repositories run GitHub Actions for free. A private one on GitHub Free has 2,000 minutes a month, and GitHub rounds every job up to a whole minute:
+
+- **The schedules** and the runs that they start come to about 20 runs a day, about 600 a month.
+- **Renovate as a workflow of the repository** (`renovate_runner` is `self`) is due twelve times a day, one to two minutes each time, with a short run of the bot-health bot after it: up to about 1,000 minutes a month more, though GitHub starts only a part of them. Answer `mend` for a private repository on GitHub Free: the [Mend Renovate app](https://github.com/apps/renovate) uses none of your minutes.
+- **The checks of the pull requests** cost more than the schedules, which is why the blueprint runs a check only where it can change a result and keeps the jobs few (decisions [0009](decisions/0009-run-a-check-only-where-it-can-change-a-result.md) and [0027](decisions/0027-few-jobs-that-each-run-several-checks.md)).
 
 Some of what the blueprint turns on is free only for public repositories, and the blueprint makes do without it ([decision 0082](decisions/0082-a-private-repository-passes-its-checks-without-what-its-plan-lacks.md)):
 
@@ -72,7 +97,22 @@ Every file, and each change survives the updates:
 - **The files of the project,** such as the README, the changelog, the code, the tests, the manifests and the pages of the website, are never overwritten by an update, and one that you delete, such as a file of the sample code, stays deleted. The [reference](reference/questions.md#the-files-of-a-project) lists their patterns, from `_skip_if_exists` of `copier.yml`.
 - **The files of the blueprint,** such as the workflows and `scripts/check.sh`, take the changes of each update: `copier update` merges them with the changes of the repository, line by line, and marks a conflict only where both changed the same lines.
 
-So that updates rarely conflict, a project adds its own beside the blueprint's files rather than in them: its settings in `.github/repository.project.toml`, its checks in `scripts/check-project.sh` and `scripts/check-site.sh`, their explanations in `.github/checks.project.toml`, its notes for coding agents in `.github/agents.project.md`, its own answers of OpenSSF Best Practices in `.github/bestpractices.project.toml`, never in `.bestpractices.json`, the hosts and the files of its issue assistant in `.github/issue-assistant/config.project.toml`, its text about its requirements for changes, its checks, its website and its releases between the two marked lines of its part at the end of `## Requirements for changes`, in `## Checks`, at the end of `## Website` and in `## Releases` in `CONTRIBUTING.md`, its text about its support and its issues between those below the first paragraphs and above the list of `SUPPORT.md`, its text about its security and its decisions between those of `SECURITY.md` and `GOVERNANCE.md`, the files that only it ignores between those of `.gitignore`, all of which an update keeps, a finding of zizmor that it accepts at the line of its workflow with `# zizmor: ignore[<audit>]` and the reason, never in `.github/zizmor.yml`, and workflows in files of their own. A fix that every repository needs belongs in the blueprint, whose next release brings it to all of them.
+So that updates rarely conflict, a project adds its own beside the blueprint's files rather than in them. Every update keeps these places:
+
+- **Settings:** `.github/repository.project.toml`.
+- **Checks:** `scripts/check-project.sh`, and for the built website `scripts/check-site.sh`; their explanations in `.github/checks.project.toml`.
+- **Workflows:** files of their own in `.github/workflows/`.
+- **Notes for coding agents:** `.github/agents.project.md`.
+- **Hosts and files of the issue assistant:** `.github/issue-assistant/config.project.toml`.
+- **Answers of OpenSSF Best Practices:** `.github/bestpractices.project.toml`, never `.bestpractices.json`.
+- **Your words in a page of the blueprint,** between the two marked lines of a part of it:
+  - your requirements, checks, website and releases at the end of `## Requirements for changes`, in `## Checks`, at the end of `## Website` and in `## Releases` in `CONTRIBUTING.md`
+  - your support and your issues below the first paragraphs and above the list of `SUPPORT.md`
+  - your security in `SECURITY.md` and your decisions in `GOVERNANCE.md`
+- **Files that only you ignore:** between the two marked lines of `.gitignore`.
+- **A finding of zizmor that you accept:** at the line of its workflow, with `# zizmor: ignore[<audit>]` and the reason, never in `.github/zizmor.yml`.
+
+[What belongs to a project](features/updates.md#what-belongs-to-a-project) says more about each. A fix that every repository needs belongs in the blueprint, whose next release brings it to all of them.
 
 A pull request hears about this when it happens. The check *lint* annotates each changed file of the blueprint, as `.github/blueprint/owned.txt` lists them, and the report of the PR coach names them with the places above, links a new issue in the blueprint filled in with the files and adds the label `blueprint-file`. It stays a notice and fails nothing, since such a change can be right; set the repository variable [`BLUEPRINT_OWNERSHIP`](reference/variables.md#blueprint_ownership) to `fail` to make it a failure. The update of the blueprint and the pull requests of the other bots get no notice.
 

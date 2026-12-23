@@ -1,13 +1,13 @@
 # An outage of GitHub starts no failure of a bot
 
-- Status: accepted, amends [0036](0036-a-request-to-github-tries-once-more-and-a-refused-write-fails.md) and follows up [0133](0133-the-downloads-of-the-workflows-go-through-the-api.md) and [0134](0134-a-job-stops-when-harden-runner-doesnt-block.md)
+- Status: accepted, amends [0036](0036-a-request-to-github-tries-once-more-and-a-refused-write-fails.md) and follows up [0133](0133-the-downloads-of-the-workflows-go-through-the-api.md) and [0134](0134-a-job-stops-when-harden-runner-doesnt-block.md), amended by [1096](1096-the-flaky-test-bot-reports-only-a-failure-of-the-code.md), with which the flaky-test bot reports a failure outside the code only when it comes back for the third time in 7 days, and by [1110](1110-a-website-is-published-only-with-its-provenance.md), with which a publication of the website that GitHub Pages or Sigstore failed runs once more; followed up by [0155](0155-the-bots-in-bash-sit-out-an-outage-of-github-too.md), with which the bots in bash and the token of the branch bot sit out an outage too, and amended by [1471](1471-a-bot-of-the-schedule-that-used-up-its-rate-limit-ends-with-a-notice.md), with which a run of the schedule that used up its rate limit ends with a notice too
 - Date: 2026-11-09
 
 ## Context
 
 On 9 November 2026, from 18:09 to 18:14 UTC, GitHub Actions ended the runs of every repository that follows the blueprint before their first job, with the annotation *Internal server error*, while githubstatus.com still said that all was well. The bots that start on the end of another run, `workflow_run`, started on each of those runs, and GitHub ended most of them the same way. Each failed run mailed the maintainer: over a hundred mails in five minutes, such as *Run failed: Findings* over *All jobs were successful*, and *Run failed: Bot health* over *No jobs were run*.
 
-The runs of those minutes, read back from the API of the eight repositories, show what failed and how. Of 121 failed runs, in four of them, 116 were runs of bots: 46 of *Bot health*, 38 of *After the checks*, 18 of *Update branches*, 10 of *Findings* and 4 of *Issue lifecycle*; the other five were checks of pull requests. Every one of them failed in one of three ways:
+The runs of those minutes, read back from the API of the eight repositories, show what failed and how. Of 121 failed runs, in four of these repositories, 116 were runs of bots: 46 of *Bot health*, 38 of *After the checks*, 18 of *Update branches*, 10 of *Findings* and 4 of *Issue lifecycle*; the other five were checks of pull requests. Every one of them failed in one of three ways:
 
 - **No job at all,** as [run 42672089408](https://github.com/Dennis-Otto/repo-blueprint/actions/runs/42672089408) of *Bot health*: 83 runs.
 - **A job that never started,** without a step, a runner or an annotation, as [run 42672085130](https://github.com/Dennis-Otto/repo-blueprint/actions/runs/42672085130) of *Bot health*: 15 runs.

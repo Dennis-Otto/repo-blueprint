@@ -2,19 +2,31 @@
 
 from __future__ import annotations
 
+import io
 import os
 import re
 import shlex
 import subprocess
-from collections.abc import Sequence
+import urllib.error
+from collections.abc import Callable, Sequence
+from email.message import Message
+from http.client import BadStatusLine
 from pathlib import Path
+from typing import Any
 
 import preflight
 import pytest
 from shared import ROOT, git_environment, without_the_version
 
 from blueprint import bootstrap
-from blueprint.bootstrap import Answer, CreateError, create, doctor
+from blueprint.bootstrap import (
+    Answer,
+    CreateError,
+    Finding,
+    create,
+    doctor,
+    package_finding,
+)
 
 ANSWERS = """\
 # Changes here will be overwritten by Copier; NEVER EDIT MANUALLY
@@ -641,6 +653,176 @@ def test_the_account_that_gh_is_signed_in_as_needs_no_organization(
 )
 def test_only_an_object_of_json_is_an_answer(text: str, data: dict[str, str]) -> None:
     assert bootstrap.body(Answer(True, text)) == data
+
+
+PYPI = "https://pypi.org/pypi/tiny-parser/json"
+NPM = "https://registry.npmjs.org/tiny-queue"
+
+
+def a_package(root: Path, registry: str, manifest: str, text: str) -> None:
+    """The copy is a package whose releases go to the registry."""
+    (root / ".github").mkdir()
+    (root / ".github/repository.toml").write_text(
+        f'[variables]\nPUBLISH_TO = "{registry}"\n', encoding="utf-8"
+    )
+    (root / manifest).write_text(text, encoding="utf-8")
+
+
+def answering(asked: list[str], error: Exception | None = None) -> Callable[..., Any]:
+    """An opener that writes down what it is asked, and has the package or fails."""
+
+    def opener(url: str, timeout: float) -> io.BytesIO:
+        assert timeout == bootstrap.TIMEOUT
+        asked.append(url)
+        if error is not None:
+            raise error
+        return io.BytesIO(b"{}")
+
+    return opener
+
+
+def refused(url: str, code: int) -> urllib.error.HTTPError:
+    return urllib.error.HTTPError(url, code, "Refused", Message(), None)
+
+
+@pytest.mark.parametrize(
+    ("registry", "manifest", "text", "address", "finding"),
+    [
+        (
+            "pypi",
+            "pyproject.toml",
+            '[project]\nname = "tiny-parser"\n',
+            PYPI,
+            Finding(
+                None,
+                "The name tiny-parser is taken on PyPI: "
+                "https://pypi.org/project/tiny-parser/",
+                "unless that package is yours, name this one otherwise in "
+                "pyproject.toml and README.md before the first release, which PyPI "
+                "would refuse",
+            ),
+        ),
+        (
+            "npm",
+            "package.json",
+            '{"name": "tiny-queue"}',
+            NPM,
+            Finding(
+                None,
+                "The name tiny-queue is taken on npm: "
+                "https://www.npmjs.com/package/tiny-queue",
+                "unless that package is yours, name this one otherwise in "
+                "package.json and README.md before the first release, which npm would "
+                "refuse",
+            ),
+        ),
+        (
+            "npm",
+            "package.json",
+            '{"name": "@octo-org/tiny"}',
+            "https://registry.npmjs.org/@octo-org%2Ftiny",
+            Finding(
+                None,
+                "The name @octo-org/tiny is taken on npm: "
+                "https://www.npmjs.com/package/@octo-org/tiny",
+                "unless that package is yours, name this one otherwise in "
+                "package.json and README.md before the first release, which npm would "
+                "refuse",
+            ),
+        ),
+    ],
+)
+def test_a_name_that_the_registry_has_warns_before_the_first_release(
+    root: Path,
+    registry: str,
+    manifest: str,
+    text: str,
+    address: str,
+    finding: Finding,
+) -> None:
+    a_package(root, registry, manifest, text)
+    asked: list[str] = []
+
+    assert package_finding(root, answering(asked)) == finding
+    assert asked == [address]
+
+
+@pytest.mark.parametrize(
+    ("error", "finding"),
+    [
+        (refused(PYPI, 404), Finding(True, "The name tiny-parser is free on PyPI")),
+        (
+            refused(PYPI, 503),
+            Finding(
+                None,
+                "PyPI didn't say whether the name tiny-parser is free there: HTTP 503",
+            ),
+        ),
+        (
+            urllib.error.URLError("no network"),
+            Finding(
+                None,
+                "PyPI didn't say whether the name tiny-parser is free there: "
+                "<urlopen error no network>",
+            ),
+        ),
+        (
+            BadStatusLine("x"),
+            Finding(
+                None, "PyPI didn't say whether the name tiny-parser is free there: x"
+            ),
+        ),
+    ],
+)
+def test_a_registry_that_has_no_package_or_no_answer_stops_nothing(
+    root: Path, error: Exception, finding: Finding
+) -> None:
+    a_package(root, "pypi", "pyproject.toml", '[project]\nname = "tiny-parser"\n')
+
+    assert package_finding(root, answering([], error)) == finding
+
+
+@pytest.mark.parametrize(
+    ("registry", "text"),
+    [
+        # Another delivery, a manifest that names nothing and one that can't be read.
+        ("none", '{"name": "tiny"}'),
+        ("ghcr", '{"name": "tiny"}'),
+        ("npm", "{}"),
+        ("npm", '{"name": 7}'),
+        ("npm", "[]"),
+        ("npm", "{"),
+        ("pypi", '{"name": "tiny"}'),
+    ],
+)
+def test_no_registry_is_asked_without_the_name_of_a_package(
+    root: Path, registry: str, text: str
+) -> None:
+    a_package(root, registry, "package.json", text)
+    asked: list[str] = []
+
+    assert package_finding(root, answering(asked)) is None
+    assert asked == []
+
+
+def test_the_preflight_asks_the_registry_after_github(
+    root: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    a_package(root, "pypi", "pyproject.toml", '[project]\nname = "tiny-parser"\n')
+    asked: list[str] = []
+    monkeypatch.setattr("urllib.request.urlopen", answering(asked))
+
+    # The name may be a package of the same owner, so it stops nothing.
+    assert doctor(root, run=Shell(), python=PYTHON)
+
+    assert asked == [PYPI]
+    shown = capsys.readouterr().out.splitlines()
+    assert shown[: len(SHOWN) + 1] == [
+        *SHOWN,
+        "  · The name tiny-parser is taken on PyPI: "
+        "https://pypi.org/project/tiny-parser/",
+    ]
+    assert shown[-1] == "Nothing stops python3 .github/blueprint.py create."
 
 
 def test_doctor_runs_the_preflight_alone(

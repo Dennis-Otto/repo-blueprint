@@ -1,6 +1,6 @@
 # The bot-health bot asks for a new build of a refresh that only its age held
 
-- Status: accepted, amends [0144](0144-the-bot-health-bot-brings-back-a-pull-request-of-renovate-that-a-merge-by-hand-parked.md)
+- Status: accepted, amends [0144](0144-the-bot-health-bot-brings-back-a-pull-request-of-renovate-that-a-merge-by-hand-parked.md) and [0172](0172-a-young-version-of-main-stays-in-the-refresh-and-a-refresh-that-takes-one-back-holds.md), amended by [1466](1466-a-runner-goes-to-what-can-still-change-a-merge.md), with which the look has every update of Renovate built anew that failed on an older `main`, a refresh that failed for more than its age among them
 - Date: 2026-12-21
 
 ## Context

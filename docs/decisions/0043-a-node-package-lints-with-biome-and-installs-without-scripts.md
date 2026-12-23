@@ -1,6 +1,6 @@
 # A Node package lints and formats with Biome, reports its coverage as LCOV and installs without the scripts of its packages
 
-- Status: accepted
+- Status: accepted, amended by [1420](1420-the-biome-of-a-project-leaves-the-files-of-the-blueprint-to-the-biome-of-the-blueprint.md), with which `biome.jsonc` also leaves out the files of the blueprint outside `.github/`, which the check *lint* checks with the Biome of the blueprint
 - Date: 2026-10-18
 
 ## Context

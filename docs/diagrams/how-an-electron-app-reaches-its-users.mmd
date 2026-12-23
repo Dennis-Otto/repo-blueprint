@@ -10,7 +10,7 @@ flowchart TB
     pr["`*installers* of the release pull request: built on Windows, macOS and Linux, the installed app started on each`"]
     merge["You merge the release pull request"]
     build["`The isolated build builds the installers from the signed tag on each system, with a token that may only read`"]
-    attest["`*release assets*: attests the installers and **latest*.yml** and attaches them to the draft`"]
+    attest["`*release assets*: attests the installers and the files of the updates, such as **latest.yml**, and attaches them to the draft`"]
     verify["Verify the release: an installer of each system, and the files of the updates name them"]
     users["Users install the release; an installed app updates itself from it"]
 

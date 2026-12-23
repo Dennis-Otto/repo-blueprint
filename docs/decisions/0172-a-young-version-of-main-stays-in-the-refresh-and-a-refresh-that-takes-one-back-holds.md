@@ -1,6 +1,6 @@
 # A young version of main stays in the refresh, and a refresh that takes one back holds
 
-- Status: accepted, amended by [1399](1399-the-refresh-moves-only-what-no-update-of-its-own-moves.md), with which a young version of `main` stays in the refresh of npm as well
+- Status: accepted, amends [0137](0137-the-refresh-of-the-lock-files-merges-by-itself-from-versions-a-week-old.md) and [0168](0168-the-packages-of-playwright-come-without-a-release-age-like-its-images.md), amended by [1398](1398-the-bot-health-bot-asks-for-a-new-build-of-a-refresh-that-only-its-age-held.md), with which the bot-health bot asks for the new build of a refresh that only its age holds, before the next Monday, and by [1399](1399-the-refresh-moves-only-what-no-update-of-its-own-moves.md), with which a young version of `main` stays in the refresh of npm as well
 - Date: 2026-11-17
 
 ## Context

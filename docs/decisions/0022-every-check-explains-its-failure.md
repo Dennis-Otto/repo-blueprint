@@ -1,6 +1,6 @@
 # Every check explains its failure, in the check and in one comment
 
-- Status: accepted
+- Status: accepted, amended by [0030](0030-one-report-on-each-pull-request.md), with which the comment also says what the pull request makes, its release, its coverage and its website, and the coverage has no comment of its own
 - Date: 2026-10-13
 
 ## Context

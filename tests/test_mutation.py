@@ -129,7 +129,7 @@ def test_the_tool_follows_the_kind_of_project(
 def test_without_a_configuration_the_plan_mutates_what_the_workflow_does(
     tmp_path: Path, names: list[str], paths: list[str]
 ) -> None:
-    # tests/test_template.py runs the step of the workflow on the same folders.
+    # tests/test_template/ runs the step of the workflow on the same folders.
     assert default_paths(files(tmp_path, dict.fromkeys(names, ""))) == paths
 
 
@@ -397,7 +397,7 @@ def is_the_text_of_the_tool(node: ast.AST) -> bool:
 
 def runs_the_step_of_the_tool(function: ast.FunctionDef) -> bool:
     """Whether the function runs the step "Pages in one column" of scripts/check.sh, which
-    finds the tool itself, and whose text pages_step of test_template.py cuts out.
+    finds the tool itself, and whose text pages_step of tests/test_template/ cuts out.
 
     A test that only reads the text of the step runs no mutant."""
     names = {node.id for node in ast.walk(function) if isinstance(node, ast.Name)}
@@ -595,11 +595,24 @@ def test_a_test_that_runs_a_copy_of_the_code_stays_out_of_the_mutation_tests() -
         "Allow the blueprint's own action and reusable workflows",
     )
 
+    # The tests of the template share their helpers and fixtures, so each of their files
+    # counts with those.
+    folder = root / "tests/test_template"
+    shared = "".join(
+        (folder / name).read_text(encoding="utf-8")
+        for name in ("rendering.py", "conftest.py")
+    )
+    found = sorted((root / "tests").rglob("test_*.py"))
+    assert folder / "test_checks.py" in found
     unmarked = {
         f"{path.relative_to(root).as_posix()}::{name}": "needs @" + UNSAFE
-        for path in sorted((root / "tests").glob("test_*.py"))
+        for path in found
         for name in unmarked_copies(
-            path.read_text(encoding="utf-8"), code, scripts, script
+            (shared if path.parent == folder else "")
+            + path.read_text(encoding="utf-8"),
+            code,
+            scripts,
+            script,
         )
     }
 

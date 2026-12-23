@@ -1,6 +1,6 @@
 # The built website is checked, and every deployment is signed and asked for its pages
 
-- Status: accepted
+- Status: accepted, amended by [0130](0130-jobs-that-reach-any-host-hold-no-token-that-writes.md), with which a job of its own, without a token, asks the published website for its pages, and by [1110](1110-a-website-is-published-only-with-its-provenance.md), with which the website is signed before it is published, and stays as it was when the signature fails
 - Date: 2026-10-18
 
 ## Context

@@ -144,10 +144,10 @@ ABOUT: dict[str, str] = {
     ),
     "BLUEPRINT_OWNERSHIP": (
         "`fail` makes the check *lint* fail on a pull request of a person that changes"
-        " a file of the blueprint outside the marked lines of the parts of the project"
-        " in `CONTRIBUTING.md` and `SUPPORT.md`, where it leaves a notice with any other"
-        " value or none. The report of the PR coach says where the change belongs"
-        " instead."
+        " a file of the blueprint outside the marked lines of the project in"
+        " `CONTRIBUTING.md`, `SUPPORT.md`, `SECURITY.md`, `GOVERNANCE.md` and"
+        " `.gitignore`. With any other value or none, it leaves a notice. The report of"
+        " the PR coach says where the change belongs instead."
         " Bots stay out of it: the update of the blueprint and the pull requests of"
         " the other bots."
     ),
@@ -1104,7 +1104,7 @@ WORDS: dict[str, dict[str, str]] = {
         "canary": (
             "Der Workflow Variants probiert jeden Pull Request des Blueprints, der"
             " ändert, was die Antworten von {titles} rendern, mit ihnen aus, bevor er"
-            " merged."
+            " gemergt wird."
         ),
         "and": "und",
     },
@@ -1418,7 +1418,7 @@ def left_to_project(path: str, patterns: Iterable[str]) -> bool:
     with a library that the Issue assistant sync doesn't have, as it runs this script on
     the Python of the runner. Every pattern of the blueprint has a slash, so it counts
     from the root, its * stays within a name, and a folder holds all that is below it;
-    tests/test_template.py compares the result with that library for each kind."""
+    tests/test_template/ compares the result with that library for each kind."""
     parts = path.split("/")
     for pattern in patterns:
         wanted = pattern.removeprefix("/").split("/")

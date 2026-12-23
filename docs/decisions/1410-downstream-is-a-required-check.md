@@ -1,8 +1,8 @@
 # Downstream is a required check, which holds a change until the update of every repository passes
 
-- Status: accepted, amended by [1430](1430-the-blueprint-bot-keeps-the-higher-version-of-a-pin-that-conflicts.md), with which an update that conflicts only in the versions of pins passes, since the blueprint bot keeps the higher version of each, and by [1458](1458-a-merge-takes-no-runner-for-what-its-pull-request-showed.md), with which the gate is skipped, and so passes, when the pull request changes nothing that a repository gets
+- Status: accepted, amended by [1430](1430-the-blueprint-bot-keeps-the-higher-version-of-a-pin-that-conflicts.md), with which an update that conflicts only in the versions of pins passes, since the blueprint bot keeps the higher version of each, and by [1458](1458-a-merge-takes-no-runner-for-what-its-pull-request-showed.md), with which the gate is skipped, and so passes, when the pull request changes nothing that a repository gets, and by [1466](1466-a-runner-goes-to-what-can-still-change-a-merge.md), with which the gate ends with a run that a newer push cancelled
 - Date: 2026-12-21
-- Amends [0039](0039-try-every-change-on-the-repositories-that-take-the-blueprint.md), [1166](1166-downstream-runs-the-checks-of-each-repository-on-its-update.md), whose option 4 it takes, and [1169](1169-every-conflict-that-a-pull-request-brings-fails-downstream.md)
+- Amends [0039](0039-try-every-change-on-the-repositories-that-take-the-blueprint.md), [1061](1061-downstream-runs-on-main-after-a-push-of-new-answers.md), [1166](1166-downstream-runs-the-checks-of-each-repository-on-its-update.md), whose option 4 it takes, and [1169](1169-every-conflict-that-a-pull-request-brings-fails-downstream.md)
 
 ## Context
 
@@ -22,7 +22,7 @@ One more way through: Downstream let the fixes of `fix run` mend a failure, as t
 1. **Keep Downstream a warning,** as [1166](1166-downstream-runs-the-checks-of-each-repository-on-its-update.md) decided. Three releases in four weeks show that a red check that nothing requires merges.
 2. **Let the release pull request wait for a run of Downstream without a base.** A run takes about 27 minutes of runners, and the release pull request is built anew after every merge, up to about 20 times a day; one repository whose own `main` changed would hold every fix of the release, and the failure would no longer name the pull request that brought it.
 3. **Require a check of Downstream on every pull request.** Each pull request that changes what a repository gets waits until every update passes; with the rules of `main` up to date, `main`, and so the release, holds only changes that passed. A pull request that changes nothing of it, such as the release pull request, passes within a minute.
-4. **Run the updated projects in the Variants.** The adopted legs would need the repositories' files and tools, which is what Downstream already does, with its credentials for the private repositories.
+4. **Run the updated projects in the Variants.** The adopted legs would need the repositories' files and tools, which is what Downstream already does.
 
 ## Decision
 

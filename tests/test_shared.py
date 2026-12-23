@@ -89,7 +89,7 @@ def test_no_test_parses_yaml_with_the_slow_parser() -> None:
     slow = "yaml." + "safe_load("
     found = [
         path.name
-        for path in Path(__file__).parent.glob("*.py")
+        for path in Path(__file__).parent.rglob("*.py")
         if path != Path(__file__) and slow in path.read_text(encoding="utf-8")
     ]
 
@@ -248,7 +248,7 @@ def test_every_test_loads_a_measured_file_under_the_name_coverage_measures() -> 
     packages = settings["tool"]["coverage"]["run"]["source_pkgs"]
     checked: list[str] = []
     found: list[str] = []
-    for test in sorted(Path(__file__).parent.glob("*.py")):
+    for test in sorted(Path(__file__).parent.rglob("*.py")):
         seen, wrong = wrong_loads(test.read_text(encoding="utf-8"), packages)
         checked += seen
         found += [f"{test.name}:{line}" for line in wrong]

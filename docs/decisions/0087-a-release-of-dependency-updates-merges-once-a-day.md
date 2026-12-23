@@ -1,6 +1,6 @@
 # A release of dependency updates merges once a day, and at once with the fix of a vulnerability
 
-- Status: accepted
+- Status: accepted, amended by [0180](0180-the-blueprint-releases-at-most-once-a-day.md), with which a repository whose variable `RELEASE_MERGE` is `daily`, as that of the blueprint, merges every release in its daily run, not only one of dependency updates
 - Date: 2026-10-26
 
 ## Context

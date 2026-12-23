@@ -1,6 +1,6 @@
 # Each fix names the paths that it writes
 
-- Status: accepted, follows up [0142](0142-the-fix-bot-commits-nothing-that-runs-with-rights-where-nobody-reads-its-commit.md)
+- Status: accepted, amends [0107](0107-the-fix-bot-reads-every-workflow-of-its-list.md) and follows up [0142](0142-the-fix-bot-commits-nothing-that-runs-with-rights-where-nobody-reads-its-commit.md)
 - Date: 2026-11-15
 
 ## Context

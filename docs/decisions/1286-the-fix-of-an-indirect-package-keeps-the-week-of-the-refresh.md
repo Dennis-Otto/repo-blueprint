@@ -1,6 +1,6 @@
 # The fix of an indirect package keeps the week of the refresh
 
-- Status: accepted, follows up [0137](0137-the-refresh-of-the-lock-files-merges-by-itself-from-versions-a-week-old.md)
+- Status: accepted, amends [0005](0005-renovate-instead-of-dependabot.md) and follows up [0137](0137-the-refresh-of-the-lock-files-merges-by-itself-from-versions-a-week-old.md)
 - Date: 2026-12-13
 
 ## Context

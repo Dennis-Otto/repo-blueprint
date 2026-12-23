@@ -719,16 +719,17 @@ def test_the_fixes_of_the_checks_are_text_files_by_plain_paths(
     }
 
 
-def test_the_bot_commits_a_fix_of_the_largest_file_of_tests(tmp_path: Path) -> None:
-    # A new version of Ruff often changes it.
-    largest = max((ROOT / "tests").glob("*.py"), key=lambda path: path.stat().st_size)
-    text = largest.read_text(encoding="utf-8")
-    assert len(text) > 1_000_000
-    folder = kept(tmp_path / "fixes-check", {f"tests/{largest.name}": text})
+def test_the_bot_commits_a_fix_of_a_file_of_more_than_a_megabyte(
+    tmp_path: Path,
+) -> None:
+    # As the one file of the tests of the template was, which a new version of Ruff
+    # changed every other week.
+    text = "answer = 1\n" * 150_000
+    folder = kept(tmp_path / "fixes-check", {"tests/test_large.py": text})
 
     fixes = load([folder])
 
-    assert list(fixes.files) == [f"tests/{largest.name}"]
+    assert list(fixes.files) == ["tests/test_large.py"]
     assert fixes.left == {}
 
 
@@ -3411,19 +3412,18 @@ def fix_bot_starts(
     branch: str = "feature",
     head: str = REPO,
     fork: bool = False,
-    heads: Sequence[str] = (SHA,),
+    coach: str | None = None,
+    kept: str = "",
 ) -> bool:
     """Whether the job of the fix bot starts after a run, by its condition, whose few
-    expressions Python reads alike. heads are those of the open pull requests of its
-    branch, which the event names."""
+    expressions Python reads alike: coach is how the job of the PR coach ended, which
+    runs for a pull request alone, and kept what it said about the fixes of its
+    head."""
+    if coach is None:
+        coach = "success" if event.startswith("pull_request") else "skipped"
     condition = condition_of(workflow_steps.job("after-checks.yml", "fixes"))
     expression = re.sub(r"!(?!=)", " not ", condition)
     expression = expression.replace("&&", " and ").replace("||", " or ")
-    expression = expression.replace(
-        "contains(github.event.workflow_run.pull_requests.*.head.sha, "
-        "github.event.workflow_run.head_sha)",
-        "github.event.workflow_run.head_sha in heads",
-    )
     run = SimpleNamespace(
         name=name,
         event=event,
@@ -3436,7 +3436,12 @@ def fix_bot_starts(
         eval(
             expression,
             {
-                "heads": heads,
+                "cancelled": lambda: False,
+                "needs": SimpleNamespace(
+                    coach=SimpleNamespace(
+                        result=coach, outputs=SimpleNamespace(fixes=kept)
+                    )
+                ),
                 "github": SimpleNamespace(
                     repository=REPO,
                     event=SimpleNamespace(
@@ -3784,54 +3789,54 @@ def test_a_late_run_on_main_holds_back_no_fix(
 ENDS = ("success", "cancelled", "timed_out", "skipped", "neutral", "startup_failure")
 
 
-@pytest.mark.parametrize("conclusion", ENDS)
-@pytest.mark.parametrize("name", ["Lint", "CI (python)", "Docker E2E", "Visual check"])
-def test_a_run_of_a_check_starts_the_fix_bot_however_it_ends(
-    name: str, conclusion: str
-) -> None:
-    # Whichever run of the commit ends last has to find the fixes of the others, and the
-    # condition of the job can't know which workflows keep fixes.
-    assert fix_bot_starts(name, conclusion=conclusion)
-    # Not for a commit that a newer push replaced, or a pull request that has closed.
-    assert not fix_bot_starts(name, conclusion=conclusion, heads=())
-    assert not fix_bot_starts(name, conclusion=conclusion, heads=("other",))
-    # Nor for a fork, whose suggestions wait for nothing, nor in a fork of the repository.
-    assert not fix_bot_starts(name, conclusion=conclusion, head="someone/r")
-    assert not fix_bot_starts(name, conclusion=conclusion, fork=True)
-
-
+@pytest.mark.parametrize("conclusion", [*ENDS, "failure"])
+@pytest.mark.parametrize("event", ["pull_request", "pull_request_target"])
 @pytest.mark.parametrize(
-    "name",
-    [
-        "Variants",
-        "Windows",
-        "Issue assistant sync",
-        "Downstream",
-        "CodeQL",
-        "Docs",
-        "Pull request title",
-        "Quick checks",
-        "Fuzzing",
-        "Links",
-        "OSV-Scanner",
-        "Workflow security",
-        "Renovate",
-        "Release",
-    ],
+    "name", ["Lint", "Docker E2E", "Variants", "Pull request title"]
 )
-def test_a_workflow_that_keeps_nothing_starts_the_fix_bot_only_when_it_fails(
-    name: str,
+def test_the_fix_bot_starts_for_a_pull_request_only_once_the_coach_found_a_fix(
+    name: str, event: str, conclusion: str
 ) -> None:
-    assert fix_bot_starts(name)
-    for conclusion in ENDS:
-        assert not fix_bot_starts(name, conclusion=conclusion)
+    # Whichever run of the commit ends last has to find the fixes of the others, so its
+    # name, its event and its end say nothing: the coach looked at all of them.
+    for head in (REPO, "someone/r"):
+        assert fix_bot_starts(name, event, conclusion, head=head, kept="true")
+        assert not fix_bot_starts(name, event, conclusion, head=head, kept="false")
+    # A coach that couldn't tell, or that failed before or after it told.
+    assert fix_bot_starts(name, event, conclusion)
+    assert fix_bot_starts(name, event, conclusion, coach="failure")
+    assert not fix_bot_starts(name, event, conclusion, coach="failure", kept="false")
+    # A newer end took the place of the coach while it waited, and its own coach sees
+    # every fix; no coach runs for a commit that a newer push replaced.
+    assert not fix_bot_starts(name, event, conclusion, coach="cancelled")
+    assert not fix_bot_starts(name, event, conclusion, coach="skipped")
+    assert not fix_bot_starts(name, event, conclusion, fork=True, kept="true")
+
+
+def test_the_fix_bot_waits_for_the_coach_of_the_same_run() -> None:
+    fixes = workflow_steps.job("after-checks.yml", "fixes")
+    coach = workflow_steps.job("after-checks.yml", "coach")
+
+    assert fixes["needs"] == "coach"
+    assert coach["outputs"]["fixes"] == "${{ steps.look.outputs.fixes }}"
+    # Another end of the same commit takes the place of a coach that waits, never of one
+    # that runs, so the coach of the last end always answers.
+    assert coach["concurrency"] == {
+        "group": "${{ github.workflow }}-coach-${{ github.event.workflow_run.head_sha }}",
+        "cancel-in-progress": False,
+    }
+    # The checks that keep fixes run on pull_request, whichever end started the job.
+    collect = step_in(fixes, "Collect the fixes of the checks of the commit")
+    assert collect["env"]["EVENT"] == (
+        "${{ github.event.workflow_run.event == 'pull_request_target' &&"
+        " 'pull_request' || github.event.workflow_run.event }}"
+    )
 
 
 def test_the_list_of_those_that_keep_nothing_names_no_workflow_that_does() -> None:
     condition = condition_of(workflow_steps.job("after-checks.yml", "fixes"))
-    left_out, of_main = re.findall(r"!contains\(fromJSON\('(\[[^']*\])'\)", condition)
+    [left_out] = re.findall(r"!contains\(fromJSON\('(\[[^']*\])'\)", condition)
 
-    assert left_out == of_main
     # Docs keeps nothing on a pull request, which is why the bot doesn't wait for it.
     assert "Docs" in json.loads(left_out)
     assert not watched(ROOT).awaited("pull_request") & set(json.loads(left_out))
@@ -4619,7 +4624,7 @@ def test_a_weekly_run_starts_the_fix_bot_only_when_it_fails() -> None:
         assert not fix_bot_starts("Lint", event, branch="main", head="someone/r")
     issue = step_in(bot, "Keep the issue of the fix bot of main current")
     assert condition_of(issue) == (
-        "always() && github.event.workflow_run.event != 'pull_request'"
+        "always() && !startsWith(github.event.workflow_run.event, 'pull_request')"
         " && steps.blocks.outcome != 'failure'"
     )
 
@@ -4990,8 +4995,9 @@ def test_a_failed_job_after_a_run_that_did_not_fail_says_nothing_without_a_findi
     bot = workflow_steps.job("after-checks.yml", "fixes")
     step = step_in(bot, "Say on the pull request that the fix bot failed")
     assert condition_of(step) == (
-        "failure() && github.event.workflow_run.event == 'pull_request' && "
-        "(github.event.workflow_run.conclusion == 'failure' || "
+        "failure() && startsWith(github.event.workflow_run.event, 'pull_request') && "
+        "(needs.coach.outputs.fixes == 'true' || "
+        "github.event.workflow_run.conclusion == 'failure' || "
         "steps.collect.outputs.stopped == 'true' || "
         "steps.collect.outputs.action != '') && "
         "steps.blocks.outcome != 'failure'"

@@ -1,0 +1,16 @@
+[#- A name or a sentence of the answers in Markdown, shown as it was typed: the < of
+    "Converts <xml> files" would start a tag, which GitHub leaves out, the stars of
+    "Finds *.log and *.tmp" and the underscores of __init__ would turn the text between
+    them italic or bold, and a # at the start asks markdownlint for a space. A part
+    between backticks is code, which stays as it is. Files that an answer fills outside
+    Markdown escape it by to_json or e. -#]
+[%- macro in_markdown(text) -%]
+[%- for part in text.split('`') -%]
+[%- if not loop.first -%]`[%- endif -%]
+[%- if loop.index0 % 2 == 0 or loop.last -%]
+{= part | regex_replace('&(?=#?[A-Za-z0-9]+;)', '&amp;') | regex_replace('<(?=[A-Za-z/!?])', '&lt;') | replace('*', '\\*') | regex_replace('(?<![A-Za-z0-9])_|_(?![A-Za-z0-9])', '\\\\_') | replace('](', ']\\(') | regex_replace('^#', '\\\\#') =}
+[%- else -%]
+{= part =}
+[%- endif -%]
+[%- endfor -%]
+[%- endmacro -%]

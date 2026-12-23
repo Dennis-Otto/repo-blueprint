@@ -1,6 +1,6 @@
 # Accepted advisories close their Dependabot alerts, and open them again when the acceptance ends
 
-- Status: accepted, amends [0059](0059-accept-a-pinned-version-and-tell-renovate.md) and [0077](0077-a-second-app-writes-the-administration.md)
+- Status: accepted, amends [0059](0059-accept-a-pinned-version-and-tell-renovate.md) and [0077](0077-a-second-app-writes-the-administration.md), amended by [0159](0159-the-dependabot-alert-bot-runs-every-day.md), with which the job runs in the Release workflow, after every push to `main` and every day, so that an alert closes within a day
 - Date: 2026-10-25
 
 ## Context
@@ -25,4 +25,4 @@ Option 3.
 
 ## Consequences
 
-The Dependabot alerts of every repository show what nobody accepted, and an acceptance that ends brings its alerts back, as OSV-Scanner brings its findings back. The owner grants *Dependabot alerts* (read and write) to the settings app, or to the release app without one, and accepts the new permission on its installation, as [Your own account](../own-account.md), step 6 of the settings app, shows; until then the job fails in the owner's repositories. An alert closes within a week of a new advisory, or with the next push to `main`, and its comment keeps the end of the acceptance that closed it, until the acceptance ends and the alert opens again.
+The Dependabot alerts of every repository show what nobody accepted, and an acceptance that ends brings its alerts back, as OSV-Scanner brings its findings back. The owner grants *Dependabot alerts* (read and write) to the settings app, or to the release app without one, and accepts the new permission on its installation, as [Your own account](../own-account.md), step 6 of the settings app, shows; until then the job fails in the owner's repositories. An alert closes within a day of a new advisory (within a week before [decision 0159](0159-the-dependabot-alert-bot-runs-every-day.md)), or with the next push to `main`, and its comment keeps the end of the acceptance that closed it, until the acceptance ends and the alert opens again.

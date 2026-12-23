@@ -1,6 +1,6 @@
 # The packages of Playwright come without a release age, like its images
 
-- Status: accepted, amended by [0172](0172-a-young-version-of-main-stays-in-the-refresh-and-a-refresh-that-takes-one-back-holds.md), with which a refresh that takes a Playwright of `main` back holds until Renovate builds it anew
+- Status: accepted, amended by [0172](0172-a-young-version-of-main-stays-in-the-refresh-and-a-refresh-that-takes-one-back-holds.md), with which a refresh that takes a Playwright of `main` back holds until Renovate builds it anew, and by [1399](1399-the-refresh-moves-only-what-no-update-of-its-own-moves.md), with which the refresh of npm takes no Playwright of `main` back any more
 - Date: 2026-11-17
 
 ## Context
@@ -18,11 +18,19 @@ mcr.microsoft.com gives Renovate no date of a release, so since [0148](0148-an-i
 
 ## Decision
 
-Option 4. The rules of Renovate that every repository shares give the packages `playwright`, `playwright-core` and `@playwright/**` of npm and PyPI `minimumReleaseAge: null`, right after the rule of the images. The week protects against a version published from a hijacked account. For Playwright, the image of the same release, with the code of that release, already runs at once, but the packages are published with other credentials than the images on mcr.microsoft.com: a release of the package alone, published from a hijacked account of npm or PyPI, now reaches every repository that uses it at the next Monday run of Renovate, also one that runs no image of Playwright and installs its browsers with `playwright install`. The owner accepts that risk, so that an update of Playwright merges at all; the accessibility check of the blueprint, whose `playwright-core` drives the Chrome of the runner beside no image, keeps the week by a rule of its own in `.github/renovate.json5`. A test of the template keeps the rule in every kind of project, after the rule of the images and with no later rule of the blueprint that gives the package a week again.
+Option 4. The rules of Renovate that every repository shares give the packages `playwright`, `playwright-core` and `@playwright/**` of npm and PyPI `minimumReleaseAge: null`, right after the rule of the images.
+
+The week protects against a version published from a hijacked account. For Playwright, the image of the same release, with the code of that release, already runs at once, but the packages are published with other credentials than the images on mcr.microsoft.com: a release of the package alone, published from a hijacked account of npm or PyPI, now reaches every repository that uses it at the next Monday run of Renovate, also one that runs no image of Playwright and installs its browsers with `playwright install`.
+
+The owner accepts that risk, so that an update of Playwright merges at all; the accessibility check of the blueprint, whose `playwright-core` drives the Chrome of the runner beside no image, keeps the week by a rule of its own in `.github/renovate.json5`. A test of the template keeps the rule in every kind of project, after the rule of the images and with no later rule of the blueprint that gives the package a week again.
 
 ## Consequences
 
-An update of Playwright brings the image and the package of the same release in one pull request and merges once its checks pass. When the image of a new release comes a few hours after its package, the group splits for one run of Renovate and heals in the next. A project that runs Playwright from npm and from PyPI at once, such as player-switch-for-autodarts, still meets a release that Microsoft publishes only for Python, as 1.65.2: its own test decides which version it follows. The packages of Playwright no longer wait the week, also in a repository without its image; every other package still does. In a project of npm, the weekly refresh of the lock files of [0137](0137-the-refresh-of-the-lock-files-merges-by-itself-from-versions-a-week-old.md) resolves a range such as `^1.65.0` from the versions a week old and so can take a Playwright younger than the week back to the one before; its check dependency-review then holds the refresh until that Playwright is a week old. Nothing breaks, and that wait of up to a week is accepted.
+An update of Playwright brings the image and the package of the same release in one pull request and merges once its checks pass. When the image of a new release comes a few hours after its package, the group splits for one run of Renovate and heals in the next.
+
+A project that runs Playwright from npm and from PyPI at once, such as player-switch-for-autodarts, still meets a release that Microsoft publishes only for Python, as 1.65.2: its own test decides which version it follows. The packages of Playwright no longer wait the week, also in a repository without its image; every other package still does.
+
+In a project of npm, the weekly refresh of the lock files of [0137](0137-the-refresh-of-the-lock-files-merges-by-itself-from-versions-a-week-old.md) resolves a range such as `^1.65.0` from the versions a week old and so can take a Playwright younger than the week back to the one before; its check dependency-review then holds the refresh until that Playwright is a week old. Nothing breaks, and that wait of up to a week is accepted.
 
 ## Amendment of 2026-11-17: the images of Playwright have no release age either
 

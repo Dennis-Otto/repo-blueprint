@@ -3097,6 +3097,27 @@ def test_the_command_passes_with_a_notice_when_github_fails(
     assert waits == [10, 20, 40]
 
 
+@pytest.mark.parametrize(("event", "code"), [("schedule", 0), ("push", 2)])
+def test_the_command_leaves_a_used_up_rate_limit_to_the_next_run_of_the_schedule(
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    event: str,
+    code: int,
+) -> None:
+    monkeypatch.setenv("GITHUB_EVENT_NAME", event)
+    github = FakeGitHub()
+    github.list_error = "GraphQL: API rate limit already exceeded for user ID 1."
+
+    assert cli.main(["--repo", REPO, "next-branch"], api=Api(github)) == code
+
+    err = capsys.readouterr().err
+    assert err.startswith(
+        "::notice title=The rate limit is used up::"
+        if event == "schedule"
+        else "blueprint.py: GitHub answered 0: GraphQL: API rate limit"
+    )
+
+
 def test_the_command_ends_with_a_notice_when_github_keeps_failing(
     capsys: pytest.CaptureFixture[str],
 ) -> None:

@@ -68,14 +68,16 @@
       // The tools of the prose check, which every repository gets from here.
       matchFileNames: [".github/prose/**"],
       enabled: true,
-      groupName: "the tools of the prose check",
+      groupName: "the tools of the documents",
     },
     {
       // The tools of the accessibility check of the websites, which every repository
-      // gets from here.
+      // gets from here, in one pull request with those of the prose check: each round of
+      // the checks of an update takes over an hour of runners here, as it changes the
+      // project of every kind (decision 1466).
       matchFileNames: [".github/a11y/**"],
       enabled: true,
-      groupName: "the tools of the accessibility check",
+      groupName: "the tools of the documents",
     },
     {
       // Its playwright-core drives the Chrome of the runner, beside no image of
@@ -103,11 +105,30 @@
       },
     },
     {
+      // The actions, the images and the uv that the workflows of every repository run
+      // come in one pull request a week. In three, each changed the project of every
+      // kind, and with the line of the branch bot, each ran every check for it twice: 56
+      // hours of runners in two weeks (decision 1466). An action that follows a branch
+      // comes from another datasource and stays apart, the new digest of an image keeps
+      // its branch beside this one, and markdownlint-cli2 its own (decision 1111).
+      matchManagers: ["github-actions"],
+      matchDatasources: ["github-tags", "github-releases"],
+      matchUpdateTypes: ["minor", "patch", "digest", "pin", "pinDigest"],
+      groupName: "the tools of the workflows",
+    },
+    {
+      matchDatasources: ["docker"],
+      matchDepNames: ["!davidanson/markdownlint-cli2"],
+      matchUpdateTypes: ["minor", "patch", "digest", "pin", "pinDigest"],
+      groupName: "the tools of the workflows",
+    },
+    {
       // The uv that the workflows set up, which every repository gets from here.
       matchManagers: ["custom.regex"],
       matchDepNames: ["uv"],
       matchFileNames: [".github/workflows/**"],
       enabled: true,
+      groupName: "the tools of the workflows",
     },
     {
       // The tools that the workflows and the scripts of .github download and check by
@@ -119,6 +140,7 @@
       matchDepNames: ["sigstore/gitsign", "infection/infection", "ChristophWurst/krankerl", "nextcloud/server", "anchore/syft", "lycheeverse/lychee", "gitleaks/gitleaks"],
       matchFileNames: [".github/workflows/**", ".github/sign-tag.sh", ".github/lychee.sh", ".github/gitleaks.sh"],
       enabled: true,
+      groupName: "the downloads of the workflows",
       postUpgradeTasks: {
         commands: ["python3 pins.py"],
         fileFilters: [".github/pins.toml", ".github/sign-tag.sh", ".github/lychee.sh", ".github/gitleaks.sh", ".github/workflows/*.yml"],
@@ -128,6 +150,13 @@
         // and the update never merges.
         installTools: { python: {} },
       },
+    },
+    {
+      // Renovate itself has a new version several times a day, without a date that it
+      // could wait for: only in the first half of the Monday, or each run of the
+      // afternoon opens one more pull request for it alone.
+      matchDepNames: ["ghcr.io/renovatebot/renovate"],
+      schedule: ["* 0-11 * * 1"],
     },
     {
       matchFileNames: ["requirements-dev.txt"],
@@ -185,7 +214,7 @@
     {
       // The tools of a Node package, the types of Chrome, which a new extension starts
       // from, and Electron with its builder, which a new Electron app starts from;
-      // tests/test_template.py keeps the tools that they share equal.
+      // tests/test_template/ keeps the tools that they share equal.
       matchFileNames: ["stacks/node/**", "stacks/extension/**", "stacks/electron/**"],
       matchUpdateTypes: ["minor", "patch"],
       groupName: "the tools of the Node packages",
@@ -220,7 +249,7 @@
     },
     {
       // The Nextcloud of the pictures of a new app stays within the max-version of
-      // its appinfo/info.xml, which tests/test_template.py checks: a new major
+      // its appinfo/info.xml, which tests/test_template/ checks: a new major
       // version moves with that by hand.
       matchFileNames: ["template/scripts/**"],
       matchDepNames: ["docker.io/library/nextcloud"],
@@ -231,7 +260,7 @@
       // The ShellCheck of the blueprint's own checks, in requirements-dev.txt, and the
       // one that the dev container of every repository installs, from
       // stacks/devcontainer/requirements.txt, move together, as a fix that reaches every
-      // repository: tests/test_template.py keeps their versions equal.
+      // repository: tests/test_template/ keeps their versions equal.
       matchPackageNames: ["shellcheck-py"],
       semanticCommitType: "fix",
       groupName: "ShellCheck",
@@ -240,7 +269,7 @@
       // The browser of the screenshots and the Playwright that drives it move
       // together: the image of .github/social-preview/Dockerfile holds the browsers of
       // one version of Playwright, stacks/screenshots/requirements-browser.txt the
-      // package of the same version, which tests/test_template.py keeps equal.
+      // package of the same version, which tests/test_template/ keeps equal.
       matchDepNames: ["mcr.microsoft.com/playwright/python", "playwright"],
       groupName: "Playwright",
     },

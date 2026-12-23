@@ -1,6 +1,6 @@
 # Every website serves its fonts and Mermaid only by their sha256
 
-- Status: accepted
+- Status: accepted, amends [0041](0041-every-website-is-accessible-and-quick-and-a-check-proves-it.md)
 - Date: 2026-11-15
 
 ## Context

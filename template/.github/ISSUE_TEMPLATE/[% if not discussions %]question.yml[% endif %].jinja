@@ -1,0 +1,26 @@
+[#- Without the discussions, a question needs a form of its own: the issues take no
+    blank one, and neither the form of a bug nor that of a feature asks for it. -#]
+name: Question
+description: Ask how something works or how to set it up.
+labels: [question, needs-triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        [% if issue_assistant_ai %]Within a few minutes, the issue assistant posts a first analysis; the maintainer reads every issue as well[% else %]The maintainer reads every issue[% endif %] ([what happens with your issue](https://github.com/{= owner =}/{= project_slug =}/blob/main/SUPPORT.md#what-happens-with-your-issue)).
+
+        **Never post** tokens, keys, passwords or other personal data.
+  - type: textarea
+    id: question
+    attributes:
+      label: Your question
+      description: What do you want to do, and what have you tried?
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched the existing issues and the documentation.
+          required: true

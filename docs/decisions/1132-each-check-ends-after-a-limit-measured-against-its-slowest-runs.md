@@ -1,6 +1,6 @@
 # Each check ends after a limit measured against its slowest runs: 12 minutes for Python, 15 for a GitHub Action
 
-- Status: accepted, amends [0021](0021-install-with-uv-and-bound-every-step.md)
+- Status: accepted, amends [0021](0021-install-with-uv-and-bound-every-step.md), amended by [1383](1383-the-checks-of-a-node-project-end-after-30-minutes.md), with which `check (node)` and `check (newest Node)` end after 30 minutes
 - Date: 2026-11-23
 
 ## Context
