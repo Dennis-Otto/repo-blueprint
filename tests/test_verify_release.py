@@ -986,10 +986,13 @@ def test_the_check_only_reads_and_this_file_runs_its_one_step_that_calls_gh() ->
         for found in settings["steps"]
         if re.search(r"^[^#\n]*\bgh\b", found.get("run", ""), re.MULTILINE)
     ]
-    # The job after it starts the bots that follow a release: test_workflow_steps.py.
+    # The jobs after it start what follows a release, and the bot-health bot after a
+    # failure: test_workflow_steps.py.
     assert calling_gh == [
         ("verify", STEP),
+        ("followers", "Start what brings the release on"),
         ("followers", "Start the bots that follow a release"),
+        ("tell", "Start the bot-health bot"),
     ]
     # Read-only by its script and by the rights of its token.
     assert acts_of(SCRIPT) == []

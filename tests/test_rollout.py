@@ -167,12 +167,11 @@ def slept(result: StepResult) -> list[str]:
         # Started by hand.
         ("", "v1.2.0"),
         # After the verification of the release, whichever run published it.
-        ("The release v1.2.0", "v1.2.0"),
+        ("v1.2.0", "v1.2.0"),
         # That of a beta, which leaves the latest release as it was, and that of a
         # release that a newer one has overtaken, which brings both.
-        ("The release v1.3.0-beta.1", ""),
-        ("The release v1.1.9", ""),
-        ("The latest release", ""),
+        ("v1.3.0-beta.1", ""),
+        ("v1.1.9", ""),
     ],
 )
 def test_the_rollout_takes_the_release_that_passed_its_verification(
@@ -182,7 +181,7 @@ def test_the_rollout_takes_the_release_that_passed_its_verification(
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert result.outputs == ({"tag": tag} if tag else {})
-    assert ("is not that of the latest release, v1.2.0" in result.summary) == (not tag)
+    assert ("but the latest release is v1.2.0" in result.summary) == (not tag)
 
 
 @pytest.mark.parametrize(

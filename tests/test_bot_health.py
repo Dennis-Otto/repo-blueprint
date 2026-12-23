@@ -304,6 +304,8 @@ class FakeGitHub:
                 r"&exclude_pull_requests=true&per_page=1",
                 self.runs_of_releases,
             ),
+            # What follows a release has tests of its own, tests/test_after_release.py.
+            (r"/releases/latest", lambda method, body: (404, None)),
             (r"/git/ref/heads/main", self.head_of_main),
             (
                 r"/commits\?sha=main&path=\.github/social-preview\.png&per_page=1",
@@ -962,6 +964,67 @@ def test_the_verification_of_a_release_of_the_release_workflow_opens_the_issue(
     assert result.startswith("Release verification: ")
     assert github.issues[1]["title"] == "Release verification fails on main"
     assert "started by the event of another workflow." in github.issues[1]["body"]
+
+
+@pytest.mark.parametrize("attempt", [1, 2])
+def test_a_run_that_the_token_of_a_job_started_tells_of_its_failure_itself(
+    github: FakeGitHub, monkeypatch: pytest.MonkeyPatch, attempt: int
+) -> None:
+    # GitHub makes no event for the end of such a run, so its last job starts the bot,
+    # which waits until that job has ended too: then the first attempt gets its second
+    # try, and the second one an issue.
+    begun = run_of(
+        1, name="Rollout", event="workflow_dispatch", attempt=attempt, status="queued"
+    ) | {"conclusion": None, "actor": {"login": "github-actions[bot]"}}
+    github.runs[1] = begun
+    github.jobs[(1, attempt)] = [job_of_a_run(11, "plan the rollout", "failure")]
+    waits: list[float] = []
+
+    def ends(seconds: float) -> None:
+        waits.append(seconds)
+        if len(waits) == 2:
+            github.runs[1] = begun | {"status": "completed", "conclusion": "failure"}
+
+    monkeypatch.setattr("blueprint.github.sleep", ends)
+
+    result = watch_run(api_of(github), REPO, 1, NOW)
+
+    assert len(waits) == 2
+    assert result.startswith("Rollout: "), result
+    assert github.reruns == ([1] if attempt == 1 else [])
+    assert [issue["title"] for issue in github.issues.values()] == (
+        [] if attempt == 1 else ["Rollout fails on main"]
+    )
+
+
+@pytest.mark.parametrize(
+    ("event", "actor", "waited"),
+    [
+        # One that never ends, and one of which GitHub tells the end itself.
+        ("repository_dispatch", "github-actions[bot]", LOOKS - 1),
+        ("workflow_dispatch", "demo-release[bot]", 0),
+        ("push", "github-actions[bot]", 0),
+    ],
+)
+def test_the_bot_waits_only_for_a_run_that_nobody_else_tells_of(
+    github: FakeGitHub,
+    monkeypatch: pytest.MonkeyPatch,
+    event: str,
+    actor: str,
+    waited: int,
+) -> None:
+    github.runs[1] = run_of(1, event=event, status="in_progress") | {
+        "conclusion": None,
+        "actor": {"login": actor},
+    }
+    waits: list[float] = []
+    monkeypatch.setattr("blueprint.github.sleep", waits.append)
+
+    result = watch_run(api_of(github), REPO, 1, NOW)
+
+    assert len(waits) == waited
+    assert result.endswith("runs again, its next end counts.")
+    assert writes(github) == []
 
 
 def test_a_verification_of_a_published_release_that_never_started_runs_again(

@@ -1,6 +1,6 @@
 # A run that passed after a push waits for the nightly look of the bot-health bot
 
-- Status: accepted, amends [0019](0019-a-failing-bot-keeps-one-issue-open.md), [0126](0126-a-failure-issue-waits-for-the-jobs-that-failed.md) and [0176](0176-the-bots-of-events-start-the-bot-health-bot-after-a-failure.md), amended by [1480](1480-what-follows-a-public-release-has-a-run-of-its-own.md), which leaves the pass of a run that a bot started by hand and a run that a newer one replaced to the nightly look too
+- Status: accepted, amends [0019](0019-a-failing-bot-keeps-one-issue-open.md), [0126](0126-a-failure-issue-waits-for-the-jobs-that-failed.md) and [0176](0176-the-bots-of-events-start-the-bot-health-bot-after-a-failure.md), amended by [1480](1480-what-follows-a-public-release-has-a-run-of-its-own.md), which leaves the pass of a run that a bot started by hand and a run that a newer one replaced to the nightly look too, and by [1485](1485-the-verification-starts-what-brings-a-release-on.md), with which a run that the token of a job started tells the bot of its failure itself
 - Date: 2026-12-22
 
 ## Context

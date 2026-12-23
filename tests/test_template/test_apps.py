@@ -42,7 +42,6 @@ from test_template.rendering import (
     RUNNER,
     WITH_JQ,
     archive,
-    job_expression,
     renovate_rules,
     run_workflow_step,
     script_of,
@@ -2570,45 +2569,14 @@ def test_the_store_gets_no_prerelease_and_no_draft(
     assert ("tag" in done.outputs) == (state == "release")
 
 
-@pytest.mark.parametrize(
-    ("event", "run", "starts"),
-    [
-        ("schedule", {}, True),
-        ("workflow_dispatch", {}, True),
-        # The verification of a release that the release workflow published.
-        (
-            "workflow_run",
-            {"event": "repository_dispatch", "conclusion": "success"},
-            True,
-        ),
-        # One that it failed waits for the daily run, and that of the week or of a
-        # person brings no release.
-        (
-            "workflow_run",
-            {"event": "repository_dispatch", "conclusion": "failure"},
-            False,
-        ),
-        ("workflow_run", {"event": "schedule", "conclusion": "success"}, False),
-        (
-            "workflow_run",
-            {"event": "workflow_dispatch", "conclusion": "success"},
-            False,
-        ),
-    ],
-)
-def test_the_store_workflow_starts_after_what_can_have_made_a_release(
-    event: str, run: dict[str, str], starts: bool
-) -> None:
-    condition = condition_of(workflow_steps.job("publish-store.yml", "status"))
-    after = workflow_steps.workflow("publish-store.yml")["on"]["workflow_run"]
-    assert after["workflows"] == ["Release verification"]
-    for target in ("chrome-web-store", "npm"):
-        runs = job_expression(
-            condition.replace("vars.PUBLISH_TO", f"'{target}'").replace(
-                "github.event_name", f"'{event}'"
-            )
-        )
-        assert runs(run) == (starts and target == "chrome-web-store"), target
+def test_the_store_workflow_starts_after_a_release_and_every_day() -> None:
+    # By the verification of a release, once it passed: by no end of a run, as GitHub
+    # makes no event for that of the verification (decision 1485).
+    store = workflow_steps.workflow("publish-store.yml")
+    assert set(store["on"]) == {"schedule", "workflow_dispatch"}
+    assert condition_of(store["jobs"]["status"]) == (
+        "vars.PUBLISH_TO == 'chrome-web-store'"
+    )
 
 
 def test_the_store_workflow_signs_in_alike_and_only_where_it_talks_to_the_store() -> (
@@ -2616,7 +2584,7 @@ def test_the_store_workflow_signs_in_alike_and_only_where_it_talks_to_the_store(
 ):
     store = workflow_steps.workflow("publish-store.yml")
     jobs = store["jobs"]
-    assert list(jobs) == ["status", "package", "store"]
+    assert list(jobs) == ["status", "package", "store", "tell"]
     # An item that Google warned fails the job status, and the release that may fix it
     # goes to the store all the same: GitHub skips a job after a failed one, unless its
     # condition asks for the state of the run.
@@ -2626,9 +2594,6 @@ def test_the_store_workflow_signs_in_alike_and_only_where_it_talks_to_the_store(
     ]
     # Only in a repository that delivers to the store; never in the blueprint itself
     # or a fork, which have no such variable.
-    assert workflow_steps.condition_of(jobs["status"]).startswith(
-        "vars.PUBLISH_TO == 'chrome-web-store' && ("
-    )
     for job_id, job in jobs.items():
         harden = job["steps"][0]
         assert harden["uses"].startswith("step-security/harden-runner@"), job_id
