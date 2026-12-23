@@ -129,7 +129,7 @@ Er öffnet einen Pull Request mit der Änderung und bringt dich auf deinen Branc
 - **Was bleibt:** jede andere Antwort und das Release des Blueprints, auf dem das Repository steht. Eine Datei des Projekts, die du gelöscht hast, etwa eine des Beispielcodes, bleibt gelöscht.
 - **Was er braucht:** uv, pipx oder einen eigenen Copier, GitHub CLI und einen Schlüssel, der deine Commits signiert, wie ihn [die Fehlerbehebung](troubleshooting.md#ein-commit-hat-keine-verifizierte-signatur) einrichtet. Er prüft das zuerst und ändert nichts, solange etwas fehlt.
 - **Ein Konflikt** hält ihn vor dem Commit an, und er nennt die Dateien und die Befehle, die übrig sind.
-- **Unter Windows** scheitert Copier in einem großen Repository, mit etwa 600 eigenen Dateien oder mehr, mit `[WinError 206]`: Führe den Befehl dann in WSL 2 aus, in einem Klon dort.
+- **Unter Windows** scheitert `copier update` von Hand in einem großen Repository, mit etwa 600 eigenen Dateien oder mehr, mit `[WinError 206]`. Der Befehl funktioniert auch dort: Er legt die Dateien des Projekts beiseite, solange Copier läuft, und holt sie zurück, wie auch immer es ausgeht.
 - **Mehrere Antworten auf einmal** gehen in einen Pull Request, jede als `name=wert`; [die Referenz](reference/questions.md) (englisch) erklärt die Namen.
 
 <picture>
