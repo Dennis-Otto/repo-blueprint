@@ -12,7 +12,7 @@ hide:
 [Vergleichen](compare.md){ .md-button }
 [Zur Anleitung](guide.md){ .md-button }
 
-![Die Social Preview des Blueprints: zehn Arten von Projekten mit einem Standard und ein Terminal, in dem copier copy nach der Art des Projekts fragt, die Prüfungen und Bots ankommen, blueprint.py settings apply die Rulesets, Environments und Labels setzt und copier update jeder neuen Version folgt](images/social-preview.webp)
+--8<-- "README.de.md:points"
 
 ## Wie sich ein Repository selbst pflegt
 

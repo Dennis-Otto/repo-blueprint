@@ -17,16 +17,29 @@
 
 Repo Blueprint is a [Copier](https://copier.readthedocs.io/) template for ten kinds of projects: Home Assistant integrations, Nextcloud apps, GitHub Actions, Python and Node packages, Chrome extensions, Electron apps, Cloudflare Workers, container images and repositories without a build. A new repository starts with more than 30 workflows, and a bot brings it up to every new release of the blueprint.
 
+<!-- --8<-- [end:pitch] -->
+
+**[Start a repository](#start-a-repository)** · [Made with it](#made-with-the-blueprint) · [Compare](https://dennis-otto.github.io/repo-blueprint/compare.html) · [Guide](https://dennis-otto.github.io/repo-blueprint/guide.html) · [Dashboard](https://dennis-otto.github.io/repo-blueprint/dashboard/) · [Deutsch](https://github.com/Dennis-Otto/repo-blueprint/blob/main/README.de.md)
+
+<!-- --8<-- [start:points] -->
+
+What the PR coach says on every pull request:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/github-pr-coach.dark.png">
+  <img src="docs/images/github-pr-coach.png" alt="The comment of the PR coach: no check has failed, the change makes no release by itself, its coverage beside that of main, and the page of the website that it changes">
+</picture>
+
 - **Tested on every change.** `scripts/check.sh` runs the same checks on your machine and in the CI, with full coverage of the code. The PR coach explains every check that fails, and the fix bot commits what a command can fix.
 - **Released and signed by a bot.** Merging the release pull request publishes the release with SBOM and signed provenance of SLSA Build Level 3, container images too, then verifies it as users can.
 - **Secure from the first commit.** CodeQL, OpenSSF Scorecard, a secret scan and an audit of the workflows run from the start, every action is pinned to a commit hash, and about 100 answers of OpenSSF Best Practices and of its OSPS Baseline are filled in.
-- **Up to date by itself.** Renovate updates the dependencies, the settings bot keeps the settings as code, and the blueprint bot brings every release of the blueprint as a pull request that its checks test before it merges; each public repository [made with the blueprint](#made-with-the-blueprint) takes every release this way.
+- **Up to date by itself.** Renovate updates the dependencies, the settings bot keeps the settings as code, and every release of the blueprint arrives as a pull request that its checks test before it merges.
 
-<!-- --8<-- [end:pitch] -->
+<!-- --8<-- [end:points] -->
 
-The [website of the blueprint](https://dennis-otto.github.io/repo-blueprint/) has the guide and a page for each group of what a new repository gets, in English and German, with [the comparison](https://dennis-otto.github.io/repo-blueprint/compare.html) with other templates, a page for each kind of project, the questions and answers, the troubleshooting, the architecture, the reference of every question, variable and secret, the roadmap, the security design, the automation, the decisions and the dashboard.
+The [website of the blueprint](https://dennis-otto.github.io/repo-blueprint/) has the guide, a page for each group of what a new repository gets and each kind of project, and the reference.
 
-<sub>💛 If the blueprint is useful to you, you can [support its development](https://github.com/sponsors/Dennis-Otto). [Deutsche Fassung](https://github.com/Dennis-Otto/repo-blueprint/blob/main/README.de.md).</sub>
+<sub>💛 If the blueprint is useful to you, you can [support its development](https://github.com/sponsors/Dennis-Otto).</sub>
 
 ## Start a repository
 
@@ -108,7 +121,7 @@ Every kind starts with a working example and its tests, and has a page of its ow
 
 <!-- --8<-- [end:kinds] -->
 
-![Repo Blueprint for GitHub repositories: ten kinds of projects with one standard, and a terminal in which copier copy asks for the kind of project, the checks and bots arrive, blueprint.py settings apply sets the rulesets, environments and labels, and copier update follows every new release](docs/images/social-preview.webp)
+![Repo Blueprint for GitHub repositories: ten kinds of projects with one standard, and a terminal with copier copy, the checks and bots that arrive, and copier update for every new release](docs/images/social-preview.webp)
 
 ## How a repository looks after itself
 
