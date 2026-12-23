@@ -132,7 +132,13 @@ With `issue_assistant_ai`, the issue assistant analyzes each new issue with Clau
 python3 .github/blueprint.py checklist
 ```
 
-It shows what is left for a person and which steps are done: the release app, the settings, the secrets, the installation, Renovate, the community profile, the social preview, uploaded and current, and the badges. A private repository also gets the step *GitHub Code Security on*, neutral without it, since the plan of its owner may not offer it, and its step of the social preview stays neutral until the repository is public, since GitHub shows the social preview only for a public one. Once every step has its tick, the repository looks after itself. You needn't wait for that: [the first change](#9-the-first-change-and-the-first-release) can start now.
+It shows which steps are done and what is left for a person, in three groups, each with the count of what is left, and names the step that comes next:
+
+- **Needed for the bots and the releases:** the release app and its installation, the settings, the secrets, Renovate, and what the registry or the store of your kind of project asks for before the first release.
+- **Once, as only a person can:** the community profile, the social preview, uploaded and current, and the settings of GitHub that no API offers. Nothing waits for them.
+- **Nice to have:** the badges and the sponsorships.
+
+A private repository also gets the step *GitHub Code Security on*, neutral without it, since the plan of its owner may not offer it, and its step of the social preview stays neutral until the repository is public, since GitHub shows the social preview only for a public one. Once the first group has its ticks, the repository looks after itself. You needn't wait for that: [the first change](#9-the-first-change-and-the-first-release) can start now.
 
 ## 8. The settings app (optional)
 
