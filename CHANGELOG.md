@@ -7,6 +7,12 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.37.2](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.37.1...v1.37.2) (2026-12-24)
+
+### Bug fixes
+
+* **deps:** update the issue assistant to v1.23.0 ([#1488](https://github.com/Dennis-Otto/repo-blueprint/issues/1488)) ([cc1c7fb](https://github.com/Dennis-Otto/repo-blueprint/commit/cc1c7fbba2a2585851642c8e1a35d7d799023c64))
+
 ## [1.37.1](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.37.0...v1.37.1) (2026-12-23)
 
 ### Bug fixes
