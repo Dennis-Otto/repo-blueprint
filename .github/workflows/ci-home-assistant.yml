@@ -242,7 +242,63 @@ jobs:
     runs-on: ubuntu-24.04
     # The sum of the timeouts of its steps (HACS, hassfest, the oldest Home Assistant)
     # and room for the PR coach, so that a slow pull still gets its explanation.
-    timeout-minutes: 25
+    timeout-minutes: 30
+    env:
+      # What the steps of HACS and of hassfest run first, with eval "$AGAIN": again
+      # runs a command up to three times, 10 and then 20 seconds apart, but only while
+      # it fails because it couldn't reach something. On 26 December 2026,
+      # raw.githubusercontent.com failed HACS in three runs of
+      # Dennis-Otto/homedarts-for-autodarts, which passed when they ran again. Such a
+      # try is one whose container Docker couldn't start (exit code 125), as when the
+      # registry doesn't give the image, one that didn't end within two minutes, and
+      # one whose output has the words of $2, an expression of grep on each line. Every
+      # other failure is the project's and ends the step at once, and only a try that
+      # passed passes it. The output of such a try stays in the log, but the runner
+      # takes no command from it, so that a check that passed after it shows no error.
+      # The error after the third one has the words of CHECK_UNAVAILABLE of
+      # blueprint/outage.py, so that the flaky-test bot counts no flaky test for the
+      # job, as with the docker of variants.yml.
+      AGAIN: |
+        # What Docker says when the image or the command is wrong, which no second try
+        # changes.
+        lasting='manifest unknown|repository does not exist|invalid reference format|unknown flag'
+        again() {
+          local who="$1" words="$2" output="$RUNNER_TEMP/again" wait status why word token
+          shift 2
+          for wait in 10 20 0; do
+            status=0
+            timeout --kill-after=10 120 "$@" >"$output" 2>&1 || status=$?
+            why=""
+            if ((status == 124 || status == 137)); then
+              why="no answer within two minutes"
+            elif ((status == 125)); then
+              if ! grep -qE "$lasting" "$output"; then
+                why="$(grep -m 1 '^docker: ' "$output" || echo "Docker started no container")"
+              fi
+            elif ((status)); then
+              while IFS= read -r word; do
+                [[ -n "$word" ]] || continue
+                why="$(grep -m 1 -oE "$word" "$output" | head -n 1)"
+                [[ -z "$why" ]] || break
+              done <<<"$words"
+            fi
+            if [[ -z "$why" ]]; then
+              cat "$output"
+              return "$status"
+            fi
+            token="again-$RANDOM$RANDOM$RANDOM"
+            echo "::stop-commands::$token"
+            cat "$output"
+            printf '\n::%s::\n' "$token"
+            if ((wait == 0)); then
+              why="$(tr -d '\r' <<<"${why:0:300}")"
+              echo "::error title=Out of reach::$who couldn't check the integration in three tries (${why//%/%25}), as in an outage of GitHub or of the network of the runner, and not a problem of this change. Run the job again."
+              return "$status"
+            fi
+            echo "$who couldn't reach something that it needs, and runs again in $wait seconds."
+            sleep "$wait"
+          done
+        }
     steps:
       - name: Record the network traffic of the job
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
@@ -257,33 +313,59 @@ jobs:
       # the action hacs/action does, with the inputs as INPUT_ variables and the event
       # as a file, but without the action itself: a pin to a commit of its branch
       # falls behind with every commit there, which zizmor reports. The image reads
-      # the repository through the API, at the branch of the event.
+      # the repository through the API, at the branch of the event, and downloads its
+      # hacs.json and the list of the licenses. The words are those of HACS, of its
+      # client of GitHub's API and of aiohttp when they get no answer. When hacs.json
+      # doesn't arrive, HACS says only that the file is invalid, and one that it can't
+      # use gets another error: with a good one in the checkout, that is a failed
+      # download too.
       - name: Validate the HACS metadata
         id: hacs
         if: ${{ !cancelled() }}
-        timeout-minutes: 5
+        # Three tries of two minutes, and the waits between them.
+        timeout-minutes: 8
         env:
           INPUT_CATEGORY: integration
           INPUT_COMMENT: "false"
           INPUT_GITHUB_TOKEN: ${{ github.token }}
         run: |
-          docker run --rm --env INPUT_CATEGORY --env INPUT_COMMENT --env INPUT_GITHUB_TOKEN \
+          eval "$AGAIN"
+          words="Got status code (429|5[0-9][0-9]) when trying to download [^ ]+
+          GitHub returned 5[0-9][0-9] for [^ ]+
+          (429|5[0-9][0-9]), message=.*
+          No server is currently available to service your request
+          API rate limit exceeded
+          (Cannot connect|Connection timeout) to host [^ ]+.*
+          Timeout of [0-9]+ reached while waiting for [^ ]+
+          Timeout on reading data from socket
+          Connection reset by peer
+          Server disconnected
+          Could not fetch the SPDX license list"
+          if jq -e 'type == "object"' hacs.json >/dev/null 2>&1; then
+            words+=$'\n'"The repository has an invalid 'hacs\.json' file"
+          fi
+          again HACS "$words" \
+            docker run --rm --env INPUT_CATEGORY --env INPUT_COMMENT --env INPUT_GITHUB_TOKEN \
             --env GITHUB_REPOSITORY --env GITHUB_EVENT_PATH=/github/workflow/event.json \
             --volume "$GITHUB_EVENT_PATH:/github/workflow/event.json:ro" \
             ghcr.io/hacs/action:main
       # hassfest runs Home Assistant's current image, for the same reasons and as its
       # action home-assistant/actions/hassfest does, with the problem matcher of the
-      # action, which shows each error and warning as an annotation.
+      # action, which shows each error and warning as an annotation. It reads only the
+      # checkout, so nothing but its image can be out of reach.
       - name: Validate the integration
         id: hassfest
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
-        timeout-minutes: 5
+        # Three tries of two minutes, and the waits between them.
+        timeout-minutes: 8
         run: |
+          eval "$AGAIN"
           cat > "$RUNNER_TEMP/hassfest.json" <<'EOF'
           {"problemMatcher": [{"owner": "hassfest", "pattern": [{"regexp": "^\\*\\s\\[(ERROR|WARNING)\\]\\s(.*)$", "severity": 1, "message": 2}]}]}
           EOF
           echo "::add-matcher::$RUNNER_TEMP/hassfest.json"
-          docker run --rm --volume "$PWD:/github/workspace:ro" ghcr.io/home-assistant/hassfest:latest
+          again hassfest "" \
+            docker run --rm --volume "$PWD:/github/workspace:ro" ghcr.io/home-assistant/hassfest:latest
       # HACS offers a release to every Home Assistant from the minimum of hacs.json on,
       # but the tests run on the Home Assistant of the lock file, which Renovate moves on
       # every month. This step imports every module of each integration in the image of

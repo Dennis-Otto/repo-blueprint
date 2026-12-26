@@ -1633,6 +1633,92 @@ REGISTRY_TIMEOUT = (
 )
 
 
+HACS = "Validate the HACS metadata"
+HASSFEST = "Validate the integration"
+# What the action of HACS printed on 26 December 2026 in
+# Dennis-Otto/homedarts-for-autodarts, cut to its errors, when raw.githubusercontent.com
+# answered with a 503 (run 52007950888) and when it closed the connection (run
+# 51994905666): hacs.json didn't arrive in the first one either.
+HACS_503 = """\
+::INFO:: <Validation archived> completed
+::ERROR:: Download failed - Got status code 503 when trying to download \
+https://raw.githubusercontent.com/spdx/license-list-data/31ba1a5/json/licenses.json
+custom_components.hacs.exceptions.HacsException: Got status code 503 when trying to \
+download https://raw.githubusercontent.com/spdx/license-list-data/31ba1a5/json/licenses.json
+::ERROR:: <Validation license> failed:  Could not fetch the SPDX license list (More \
+info: https://hacs.xyz/docs/publish/include#check-license )
+::ERROR:: <Validation hacsjson> failed:  The repository has an invalid 'hacs.json' \
+file (More info: https://hacs.xyz/docs/publish/include#check-hacs-manifest )
+::ERROR:: <Integration o/r> 2/10 checks failed
+"""
+HACS_RESET = """\
+::ERROR:: Download failed - Cannot connect to host raw.githubusercontent.com:443 \
+ssl:default [Connection reset by peer]
+ConnectionResetError: [Errno 104] Connection reset by peer
+::ERROR:: <Validation license> failed:  Could not fetch the SPDX license list (More \
+info: https://hacs.xyz/docs/publish/include#check-license )
+::INFO:: <Validation hacsjson> completed
+::ERROR:: <Integration o/r> 1/10 checks failed
+"""
+
+
+def validated(
+    tmp_path: Path,
+    step: str,
+    *tries: tuple[int, str],
+    files: Mapping[str, str] | None = None,
+) -> workflow_steps.StepResult:
+    """Runs the step of HACS or of hassfest of ci-home-assistant.yml, whose container
+    ends with the code and the output of each of these tries in turn. A try more fails
+    the test, as the stub has no output for it."""
+    planned = {
+        f"$RUNNER_TEMP/{name}-{number}": text
+        for number, (code, output) in enumerate(tries, 1)
+        for name, text in (("code", str(code)), ("output", output))
+    }
+    docker = (
+        'number=$(($(cat "$RUNNER_TEMP/tries" 2>/dev/null || echo 0) + 1))\n'
+        'echo "$number" > "$RUNNER_TEMP/tries"\n'
+        'cat "$RUNNER_TEMP/output-$number" || exit 99\n'
+        'exit "$(cat "$RUNNER_TEMP/code-$number")"'
+    )
+    return workflow_steps.run_step(
+        tmp_path,
+        "ci-home-assistant.yml",
+        "home-assistant",
+        step,
+        stubs={
+            "docker": workflow_steps.recording("docker", docker),
+            "sleep": workflow_steps.recording("sleep"),
+        },
+        env={"GITHUB_EVENT_PATH": "/event.json"},
+        files={**planned, **(files or {})},
+    )
+
+
+def logged_by_the_runner(printed: str) -> list[str]:
+    """The lines of a log for what a step printed: the runner takes ::error:: and the
+    other commands, whatever their case, and none until the token that ends
+    ::stop-commands::, where each line stays as it is."""
+    lines = []
+    token = None
+    for line in printed.splitlines():
+        if token is not None:
+            if line == f"::{token}::":
+                token = None
+                continue
+        elif line.startswith("::stop-commands::"):
+            token = line.removeprefix("::stop-commands::")
+            continue
+        elif found := re.match(
+            r"::(error|warning|notice)(?: [^:]*)?::(.*)", line, re.I
+        ):
+            line = f"##[{found[1].lower()}]{found[2]}"
+        lines.append(line)
+    assert token is None, "the runner takes no command of the steps after it"
+    return lines
+
+
 # The answers of each canary of .github/fleet.toml, a repository that takes the
 # blueprint, by the name of the repository; the Rollout brings it every release.
 ANSWERS = {

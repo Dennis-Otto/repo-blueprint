@@ -26,6 +26,10 @@ from test_template.rendering import (
     CANCELLED,
     EXITED,
     FIRST_ATTEMPT,
+    HACS,
+    HACS_503,
+    HACS_RESET,
+    HASSFEST,
     OPEN_ISSUES,
     OUT_OF_TIME,
     RACED,
@@ -42,9 +46,11 @@ from test_template.rendering import (
     explained,
     failed,
     job_of_a_run,
+    logged_by_the_runner,
     render,
     run_a_bot_after_the_checks,
     run_after_the_checks,
+    validated,
     variants_of_a_run,
     written_by,
 )
@@ -1928,6 +1934,43 @@ def test_the_flaky_test_bot_leaves_out_a_variant_whose_registry_did_not_answer(
     )
 
     assert not written_by(done)
+
+
+@WITH_JQ
+@pytest.mark.parametrize(
+    ("step", "code", "output"),
+    [(HACS, 1, HACS_503), (HACS, 1, HACS_RESET), (HASSFEST, 125, REGISTRY_TIMEOUT)],
+)
+def test_the_flaky_test_bot_leaves_out_a_validation_that_could_not_reach_something(
+    tmp_path: Path, step: str, code: int, output: str
+) -> None:
+    # Dennis-Otto/homedarts-for-autodarts#1088: three runs whose HACS validation
+    # raw.githubusercontent.com failed got a row each. The step says now that it was
+    # no fault of the project, and the errors of HACS itself are no annotations.
+    printed = logged_by_the_runner(
+        validated(tmp_path / "step", step, *[(code, output)] * 3).stdout
+    )
+    exited = f"Process completed with exit code {code}."
+    reported = [
+        line.removeprefix("##[error]")
+        for line in printed
+        if line.startswith("##[error]")
+    ]
+
+    done = report_of_one_job(
+        tmp_path,
+        job_of_a_run(11, "home-assistant", "failure", (step, "failure")),
+        explained(*reported, exited),
+        logged(
+            *command('eval "$AGAIN"', printed=printed),
+            "##[error]" + exited,
+            *COACHED,
+            CLEANUP,
+        ),
+    )
+
+    assert not written_by(done)
+    assert "home-assistant" not in done.summary
 
 
 def test_issue_assistant_sync_says_when_it_could_not_check_a_release() -> None:
