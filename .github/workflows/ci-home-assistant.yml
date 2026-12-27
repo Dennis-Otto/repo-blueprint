@@ -48,9 +48,13 @@ jobs:
     needs: same-files
     if: ${{ !cancelled() && github.repository != 'Dennis-Otto/repo-blueprint' && needs.same-files.outputs.passed != 'true' }}
     runs-on: ubuntu-24.04
-    # A few times its longest run, so that a run that hangs ends early; a step that
-    # installs, builds or downloads ends after five minutes.
-    timeout-minutes: 15
+    # The checks run every test of the integration on a Home Assistant and those of its
+    # cards: in Dennis-Otto/homedarts-for-autodarts, green runs took 6 to 14.5 minutes in
+    # the night to 27 December 2026, by the speed of the runner, and one ran out of 15
+    # after all 7,589 tests of the integration had passed. 30 leaves room to grow and
+    # still ends a hung run (decision 1496); a step that installs, builds or downloads
+    # ends after five minutes.
+    timeout-minutes: 30
     steps:
       - name: Record the network traffic of the job
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
