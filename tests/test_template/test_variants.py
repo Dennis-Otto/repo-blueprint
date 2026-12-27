@@ -725,12 +725,14 @@ def test_the_uv_of_the_workflows_follows_the_blueprint(
 # 2026-10-12 held a pull request for half an hour, until the Variants ran out of time.
 # check (python) against the worst of the last 30 runs on main, 485 seconds on
 # 2026-11-23, and check (github-action) against the slowest attempts of
-# Dennis-Otto/issue-assistant, 481 to 485 seconds on 2026-11-22 and 23 (decision 1132).
+# Dennis-Otto/issue-assistant, 481 to 485 seconds on 2026-11-22 and 23 (decision 1132);
+# check (home-assistant) against Dennis-Otto/homedarts-for-autodarts, 871 seconds and one
+# run cancelled at 900 on 2026-12-27 (decision 1496).
 JOB_LIMITS = {
     ("variants.yml", "variant"): 10,
     ("ci-python.yml", "check"): 12,
     ("ci-github-action.yml", "check"): 15,
-    ("ci-home-assistant.yml", "check"): 15,
+    ("ci-home-assistant.yml", "check"): 30,
 }
 
 
