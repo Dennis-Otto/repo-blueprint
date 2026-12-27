@@ -747,7 +747,8 @@ def test_hacs_gets_the_inputs_of_its_action(
     ci = (projects["home-assistant"] / ".github/workflows/ci.yml").read_text(
         encoding="utf-8"
     )
-    hacs = step_in(job_in(ci, "home-assistant"), "Validate the HACS metadata")
+    job = job_in(ci, "home-assistant")
+    hacs = step_in(job, "Validate the HACS metadata")
     # The inputs of the action reach its image as INPUT_ variables, as GitHub passes
     # them, and the event as a file, from which it reads the branch to validate.
     inputs = {
@@ -760,7 +761,13 @@ def test_hacs_gets_the_inputs_of_its_action(
     _, calls = run_the_step_with_docker(
         tmp_path,
         hacs,
-        {**inputs, "GITHUB_REPOSITORY": "o/r", "GITHUB_EVENT_PATH": event},
+        {
+            **job["env"],
+            **inputs,
+            "GITHUB_REPOSITORY": "o/r",
+            "GITHUB_EVENT_PATH": event,
+            "RUNNER_TEMP": tmp_path.as_posix(),
+        },
     )
 
     assert calls == [
@@ -784,10 +791,11 @@ def test_hassfest_shows_its_errors_as_annotations(
     runner_temp = tmp_path / "runner"
     runner_temp.mkdir()
 
+    job = job_in(ci, "home-assistant")
     output, calls = run_the_step_with_docker(
         tmp_path,
-        step_in(job_in(ci, "home-assistant"), "Validate the integration"),
-        {"RUNNER_TEMP": runner_temp.as_posix()},
+        step_in(job, "Validate the integration"),
+        {**job["env"], "RUNNER_TEMP": runner_temp.as_posix()},
     )
 
     assert calls == [
