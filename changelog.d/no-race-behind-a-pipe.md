@@ -1,3 +1,0 @@
-### Bug fixes
-
-- **The check *lint* stays green with the next ShellCheck:** ShellCheck 0.12 warns of `command | grep -q …` in a script with `pipefail`: `grep` ends at its first match, and a command that still writes to it then fails the whole pipe, although the text was there (SC2337). Three workflows of every repository had such a line. They work today, since GitHub runs these steps without `pipefail`, but actionlint checks them as if it were on, so *lint* would fail once actionlint brings ShellCheck 0.12. They write `grep -q … <<<"$(command)"` now, which has no such race. In a script of your own that sets `pipefail`, write it the same way.
