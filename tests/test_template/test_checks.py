@@ -1970,9 +1970,8 @@ def test_only_the_dev_container_of_a_nextcloud_app_builds_a_php_extension(
 def test_the_lock_file_of_the_dev_container_pins_shellcheck_alone() -> None:
     # shellcheck-py has no dependencies, and Renovate keeps the lock file current.
     wanted = (ROOT / "stacks/devcontainer/requirements.in").read_text(encoding="utf-8")
-    assert [line for line in wanted.splitlines() if not line.startswith("#")] == [
-        "shellcheck-py"
-    ]
+    (wants,) = [line for line in wanted.splitlines() if not line.startswith("#")]
+    assert re.fullmatch(r"shellcheck-py==[\d.]+", wants)
     lock = (ROOT / "stacks/devcontainer/requirements.txt").read_text(encoding="utf-8")
     pins = re.findall(r"^(\S+)==\S+ \\$", lock, re.MULTILINE)
     assert pins == ["shellcheck-py"]
@@ -1986,7 +1985,8 @@ def test_the_lock_file_of_the_dev_container_pins_shellcheck_alone() -> None:
 
 def test_the_shellcheck_of_the_dev_container_is_that_of_the_blueprint() -> None:
     # The dev container of every repository runs the ShellCheck that the blueprint's
-    # own checks run; Renovate moves both in one pull request.
+    # own checks run; Renovate moves both in one pull request. The sources name the
+    # version, or a refresh of one lock file would move it there alone.
     versions = {
         name: re.findall(
             r"^shellcheck-py==(\S+) \\$",
@@ -1997,6 +1997,12 @@ def test_the_shellcheck_of_the_dev_container_is_that_of_the_blueprint() -> None:
     }
     assert len(set(map(tuple, versions.values()))) == 1
     assert len(versions["requirements-dev.txt"]) == 1
+    for name in versions:
+        source = (ROOT / name).with_suffix(".in").read_text(encoding="utf-8")
+        assert (
+            re.findall(r"^shellcheck-py==(\S+)$", source, re.MULTILINE)
+            == (versions[name])
+        )
     rules = renovate_rules(
         (ROOT / ".github/renovate.json5").read_text(encoding="utf-8")
     )["packageRules"]

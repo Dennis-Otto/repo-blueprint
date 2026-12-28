@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { badgeFor, type Chrome, start } from "../src/background.ts";
 
@@ -9,8 +9,8 @@ test("a new install shows the badge new", () => {
   assert.equal(badgeFor("install"), "new");
 });
 
-test("every other start clears the badge", () => {
-  fc.assert(
+test("every other start clears the badge", async () => {
+  await fc.assert(
     fc.property(
       fc.string().filter((reason) => reason !== "install"),
       (reason) => badgeFor(reason) === "",
