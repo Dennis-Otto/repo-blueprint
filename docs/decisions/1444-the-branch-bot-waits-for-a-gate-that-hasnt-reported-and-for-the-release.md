@@ -1,6 +1,6 @@
 # The branch bot waits for a gate that hasn't reported and for the release
 
-- Status: accepted
+- Status: accepted, amended by [1518](1518-the-release-goes-first-and-a-person-turns-auto-merge-off-for-good.md), with which the release goes first from the moment when its auto-merge is on, and holds up nothing once three hours have passed
 - Date: 2026-12-22
 - Amends [0028](0028-bring-one-pull-request-at-a-time-up-to-date.md) and [0175](0175-the-release-pull-request-is-rebuilt-once-before-it-merges.md)
 

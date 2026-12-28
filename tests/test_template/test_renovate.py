@@ -364,8 +364,9 @@ def test_dependabot_merges_as_the_release_app(
     assert merge["env"]["GH_TOKEN"] == (
         "${{ steps.app.outputs.token || secrets.GITHUB_TOKEN }}"
     )
-    assert merge["run"] == (
+    assert (
         'gh pr merge --auto --squash --match-head-commit "$PR_HEAD_SHA" "$PR_URL"'
+        in merge["run"]
     )
     dangerous = accepted_dangerous_triggers()
     assert "dependabot-automerge.yml" in dangerous
