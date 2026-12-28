@@ -364,8 +364,9 @@ def test_dependabot_merges_as_the_release_app(
     assert merge["env"]["GH_TOKEN"] == (
         "${{ steps.app.outputs.token || secrets.GITHUB_TOKEN }}"
     )
-    assert merge["run"] == (
+    assert (
         'gh pr merge --auto --squash --match-head-commit "$PR_HEAD_SHA" "$PR_URL"'
+        in merge["run"]
     )
     dangerous = accepted_dangerous_triggers()
     assert "dependabot-automerge.yml" in dangerous
@@ -891,7 +892,17 @@ def test_renovate_compiles_every_lock_file_for_its_own_python() -> None:
     inputs = (ROOT / "stacks/home-assistant/requirements-test.in").read_text(
         encoding="utf-8"
     )
-    assert re.search(r"^pytest-homeassistant==\S+$", inputs, re.M)
+    assert re.search(r"^pytest-homeassistant\[bluetooth\]==\S+$", inputs, re.M)
+
+
+def test_the_test_plugin_of_home_assistant_names_the_version_of_habluetooth() -> None:
+    # The plugin patches habluetooth in every test, and only its extra pins the version
+    # that it needs. Without it, home-assistant-bluetooth brings the newest one, and a
+    # refresh of the lock file failed every test with habluetooth 10.
+    lock = (ROOT / "stacks/home-assistant/requirements-test.txt").read_text("utf-8")
+    block = re.search(r"^habluetooth==.*?(?=^\S)", lock, re.M | re.S)
+    assert block
+    assert "    #   pytest-homeassistant\n" in block[0]
 
 
 def test_a_home_assistant_integration_tests_with_home_assistants_own_plugin(

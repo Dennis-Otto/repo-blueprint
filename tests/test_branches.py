@@ -14,6 +14,8 @@ from typing import Any
 import pytest
 
 from blueprint import branches, cli
+from blueprint.adopt import LABELS
+from blueprint.auto_merge import STOP_UPDATING
 from blueprint.branches import (
     CONFLICT_COMMENT,
     FIELDS,
@@ -196,6 +198,28 @@ def a_run(
     }
 
 
+def switched_off(actor: dict[str, str] | None) -> dict[str, Any]:
+    """The event of an auto-merge that somebody turned off, as GitHub lists it."""
+    return {
+        "__typename": "AutoMergeDisabledEvent",
+        "reasonCode": "manually_disabled",
+        "actor": actor,
+    }
+
+
+def switched_on(actor: dict[str, str]) -> dict[str, Any]:
+    return {"__typename": "AutoSquashEnabledEvent", "actor": actor}
+
+
+def stopped(actor: dict[str, str]) -> dict[str, Any]:
+    """The event of the label at which Renovate leaves a pull request alone."""
+    return {
+        "__typename": "LabeledEvent",
+        "actor": actor,
+        "label": {"name": STOP_UPDATING},
+    }
+
+
 class FakeGitHub:
     """The parts of GitHub that the branch bot uses, kept in memory."""
 
@@ -258,6 +282,13 @@ class FakeGitHub:
         self.switched: list[tuple[int, str]] = []
         self.switch_error = ""
         self.off_by: dict[int, dict[str, str]] = {}
+        # The events of its auto-merge and labels, where more than the last one counts.
+        self.events: dict[int, list[dict[str, Any]]] = {}
+        # What happened to the label at which Renovate leaves a pull request alone.
+        self.stops: list[tuple[str, int]] = []
+        # Whether the repository has that label, and how the bot made it.
+        self.has_the_label = True
+        self.labels_made: list[Any] = []
         self.state = "open"
         # The token of the job may read the runs, and so may a person. The token of the
         # release app may not.
@@ -317,13 +348,14 @@ class FakeGitHub:
         assert found
         if self.graphql_error:
             return subprocess.CompletedProcess(arguments, 1, "", self.graphql_error)
-        actor = self.off_by.get(int(found[1]))
-        event = {
-            "__typename": "AutoMergeDisabledEvent",
-            "reasonCode": "manually_disabled",
-            "actor": actor,
+        number = int(found[1])
+        actor = self.off_by.get(number)
+        events = self.events.get(number, [switched_off(actor)] if actor else [])
+        [on] = [each for each in self.pulls if each["number"] == number]
+        pull = {
+            "autoMergeRequest": on["autoMergeRequest"],
+            "timelineItems": {"nodes": events},
         }
-        pull = {"timelineItems": {"nodes": [event] if actor else []}}
         data = {"data": {"repository": {"pullRequest": pull}}}
         return subprocess.CompletedProcess(arguments, 0, json.dumps(data), "")
 
@@ -481,7 +513,15 @@ class FakeGitHub:
         if method == "PUT" and found:
             self.merged.append((int(found[1]), body))
             return 200, {"merged": True}
+        if (method, path) == ("GET", f"{own}/labels/{STOP_UPDATING}"):
+            return (200, {"name": STOP_UPDATING}) if self.has_the_label else (404, None)
+        if (method, path) == ("POST", f"{own}/labels"):
+            self.labels_made.append(body)
+            return 201, body
         found = re.fullmatch(rf"{own}/issues/(\d+)/labels", path)
+        if method == "POST" and found and body == {"labels": [STOP_UPDATING]}:
+            self.stops.append(("on", int(found[1])))
+            return 200, [{"name": STOP_UPDATING}]
         if method == "POST" and found:
             assert body == {"labels": [LABEL]}
             self.added.append(int(found[1]))
@@ -489,6 +529,10 @@ class FakeGitHub:
         found = re.fullmatch(rf"{own}/issues/(\d+)/labels/{LABEL}", path)
         if method == "DELETE" and found:
             self.removed.append(int(found[1]))
+            return 200, []
+        found = re.fullmatch(rf"{own}/issues/(\d+)/labels/{STOP_UPDATING}", path)
+        if method == "DELETE" and found:
+            self.stops.append(("off", int(found[1])))
             return 200, []
         found = re.fullmatch(rf"{own}/issues/(\d+)/comments(\?.*)?", path)
         if found and method == "GET":
@@ -1003,7 +1047,7 @@ def test_turning_auto_merge_on_for_a_release_behind_main_starts_the_release_bot(
     # A docs or chore merge left the release pull request behind main, and its notes as
     # they were: turning auto-merge on is when it has to be rebuilt (decision 0175).
     github = FakeGitHub(
-        pull(3, branch=RELEASE, enabled=LATER, author="app/demo-release"),
+        pull(3, branch=RELEASE, enabled=LATEST, author="app/demo-release"),
         pull(4, enabled=EARLY),
     )
     github.behind = {3: 2, 4: 1}
@@ -1014,10 +1058,11 @@ def test_turning_auto_merge_on_for_a_release_behind_main_starts_the_release_bot(
 
     assert warnings == []
     assert github.started == [("release.yml", {"ref": "main"})]
-    # The bot never updates the branch of the release pull request, and the line goes
-    # on without it.
-    assert [number for number, _ in github.updated] == [4]
+    # The bot never updates the branch of the release pull request, and brings no other
+    # one up to date meanwhile, which would merge first and have it built once more.
+    assert github.updated == []
     assert github.added == []
+    assert notes(summary)[4] == "waits in line."
     assert notes(summary)[3] == (
         "2 commits behind `main`: the bot started `release.yml`, which builds it anew "
         "on `main`, and its checks run then."
@@ -1093,7 +1138,7 @@ def test_turning_auto_merge_on_starts_the_checks_that_waited_for_it(
     # merge (decision 1472): up to date, it has nothing to build anew, and without a new
     # commit no check would ever start.
     github = FakeGitHub(
-        pull(3, branch=RELEASE, enabled=LATER, checks=[]), pull(4, enabled=EARLY)
+        pull(3, branch=RELEASE, enabled=LATEST, checks=[]), pull(4, enabled=EARLY)
     )
     github.behind = {3: behind, 4: 1}
     github.waiting = {head_of(3)}
@@ -1102,8 +1147,8 @@ def test_turning_auto_merge_on_starts_the_checks_that_waited_for_it(
 
     assert warnings == []
     assert github.started == [("release.yml", {"ref": "main"})]
-    # Its checks don't run yet, so it holds up nobody.
-    assert [number for number, _ in github.updated] == [4]
+    # Its checks run in a moment, so it is the next one to merge.
+    assert github.updated == []
     said = notes(summary)[3]
     if behind:
         assert said.endswith("builds it anew on `main`, and its checks run then.")
@@ -1148,7 +1193,7 @@ def test_a_release_whose_checks_run_on_the_current_main_is_the_one_in_flight() -
     # other away, and the release was built three times.
     running = [run("lint"), run("check (python)", None, status="IN_PROGRESS")]
     github = FakeGitHub(
-        pull(3, branch=RELEASE, enabled=LATER, checks=running),
+        pull(3, branch=RELEASE, enabled=LATEST, checks=running),
         pull(4, enabled=EARLY),
     )
     github.behind = {3: 0, 4: 1}
@@ -1164,23 +1209,524 @@ def test_a_release_whose_checks_run_on_the_current_main_is_the_one_in_flight() -
 
 
 @pytest.mark.parametrize(
-    "checks",
+    ("checks", "enabled"),
     [
-        pytest.param([run("lint", "FAILURE"), run("check (python)")], id="red"),
-        pytest.param(passed(), id="green, which merges in a moment"),
+        pytest.param([run("lint", "FAILURE"), run("check (python)")], LATEST, id="red"),
+        # Three hours after its auto-merge was turned on, as when GitHub's queue is long.
+        pytest.param(
+            [run("lint"), run("check (python)", None, status="IN_PROGRESS")],
+            LATER,
+            id="late",
+        ),
     ],
 )
-def test_a_release_whose_checks_ended_holds_up_nothing(
-    checks: list[dict[str, Any]],
+def test_a_release_that_is_red_or_late_holds_up_nothing(
+    checks: list[dict[str, Any]], enabled: str
 ) -> None:
     github = FakeGitHub(
-        pull(3, branch=RELEASE, enabled=LATER, checks=checks), pull(4, enabled=EARLY)
+        pull(3, branch=RELEASE, enabled=enabled, checks=checks), pull(4, enabled=EARLY)
     )
     github.behind = {3: 0, 4: 1}
 
     with_job(github)
 
     assert [number for number, _ in github.updated] == [4]
+
+
+def test_a_release_that_passed_goes_first_until_github_merged_it() -> None:
+    # GitHub merges it a moment after its last check: a run of the bot in between turned
+    # the auto-merge of a green update on again, which merged first.
+    update = an_update(1, enabled=None, labels=[STOP_UPDATING], checks=passed())
+    github = FakeGitHub(update, pull(4), a_release(checks=passed()))
+    github.behind = {1: 0, 3: 0, 4: 1}
+    github.events = {1: [stopped(THE_APP), switched_off(THE_APP)]}
+
+    summary, warnings = with_job(github)
+
+    assert warnings == []
+    assert (github.stops, github.switched, github.updated) == ([], [], [])
+    assert notes(summary)[1] == f"{WAITS}."
+    assert notes(summary)[4] == "waits in line."
+
+
+@pytest.mark.parametrize(
+    "checks",
+    [
+        pytest.param([run("lint", "CANCELLED"), run("check (python)")], id="cancelled"),
+        # Every run of its head ended, and one check that the rules want never came.
+        pytest.param([run("lint")], id="never reported"),
+    ],
+)
+def test_a_release_whose_checks_ended_without_passing_holds_up_nothing(
+    checks: list[dict[str, Any]],
+) -> None:
+    # Nothing starts the bot for a cancelled check, so everything waited for three hours
+    # and the next run of the schedule.
+    github = FakeGitHub(pull(4), a_release(checks=checks))
+    github.behind = {3: 0, 4: 1}
+
+    with_job(github)
+
+    assert [number for number, _ in github.updated] == [4]
+
+
+@pytest.mark.parametrize("behind", [0, 2], ids=["it passed", "it is built anew"])
+def test_a_release_that_waits_for_a_review_holds_up_nothing(behind: int) -> None:
+    # The bot merges what the bots made past the review, but never the release, which
+    # waits for a person then (decision 0157).
+    github = of_the_bots(3, branch=RELEASE, enabled=LATEST, checks=passed())
+    github.pulls.append(pull(4))
+    github.behind = {3: behind, 4: 1}
+
+    outcome = next_branch(
+        Api(github), REPO, Job(Api(github.as_job), ACCOUNT, True), now=NOW
+    )
+
+    assert outcome.warnings == []
+    assert [number for number, _ in github.updated] == [4]
+
+
+def test_a_release_with_a_conversation_to_resolve_holds_up_nothing() -> None:
+    github = FakeGitHub(pull(4), a_release())
+    github.behind = {3: 0, 4: 1}
+    github.thread_rule = True
+    github.threads = {3: [False]}
+
+    with_job(github)
+
+    assert [number for number, _ in github.updated] == [4]
+
+
+DENNIS = {"__typename": "User", "login": "Dennis-Otto"}
+THE_APP = {"__typename": "Bot", "login": "demo-release"}
+WAITS = (
+    "waits for the release #3, whose merge it would delay by a round of every check, "
+    "until the first run of the bot that finds it merged, closed or held up, or its "
+    "auto-merge on for 3 hours"
+)
+HELD = (
+    "`Dennis-Otto` turned its auto-merge off, so it stays out of the line until a person "
+    "turns it on again, and the label `stop-updating` keeps Renovate from merging it."
+)
+
+
+def an_update(number: int, **options: Any) -> dict[str, Any]:
+    """An update of Renovate, which turned its auto-merge on, and whose checks run."""
+    settings: dict[str, Any] = {
+        "branch": f"renovate/update-{number}",
+        "author": "app/demo-release",
+        "enabler": "app/demo-release",
+        "body": ENABLED,
+        "checks": [run(REQUIRED[0], None, status="IN_PROGRESS")],
+        **options,
+    }
+    return pull(number, **settings)
+
+
+def a_release(**options: Any) -> dict[str, Any]:
+    """The release pull request, whose auto-merge is on for two hours."""
+    settings: dict[str, Any] = {
+        "branch": RELEASE,
+        "enabled": LATEST,
+        "author": "app/demo-release",
+        "checks": [run(REQUIRED[0], None, status="IN_PROGRESS")],
+        **options,
+    }
+    return pull(3, **settings)
+
+
+def test_an_update_waits_while_the_release_is_built_anew() -> None:
+    # The run that started the release bot for homedarts-for-autodarts#1180 brought an
+    # update up to date as well, which merged first: the release was built once more, and
+    # every check of it ran again.
+    github = FakeGitHub(an_update(1), a_release())
+    github.behind = {1: 1, 3: 2}
+
+    summary, warnings = with_job(github)
+
+    assert warnings == []
+    assert github.started == [("release.yml", {"ref": "main"})]
+    assert github.updated == []
+    # Behind main, it can't merge, so its auto-merge stays on.
+    assert github.switched == []
+    assert github.stops == []
+    assert notes(summary)[1] == f"{WAITS}."
+
+
+@pytest.mark.parametrize("behind", [0, 2], ids=["its checks run", "built anew"])
+def test_an_update_that_could_overtake_the_release_gives_way(behind: int) -> None:
+    # Renovate builds a branch for a new version on the current main, whatever runs.
+    github = FakeGitHub(an_update(1), a_release())
+    github.behind = {1: 0, 3: behind}
+
+    summary, warnings = with_job(github)
+
+    assert warnings == []
+    assert github.stops == [("on", 1)]
+    assert github.switched == [(1, "--disable-auto")]
+    assert notes(summary)[1] == (
+        f"{WAITS}: the bot turned its auto-merge off until its turn comes."
+    )
+
+
+def test_an_update_that_gave_way_keeps_waiting_without_another_call() -> None:
+    update = an_update(1, enabled=None, labels=[STOP_UPDATING])
+    github = FakeGitHub(update, a_release())
+    github.behind = {1: 0, 3: 0}
+    github.events = {1: [stopped(THE_APP), switched_off(THE_APP)]}
+
+    summary, _ = with_job(github)
+
+    assert (github.stops, github.switched, github.merged) == ([], [], [])
+    assert notes(summary)[1] == f"{WAITS}."
+
+
+@pytest.mark.parametrize(
+    "release",
+    [
+        None,
+        a_release(checks=[run(REQUIRED[0], "FAILURE")]),
+        # Three hours after its auto-merge, whatever became of it.
+        a_release(enabled=LATER),
+    ],
+    ids=["merged or closed", "red", "stuck"],
+)
+def test_an_update_goes_on_after_the_release(release: dict[str, Any] | None) -> None:
+    update = an_update(1, enabled=None, labels=[STOP_UPDATING])
+    github = FakeGitHub(update, *([release] if release else []))
+    # The stuck one is behind main, as after a rebuild that failed.
+    failed = bool(release and release["statusCheckRollup"][0]["conclusion"])
+    github.behind = {1: 1, 3: 0 if failed else 2}
+    github.events = {1: [stopped(THE_APP), switched_off(THE_APP)]}
+
+    summary, warnings = with_job(github)
+
+    assert warnings == []
+    assert github.stops == [("off", 1)]
+    assert github.switched == [(1, "--auto --squash")]
+    assert [number for number, _ in github.updated] == [1]
+    assert notes(summary)[1] == (
+        f"{ON_AGAIN} was 1 commit behind `main`: brought up to date, its checks run now."
+    )
+
+
+def test_the_fix_of_a_vulnerability_doesnt_wait_for_a_release_that_is_built() -> None:
+    fix = an_update(1) | {"title": "fix(deps): update x to v2 [security]"}
+    github = FakeGitHub(fix, a_release())
+    github.behind = {1: 1, 3: 2}
+
+    with_job(github)
+
+    assert [number for number, _ in github.updated] == [1]
+    assert (github.stops, github.switched) == ([], [])
+
+
+PAGER = {"__typename": "Bot", "login": "a-pager"}
+
+
+@pytest.mark.parametrize("person", [DENNIS, PAGER], ids=["a person", "the app of one"])
+def test_an_update_that_a_person_turned_on_after_the_release_goes_before_it(
+    person: dict[str, str],
+) -> None:
+    by = person["login"]
+    enabler = by if person is DENNIS else f"app/{by}"
+    update = an_update(1, enabler=enabler, enabled="2026-10-17T10:30:00Z")
+    github = FakeGitHub(update, a_release())
+    github.behind = {1: 0, 3: 0}
+    github.events = {1: [switched_on(person)]}
+
+    summary, _ = with_job(github)
+
+    assert (github.stops, github.switched) == ([], [])
+    assert notes(summary)[1] == FLIES
+
+
+def test_an_update_that_a_person_turned_on_before_the_release_gives_way() -> None:
+    # Or whoever ends a hold would let the update overtake each later release.
+    github = FakeGitHub(an_update(1, enabler="Dennis-Otto", enabled=LATER), a_release())
+    github.behind = {1: 0, 3: 0}
+    github.events = {1: [switched_off(DENNIS), switched_on(DENNIS)]}
+
+    with_job(github)
+
+    assert github.stops == [("on", 1)]
+    assert github.switched == [(1, "--disable-auto")]
+
+
+@pytest.mark.parametrize("missing", [True, False])
+def test_the_bot_makes_the_label_that_the_repository_lacks_once(missing: bool) -> None:
+    github = FakeGitHub(an_update(1), an_update(2), a_release())
+    github.behind = {1: 0, 2: 0, 3: 0}
+    github.has_the_label = not missing
+
+    _, warnings = with_job(github)
+
+    assert warnings == []
+    assert github.stops == [("on", 1), ("on", 2)]
+    [label] = [each for each in LABELS if each["name"] == STOP_UPDATING]
+    # GitHub knows no group.
+    wanted = {key: value for key, value in label.items() if key != "group"}
+    assert github.labels_made == [wanted] * missing
+    asked = ("GET", f"repos/{REPO}/labels/{STOP_UPDATING}")
+    assert github.calls.count(asked) == 1
+
+
+DISABLED = "**Automerge**: Disabled by config. Please merge this manually once ready."
+
+
+def test_an_update_whose_rule_no_longer_merges_it_isnt_left_behind() -> None:
+    # The bot took its auto-merge, and gives it back whatever Renovate says since: an app
+    # may have turned it on in the place of a person.
+    update = an_update(1, enabled=None, labels=[STOP_UPDATING], body=DISABLED)
+    github = FakeGitHub(update)
+    github.behind = {1: 1}
+    github.events = {1: [switched_on(PAGER), stopped(THE_APP), switched_off(THE_APP)]}
+
+    summary, warnings = with_job(github)
+
+    assert warnings == []
+    assert github.switched == [(1, "--auto --squash")]
+    assert github.stops == [("off", 1)]
+    assert [number for number, _ in github.updated] == [1]
+    assert notes(summary)[1].startswith(ON_AGAIN)
+
+
+def test_an_update_that_had_only_the_label_goes_back_to_a_person() -> None:
+    # Renovate merged it itself when it gave way, and its rule no longer says so.
+    update = an_update(1, enabled=None, labels=[STOP_UPDATING], body=DISABLED)
+    github = FakeGitHub(update)
+    github.behind = {1: 1}
+    github.events = {1: [stopped(THE_APP)]}
+
+    summary, _ = with_job(github)
+
+    assert (github.stops, github.switched, github.updated) == ([("off", 1)], [], [])
+    assert (
+        notes(summary)[1] == "no longer gives way, and waits for a person to merge it."
+    )
+
+
+def test_a_refused_auto_merge_leaves_the_label_for_the_next_run() -> None:
+    # Without both, nothing would tell the next run that the bot had turned it off.
+    github = FakeGitHub(an_update(1, enabled=None, labels=[STOP_UPDATING]))
+    github.behind = {1: 1}
+    github.events = {1: [stopped(THE_APP), switched_off(THE_APP)]}
+    github.switch_error = "GraphQL: Something is wrong"
+
+    _, warnings = with_job(github)
+
+    assert "couldn't handle #1" in warnings[0]
+    assert github.stops == []
+
+
+def test_an_update_that_is_next_goes_back_to_renovate_first() -> None:
+    # The release was closed, so main hasn't moved: with the label on, the end of its
+    # checks would start no run of the bot, which merges it.
+    update = an_update(1, enabled=None, labels=[STOP_UPDATING])
+    github = FakeGitHub(update)
+    github.behind = {1: 0}
+    github.events = {1: [stopped(THE_APP)]}
+
+    summary, _ = with_job(github)
+
+    assert github.stops == [("off", 1)]
+    assert notes(summary)[1] == FLIES
+
+
+def test_a_refused_label_of_the_next_update_is_a_warning() -> None:
+    github = FakeGitHub(an_update(1, enabled=None, labels=[STOP_UPDATING]))
+    github.behind = {1: 0}
+    github.events = {1: [stopped(THE_APP)]}
+    github.fail[("DELETE", f"repos/{REPO}/issues/1/labels/{STOP_UPDATING}")] = 403
+
+    summary, warnings = with_job(github)
+
+    assert "couldn't handle #1" in warnings[0]
+    assert FLIES not in notes(summary)[1]
+
+
+def test_an_update_with_the_label_of_a_person_gives_way_and_gets_its_auto_merge_back() -> (
+    None
+):
+    github = FakeGitHub(an_update(1, labels=[STOP_UPDATING]), a_release())
+    github.behind = {1: 0, 3: 0}
+    github.events = {1: [switched_on(THE_APP), stopped(DENNIS)]}
+    with_job(github)
+    assert github.switched == [(1, "--disable-auto")]
+
+    github.pulls = [an_update(1, enabled=None, labels=[STOP_UPDATING])]
+    github.events[1].append(switched_off(THE_APP))
+    with_job(github)
+
+    assert github.switched == [(1, "--disable-auto"), (1, "--auto --squash")]
+    # The label stays the person's.
+    assert github.stops == []
+
+
+def test_an_update_with_the_label_of_a_person_merges_by_nobody() -> None:
+    # Renovate would leave it alone, so the bot doesn't merge it in its place.
+    github = merged_by_itself(1, labels=[STOP_UPDATING])
+    github.events = {1: [stopped(DENNIS)]}
+
+    summary, _ = with_job(github)
+
+    assert (github.merged, github.stops, github.switched) == ([], [], [])
+    assert notes(summary)[1] == (
+        "has the label `stop-updating` from a person, at which Renovate leaves it alone, "
+        "so it stays out of the line until they take it off."
+    )
+
+
+def test_outside_of_a_job_an_update_with_the_label_stays_as_it_is() -> None:
+    # Whoever runs the bot on a computer let an update go that a person held.
+    github = FakeGitHub(an_update(1, labels=[STOP_UPDATING]), pull(2, enabled=LATER))
+    github.behind = {1: 1, 2: 1}
+    github.events = {1: [switched_off(DENNIS), stopped(THE_APP), switched_on(THE_APP)]}
+
+    summary, _ = bot(github)
+
+    assert (github.stops, github.switched) == ([], [])
+    assert [number for number, _ in github.updated] == [2]
+    assert notes(summary)[1] == (
+        "has the label `stop-updating`, and only a run of the bot's workflow knows whom "
+        "it waits for: it stays as it is."
+    )
+
+
+def test_what_renovate_merges_itself_waits_for_the_release_by_the_label_alone() -> None:
+    # GitHub's auto-merge is off by its rule, and stays so in its turn.
+    github = merged_by_itself(1)
+    github.pulls.append(a_release())
+    github.behind[3] = 0
+
+    summary, _ = with_job(github)
+
+    assert github.merged == []
+    assert github.stops == [("on", 1)]
+    assert notes(summary)[1] == (
+        f"{WAITS}: the label `stop-updating` keeps Renovate from merging it until its "
+        "turn comes."
+    )
+
+    github.pulls = [of_renovate(1, labels=[STOP_UPDATING])]
+    github.events = {1: [stopped(THE_APP)]}
+    with_job(github)
+
+    assert github.stops == [("on", 1), ("off", 1)]
+    assert [number for number, _ in github.merged] == [1]
+    assert github.switched == []
+
+
+def test_outside_of_a_job_no_update_gives_way() -> None:
+    github = FakeGitHub(an_update(1), a_release())
+    github.behind = {1: 0, 3: 0}
+
+    summary, _ = bot(github)
+
+    assert (github.stops, github.switched) == ([], [])
+    assert notes(summary)[1] == f"{WAITS}."
+
+
+def test_a_release_whose_conversations_github_refuses_holds_up_nothing() -> None:
+    github = FakeGitHub(a_release())
+    github.behind = {3: 0}
+    github.thread_rule = True
+    github.graphql_error = "GraphQL: Something is wrong"
+
+    _, warnings = with_job(github)
+
+    assert "couldn't handle #3" in warnings[0]
+
+
+def test_an_auto_merge_that_a_person_turned_off_stays_off_whatever_renovate_does() -> (
+    None
+):
+    # Renovate turned it on again with the next version of homedarts-for-autodarts#1166.
+    github = FakeGitHub(an_update(1), pull(2, enabled=LATER))
+    github.behind = {1: 0, 2: 1}
+    github.events = {1: [switched_off(DENNIS), switched_on(THE_APP)]}
+
+    summary, warnings = with_job(github)
+
+    assert warnings == []
+    assert github.stops == [("on", 1)]
+    assert github.switched == [(1, "--disable-auto")]
+    assert [number for number, _ in github.updated] == [2]
+    assert notes(summary)[1] == HELD
+
+
+def test_an_update_that_a_person_holds_merges_by_nobody() -> None:
+    # Renovate merged homedarts-for-autodarts#1162 itself two hours after a person had
+    # turned its auto-merge off, and the bot would have, as every check had passed.
+    github = merged_by_itself(1)
+    github.events = {1: [switched_on(THE_APP), switched_off(DENNIS)]}
+
+    summary, _ = with_job(github)
+
+    assert github.merged == []
+    assert github.stops == [("on", 1)]
+    assert github.switched == []
+    assert notes(summary)[1] == HELD
+    # The next run finds the label of the bot, and has nothing to do.
+    github.pulls = [of_renovate(1, labels=[STOP_UPDATING])]
+    github.events[1].append(stopped(THE_APP))
+    summary, _ = with_job(github)
+    assert github.stops == [("on", 1)]
+    assert notes(summary)[1] == HELD
+
+
+@pytest.mark.parametrize(
+    ("actor", "stops"),
+    [(THE_APP, [("off", 1)]), (DENNIS, [])],
+    ids=["the bot", "a person"],
+)
+def test_an_update_goes_on_once_a_person_turns_its_auto_merge_on(
+    actor: dict[str, str], stops: list[tuple[str, int]]
+) -> None:
+    # The bot takes only its own label off.
+    github = FakeGitHub(
+        an_update(1, enabler="Dennis-Otto", labels=[STOP_UPDATING], checks=passed())
+    )
+    github.behind = {1: 1}
+    github.events = {1: [switched_off(DENNIS), stopped(actor), switched_on(DENNIS)]}
+
+    with_job(github)
+
+    assert github.stops == stops
+    assert github.switched == []
+    assert [number for number, _ in github.updated] == [1]
+
+
+def test_an_update_that_gave_way_and_conflicts_goes_back_to_renovate() -> None:
+    # Which builds its branch anew only without the label, and turns auto-merge on then.
+    github = FakeGitHub(
+        an_update(1, enabled=None, labels=[STOP_UPDATING], mergeable="CONFLICTING"),
+        a_release(),
+    )
+    github.behind = {1: 1, 3: 0}
+    github.events = {1: [stopped(THE_APP), switched_off(THE_APP)]}
+
+    summary, _ = with_job(github)
+
+    assert github.stops == [("off", 1)]
+    assert github.switched == []
+    assert notes(summary)[1] == (
+        "conflicts with `main`; Renovate builds its branch anew."
+    )
+
+
+@pytest.mark.parametrize("state", ["closed", "open"])
+def test_an_update_that_merged_before_the_bot_held_it_is_no_warning(state: str) -> None:
+    github = FakeGitHub(an_update(1))
+    github.events = {1: [switched_off(DENNIS), switched_on(THE_APP)]}
+    github.switch_error = "GraphQL: Can't disable auto-merge"
+    github.state = state
+
+    summary, warnings = with_job(github)
+
+    assert bool(warnings) is (state == "open")
+    if state == "closed":
+        assert notes(summary)[1] == "merged or closed since the list."
 
 
 MERGED = "2026-12-23T11:52:33Z"
@@ -2003,7 +2549,6 @@ WAY = (
 OFF = ": the bot turned its auto-merge off until its turn comes."
 ON_AGAIN = "no longer gives way, so the bot turned its auto-merge on again:"
 FLIES = "up to date with `main`, and its checks run: it merges next."
-THE_APP = {"__typename": "Bot", "login": "demo-release"}
 
 
 def with_pictures(number: int, **options: Any) -> dict[str, Any]:
@@ -2224,6 +2769,19 @@ def test_pictures_whose_auto_merge_the_bot_didnt_turn_off_stay_out_of_the_line(
     assert notes(summary)[1] == (
         "its auto-merge is off, so it stays out of the line until it is on again."
     )
+
+
+def test_pictures_that_a_person_turned_off_before_the_bot_did_stay_off() -> None:
+    github = FakeGitHub(with_pictures(1, enabled=None))
+    github.behind = {1: 1}
+    github.events = {
+        1: [switched_off(DENNIS), switched_on(THE_APP), switched_off(THE_APP)]
+    }
+
+    summary, _ = with_job(github)
+
+    assert github.switched == []
+    assert notes(summary)[1].startswith("its auto-merge is off")
 
 
 @pytest.mark.parametrize("enabled", [EARLY, None])
@@ -2579,7 +3137,13 @@ def test_a_pull_request_takes_what_gh_lists() -> None:
     found = Pull.of(data, NOW)
 
     assert found == Pull(
-        9, "feat/change-9", f"{9:040x}", "", "UNKNOWN", True, "", {}, author=CONTRIBUTOR
+        9,
+        "feat/change-9",
+        f"{9:040x}",
+        EARLY,
+        "UNKNOWN",
+        True,
+        author=CONTRIBUTOR,
     )
     required = frozenset(REQUIRED)
     assert found.pending(required)
@@ -3532,14 +4096,6 @@ def test_the_command_writes_the_summary_and_the_warnings(
     assert cli.main(["--repo", REPO, "next-branch"], api=Api(github)) == 1
     out, err = capsys.readouterr()
     assert "GitHub refused a request" in out
-    assert err.startswith("::warning::The branch bot couldn't handle #1:")
-
-    # A run that shows as a check of a pull request passes with the warnings alone.
-    assert (
-        cli.main(["--repo", REPO, "next-branch", "--warnings-only"], api=Api(github))
-        == 0
-    )
-    _, err = capsys.readouterr()
     assert err.startswith("::warning::The branch bot couldn't handle #1:")
 
 

@@ -134,14 +134,28 @@ def test_the_branch_bot_moves_its_line_on_at_once() -> None:
     assert set(inputs) == {"after", "attempt"}
     assert all(field["type"] == "string" for field in inputs.values())
     assert all(field["default"] == "" for field in inputs.values())
-    job = job_in(text, "update")
-    condition = condition_of(job)
+    # A run for auto-merge shows as a check of its pull request, and one that the next
+    # run cancelled as a failed one, on seven pull requests at once on 28 December 2026.
+    # So its only job starts the bot in a run of its own, and nothing cancels it.
+    start = job_in(text, "start")
     # A pull request from a fork takes its place in the line: the bot only reads it
     # from the API.
-    assert condition == (
+    assert condition_of(start) == (
         "!github.event.repository.fork && "
-        "(github.event_name != 'pull_request_target' || "
-        "github.event.pull_request.base.ref == github.event.repository.default_branch)"
+        "github.event_name == 'pull_request_target' && "
+        "github.event.pull_request.base.ref == github.event.repository.default_branch"
+    )
+    assert "concurrency" not in start
+    assert "environment" not in start
+    assert start["permissions"] == {"actions": "write"}
+    assert not steps_using(start, "actions/checkout")
+    # The PR coach explains it on the pull request, and no job that never runs there.
+    explained = tomllib.loads((ROOT / ".github/checks.toml").read_text("utf-8"))
+    assert start["name"] in explained["check"]
+    job = job_in(text, "update")
+    assert job["name"] not in explained["check"]
+    assert condition_of(job) == (
+        "!github.event.repository.fork && github.event_name != 'pull_request_target'"
     )
     # The token of the job handles the runs of forks, with the one right that takes, so
     # that the release app needs none: the merges of the account that it names are the
@@ -176,8 +190,8 @@ def test_the_branch_bot_moves_its_line_on_at_once() -> None:
         ("contents", "write"),
     ):
         assert permissions[permission] == access, permission
-    # A group on the job: a run whose job skips, as for a pull request into another
-    # branch, would otherwise cancel the run that updates.
+    # A group on the job: a run whose job skips, as for auto-merge that was turned on,
+    # would otherwise cancel the run that updates.
     assert "concurrency" not in parse(text)
     assert job["concurrency"] == {
         "group": "update-branches",
@@ -195,16 +209,10 @@ def test_the_branch_bot_moves_its_line_on_at_once() -> None:
         if "run" in step and step["name"] != WAIT_FOR_DOCKER
     ][-1]
     assert "${{" not in run
-    assert (
-        'next-branch "${only[@]}" "${after[@]}" | tee -a "$GITHUB_STEP_SUMMARY"' in run
-    )
+    assert 'next-branch "${after[@]}" | tee -a "$GITHUB_STEP_SUMMARY"' in run
     # After the end of a check, the bot first asks whether GitHub started it.
     assert '[[ -n "$AFTER" ]]' in run
     assert 'after=(--after "$AFTER" --attempt "${ATTEMPT:-1}")' in run
-    # A run for auto-merge shows as a check of that pull request, and the bot-health
-    # bot ignores it: it passes with the warnings.
-    assert '[[ "$GITHUB_EVENT_NAME" == pull_request_target ]]' in run
-    assert "only=(--warnings-only)" in run
     assert "set -o pipefail" in run
     dangerous = accepted_dangerous_triggers()
     assert "update-branches.yml" in dangerous

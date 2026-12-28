@@ -231,6 +231,12 @@ description = "Conflicts with main: a person merges it, or the bot that made it 
 group = "release"
 
 [[label]]
+name = "stop-updating"
+color = "fbca04"
+description = "Renovate leaves it alone: it waits for a person or the release; the branch bot sets it"
+group = "release"
+
+[[label]]
 name = "bot-failure"
 color = "d93f0b"
 description = "A bot or a scheduled workflow fails on the default branch; closes when it passes again"
