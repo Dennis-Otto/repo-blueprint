@@ -1,6 +1,6 @@
 # A Home Assistant integration tests with Home Assistant's own test plugin
 
-- Status: accepted
+- Status: accepted, amended on 2026-12-28 with the extra `bluetooth` of the test plugin, for every integration
 - Date: 2026-11-15
 
 ## Context
@@ -17,7 +17,7 @@ The tests of a Home Assistant integration need a Home Assistant and the fixtures
 
 Option 3.
 
-- **The plugin:** `stacks/home-assistant/requirements-test.in` pins `pytest-homeassistant`, without an extra: the sample integration needs no Bluetooth, and an integration that does asks for `pytest-homeassistant[bluetooth]`. The pin stays exact, so that a Home Assistant that needs a newer Python fails its update instead of an older one being chosen. `pytest-cov`, `pytest-timeout` and `pytest-github-actions-annotate-failures`, which the old plugin brought and `scripts/check.sh` and `pyproject.toml` use, get lines of their own; `pytest-xdist` still comes with the plugin.
+- **The plugin:** `stacks/home-assistant/requirements-test.in` pins `pytest-homeassistant[bluetooth]`, also for an integration without Bluetooth, as the sample is one: only the extra names the version of habluetooth that the plugin works with (see the consequences). The pin stays exact, so that a Home Assistant that needs a newer Python fails its update instead of an older one being chosen. `pytest-cov`, `pytest-timeout` and `pytest-github-actions-annotate-failures`, which the old plugin brought and `scripts/check.sh` and `pyproject.toml` use, get lines of their own; `pytest-xdist` still comes with the plugin.
 - **respx stays off as a plugin of pytest:** `-p no:respx` in `addopts` of `pyproject.toml`, as the README of the plugin asks, so that Home Assistant puts its own httpx in place before anything imports httpx.
 - **The sample tests** import from `pytest_homeassistant.common`, and `tests/conftest.py` drops the fixture that asked for `enable_custom_integrations`: the `hass` of the plugin enables the integrations of `custom_components` by itself.
 - **No acceptance:** Home Assistant 2026.11.1 pins Pillow 13.0.0, so `stacks/home-assistant/osv-scanner.toml` keeps its explanation and accepts nothing, and `.github/renovate-accepted.json5` has no rule. Its template gives every kind the empty file while the blueprint accepts nothing there: `replaced()` stops a render whose text it doesn't find, and a test fails once the blueprint accepts a version again, until the template takes its rules again.
@@ -29,3 +29,8 @@ Option 3.
 The test base of an integration follows Home Assistant on the day of each release, without waiting for a person to copy its fixtures, and the advisories that a release of Home Assistant fixes leave the tests with its update. Two things behave differently in the tests of an integration: the `hass` of the plugin names `tests/testing_config` as its configuration, without creating it, so a test that writes there takes `hass_tmp_config_dir` for `hass_config_dir`; and its `freezer` moves the clock of the event loop too, so a poll that a coordinator schedules comes due on `freezer.tick`.
 
 Since release 1.28.12, `stacks/home-assistant/osv-scanner.toml` accepts a version again that Home Assistant pins and that no release fixes, such as orjson 3.13.0, each with its reason and its end, and the template takes its rules again.
+
+Until 2026-12-28, the plugin came without its extra, as the sample needs no Bluetooth. But the plugin patches a function of habluetooth in every test, and without the extra nothing says which habluetooth it needs: home-assistant-bluetooth brings the newest one. The refresh of the lock files of that week brought habluetooth 10, which no longer has the function that the plugin of 2026.12.3 patches, and every test of the sample failed ([#1516](https://github.com/Dennis-Otto/repo-blueprint/pull/1516)). Two ways were tried:
+
+- **A limit, `habluetooth<10`,** ends with a Home Assistant whose plugin patches the function that only habluetooth 10 has, as its development version does already. That update would fail until a person takes the limit out, and it would fail without a limit as well, since the lock file keeps the older habluetooth.
+- **The extra** pins habluetooth and its other packages of Bluetooth at the versions of its Home Assistant, so they move with each update of the plugin by themselves, and nothing has an end that somebody must remember. The tests of every integration install four more packages for it: aiohasupervisor, aiousbwatcher, asyncinotify and serialx. homedarts-for-autodarts, which uses Bluetooth, had the extra from the start.
