@@ -7,6 +7,8 @@
 # as well, but the tests ask for it themselves; and Python-Markdown with
 # pymdown-extensions and the types of Python-Markdown, with which the tests render
 # headings as the website does, for the anchors of .github/github_anchors.py.
+# shellcheck-py has its version here, as in stacks/devcontainer/requirements.in, so that
+# a refresh of this lock file alone doesn't part the two.
 # Renovate keeps this list and the hash-pinned requirements-dev.txt current.
 copier
 coverage
@@ -21,5 +23,5 @@ pytest-timeout
 pytest-xdist
 pyyaml
 ruff
-shellcheck-py
+shellcheck-py==0.11.0.1
 types-markdown

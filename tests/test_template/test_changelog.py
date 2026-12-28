@@ -2150,10 +2150,10 @@ def test_a_pull_request_that_changes_how_the_mutants_run_tries_them() -> None:
         "stacks/mutation/requirements.txt",
     ]
     assert "if" not in step_in(plan_job, SPLIT_THE_CODE)
-    # The stats of a pull request take up to 25 minutes, its sample 12 more; every
+    # The stats of a pull request take up to 50 minutes, its sample 12 more; every
     # week each takes hours. mutmut keeps the mutants it reached; Infection reports at
     # its end only, within the time of the job.
-    for key, limit, minutes in (("stats", "25m", 40), ("mutation", "12m", 25)):
+    for key, limit, minutes in (("stats", "50m", 65), ("mutation", "12m", 25)):
         job = job_in(parsed, key)
         assert job["env"]["MUTMUT_LIMIT"] == (
             f"${{{{ github.event_name == 'pull_request' && '{limit}' || '320m' }}}}"
