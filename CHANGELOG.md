@@ -7,6 +7,13 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.37.8](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.37.7...v1.37.8) (2026-12-28)
+
+### Bug fixes
+
+* **deps:** lock file maintenance ([#1534](https://github.com/Dennis-Otto/repo-blueprint/issues/1534)) ([bd47e49](https://github.com/Dennis-Otto/repo-blueprint/commit/bd47e499193cf693c81961c1975ff1d1391571b6))
+* **deps:** update the tools of the cloudflare workers ([#1533](https://github.com/Dennis-Otto/repo-blueprint/issues/1533)) ([1d9e6b4](https://github.com/Dennis-Otto/repo-blueprint/commit/1d9e6b4ff0a41d6a58ad2d8bd16a7f8b0136296d))
+
 ## [1.37.7](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.37.6...v1.37.7) (2026-12-28)
 
 ### Bug fixes
