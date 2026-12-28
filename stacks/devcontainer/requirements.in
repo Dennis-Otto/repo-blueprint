@@ -11,4 +11,4 @@
 # Renovate moves both and compiles their lock files again with the command in the header
 # of each.
 # https://github.com/Dennis-Otto/repo-blueprint
-shellcheck-py==0.11.0.1
+shellcheck-py==0.12.0.1
