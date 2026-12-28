@@ -9,9 +9,10 @@ coverage
 hypothesis
 mypy
 # Home Assistant's own test plugin, which it publishes with each of its releases at
-# the same version. An integration that uses Bluetooth asks for its packages with
-# pytest-homeassistant[bluetooth].
-pytest-homeassistant==2026.12.3
+# the same version. The extra brings the packages of its Bluetooth at the versions of
+# that release: the plugin patches habluetooth in every test, also in those of an
+# integration without Bluetooth, and says only with the extra which version it needs.
+pytest-homeassistant[bluetooth]==2026.12.3
 # The plugins of pytest that the test plugin doesn't bring: the coverage of each
 # process of pytest-xdist, which scripts/check.sh measures, the time limit of each
 # test in pyproject.toml, and the annotations of a failed test in the CI.

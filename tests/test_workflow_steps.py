@@ -48,6 +48,7 @@ from workflow_steps import (
     workflow,
 )
 
+from blueprint.auto_merge import BOTS, BY_GITHUB, STOP_UPDATING
 from blueprint.github import NO_ANSWER
 
 pytestmark = pytest.mark.skipif(
@@ -686,6 +687,11 @@ TESTED = {
         "pull-request",
         "Open, update or close the pull request of the release",
     ): "test_sync_issue_assistant.py",
+    (
+        "update-branches.yml",
+        "start",
+        "Start the branch bot",
+    ): "test_workflow_steps.py",
     (
         "upstream.yml",
         "nextcloud",
@@ -1341,7 +1347,8 @@ def test_a_check_that_passed_for_renovate_with_auto_merge_starts_nothing(
     assert done.returncode == 0, done.stderr
     assert done.called("workflow run") == []
     assert done.summary == (
-        "CI (python) passed for #12, which GitHub's auto-merge merges, so the branch "
+        "CI (python) passed for #12, which GitHub's auto-merge merges or which has the "
+        "label stop-updating, so the branch "
         "bot has nothing to do.\n"
     )
 
@@ -1376,6 +1383,9 @@ RENOVATE_SAYS = (
         ("disabled", False),
         ("only the notes", False),
         ("no description", False),
+        # Of 27 such starts within two hours of 28 December 2026, each replaced the run
+        # before it.
+        ("it waits", False),
     ],
 )
 def test_only_what_renovate_merges_itself_starts_the_branch_bot(
@@ -1404,6 +1414,8 @@ def test_only_what_renovate_merges_itself_starts_the_branch_bot(
         )
     elif change == "no description":
         data["body"] = None
+    elif change == "it waits":
+        data["labels"] = [{"name": "dependencies"}, {"name": STOP_UPDATING}]
 
     done = start_the_branch_bot(
         tmp_path,
@@ -1470,8 +1482,8 @@ def test_a_branch_bot_that_github_refuses_to_start_fails_with_what_follows(
     [
         ("push", "", "", ""),
         ("schedule", "", "", ""),
-        # Its run for auto-merge shows as a check of the pull request.
-        ("pull_request_target", "", "", " --warnings-only"),
+        # After auto-merge was turned on or off, which the job start hands on.
+        ("workflow_dispatch", "", "", ""),
         # After the end of a check, started by hand from a workflow of before the
         # attempt was named.
         ("workflow_dispatch", "77", "2", " --after 77 --attempt 2"),
@@ -1495,6 +1507,51 @@ def test_a_branch_bot_that_fails_fails_its_step(tmp_path: Path) -> None:
 
     assert done.returncode == 3
     assert done.summary == "#12 is brought up to date.\n"
+
+
+def test_auto_merge_turned_on_or_off_starts_the_branch_bot_in_a_run_of_its_own(
+    tmp_path: Path,
+) -> None:
+    call = "workflow run update-branches.yml"
+    done = run_step(
+        tmp_path,
+        "update-branches.yml",
+        "start",
+        "Start the branch bot",
+        answers=[exact(call)],
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert done.commands == [call]
+
+
+@pytest.mark.parametrize(
+    ("answer", "code", "said"),
+    [
+        (Answer(r"workflow run .*", err="HTTP 403", code=1), 1, "::error title="),
+        # An outage of GitHub is no red check of the pull request.
+        (
+            Answer(r"workflow run .*", err="HTTP 503: Service Unavailable", code=1),
+            0,
+            "::notice title=",
+        ),
+    ],
+)
+def test_a_branch_bot_that_github_doesnt_start_says_what_catches_up(
+    tmp_path: Path, answer: Answer, code: int, said: str
+) -> None:
+    done = run_step(
+        tmp_path,
+        "update-branches.yml",
+        "start",
+        "Start the branch bot",
+        answers=[answer],
+        env={"INSTEAD": "the branch bot didn't start"},
+        stubs={"sleep": recording("sleep")},
+    )
+
+    assert done.returncode == code
+    assert said in done.stdout
 
 
 def move_the_line(
@@ -1768,21 +1825,80 @@ def test_every_dependabot_update_merges_itself_a_major_one_too() -> None:
     assert "waits for the maintainer" not in text
 
 
+def switched(what: str, login: str | None, **more: str) -> dict[str, Any]:
+    """An event of the auto-merge of a pull request, as GitHub lists it."""
+    kind = "Bot" if login in ("the-app", "dependabot", "a-pager") else "User"
+    actor = {"__typename": kind, "login": login} if login else None
+    return {"__typename": what, "actor": actor, **more}
+
+
+SWITCHED_ON = "AutoSquashEnabledEvent"
+SWITCHED_OFF = "AutoMergeDisabledEvent"
+
+
+@WITH_JQ
+@pytest.mark.parametrize(
+    ("events", "held"),
+    [
+        ([], ""),
+        ([switched(SWITCHED_ON, "the-app")], ""),
+        # Each new commit of Dependabot turned it on again.
+        ([switched(SWITCHED_OFF, "ada"), switched(SWITCHED_ON, "the-app")], "ada"),
+        ([switched(SWITCHED_OFF, None)], "ghost"),
+        ([switched(SWITCHED_OFF, "ada"), switched(SWITCHED_ON, "ada")], ""),
+        # GitHub did, as for one that a person closed and opened again.
+        ([switched(SWITCHED_OFF, "ada", reasonCode="closed")], ""),
+        ([switched(SWITCHED_OFF, "dependabot")], ""),
+        ([switched(SWITCHED_OFF, "ada", reasonCode="converted_to_draft")], "ada"),
+        # Any other app acts for a person, as for the branch bot.
+        (
+            [switched(SWITCHED_OFF, "a-pager"), switched(SWITCHED_ON, "the-app")],
+            "a-pager",
+        ),
+        ([switched(SWITCHED_OFF, "ada"), switched(SWITCHED_ON, "a-pager")], ""),
+    ],
+)
 def test_a_dependabot_update_merges_only_the_commit_that_was_checked(
-    tmp_path: Path,
+    tmp_path: Path, events: list[dict[str, Any]], held: str
 ) -> None:
     url = "https://github.com/o/r/pull/3"
+    merge = f"pr merge --auto --squash --match-head-commit fed987 {url}"
+    pull = {"timelineItems": {"nodes": events}}
     done = run_step(
         tmp_path,
         "dependabot-automerge.yml",
         "auto-merge",
         "Enable automatic squash merge",
-        answers=[exact(f"pr merge --auto --squash --match-head-commit fed987 {url}")],
-        env={"GH_TOKEN": "app-token", "PR_URL": url, "PR_HEAD_SHA": "fed987"},
+        answers=[
+            Answer(
+                r"(?s)api graphql -F owner=\{owner\} -F name=\{repo\} -F number=3 .*",
+                json={"data": {"repository": {"pullRequest": pull}}},
+            ),
+            exact(merge),
+        ],
+        env={
+            "GH_TOKEN": "app-token",
+            "BOTS": "dependabot github-actions renovate the-app",
+            "BY_GITHUB": " ".join(sorted(BY_GITHUB)),
+            "PR_NUMBER": "3",
+            "PR_URL": url,
+            "PR_HEAD_SHA": "fed987",
+        },
     )
 
     assert done.returncode == 0, done.stderr
-    assert len(done.calls) == 1
+    assert done.called(re.escape(merge)) == ([] if held else [merge])
+    assert (f"{held} turned auto-merge off" in done.summary) is bool(held)
+
+
+def test_the_merge_of_dependabot_and_the_branch_bot_know_the_same_bots() -> None:
+    env = step(
+        "dependabot-automerge.yml", "auto-merge", "Enable automatic squash merge"
+    )
+    [*bots, app] = env["env"]["BOTS"].split(" ", 3)
+    assert {f"{name}[bot]" for name in bots} == BOTS
+    assert app == "${{ steps.app.outputs.app-slug }}"
+    assert set(env["env"]["BY_GITHUB"].split()) == BY_GITHUB
 
 
 DECIDES = "Decide whether the release merges itself"
@@ -5828,7 +5944,7 @@ OUTAGE_JOBS = {
         "diagrams",
     ),
     "renovate-fix.yml": ("decide", "engine", "apply"),
-    "update-branches.yml": ("update",),
+    "update-branches.yml": ("start", "update"),
 }
 PROBE = "Tell an outage of GitHub from a refused token"
 GH_CALL = re.compile(r"(?<![\w-])gh (?!help\b)\w+")
