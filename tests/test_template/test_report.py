@@ -1222,6 +1222,8 @@ def test_the_flaky_test_bot_reports_no_job_that_failed_outside_the_code(
         ),
         # A named step, without a log.
         (("Keep the coverage report",), failed(LOST), None),
+        # A job out of time whose log GitHub no longer has, with an error of its own.
+        ((), failed(OUT_OF_TIME, "3 of the tests failed"), None),
         # A log without an error that doesn't end in the runner's cleanup: the runner
         # was lost in the middle of a test.
         (
@@ -1298,6 +1300,7 @@ def test_the_flaky_test_bot_reports_no_job_that_failed_outside_the_code(
         "own action",
         "container",
         "named step without a log",
+        "out of time after an error without a log",
         "lost runner",
         "end-to-end test",
         "own host",
@@ -1312,7 +1315,7 @@ def test_the_flaky_test_bot_reports_a_job_that_failed_in_the_code(
     log: str | None,
 ) -> None:
     # A failure of the code keeps its row, also when an upload failed next to it.
-    conclusion = "cancelled" if annotations == failed(OUT_OF_TIME) else "failure"
+    conclusion = "cancelled" if failed(OUT_OF_TIME)[0] in annotations else "failure"
     job = job_of_a_run(11, "check (python)", conclusion)
     job["steps"] = [{"name": step, "conclusion": "failure"} for step in steps]
     done = report_of_one_job(tmp_path, job, annotations, log)

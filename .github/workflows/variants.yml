@@ -296,7 +296,7 @@ jobs:
           commit="$(git rev-parse HEAD)"
           # A new kind of project, which the latest release doesn't offer yet, starts
           # from this commit until the release that brings it.
-          if ! git show "$latest:copier.yml" | grep -qE "^    .+: $KIND\$"; then
+          if ! grep -qE "^    .+: $KIND\$" <<<"$(git show "$latest:copier.yml")"; then
             echo "::notice::The latest release $latest has no kind $KIND yet; its update starts from the release that brings it."
             latest="$commit"
           fi

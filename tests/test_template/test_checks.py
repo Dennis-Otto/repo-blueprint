@@ -21,6 +21,7 @@ from shared import (
 from shell import BASH, in_bash
 
 from blueprint.binaries import UNREVIEWABLE, Binary, binaries
+from blueprint.migrate import project_files
 from blueprint.pages import CELL_WORDS, layouts, long_blocks, long_cells, shown
 from test_template.rendering import (
     FEATURE_FRAGMENT,
@@ -1965,6 +1966,62 @@ def test_only_the_dev_container_of_a_nextcloud_app_builds_a_php_extension(
             < setup.index("docker-php-ext-install intl")
             < setup.index('echo "Ready')
         )
+
+
+# A grep behind a pipe that may end before it has read everything: with -q, -m or -L.
+ENDS_EARLY = re.compile(
+    r"(?<!\|)\|\s*(?:\\\n\s*)?grep\s(?:[^|\n]*\s)?"
+    r"(?:-[A-Za-z]*[qmL]|--quiet|--silent|--max-count|--files-without-match)"
+)
+
+
+def shell_of(project: Path) -> dict[str, str]:
+    """Each script of a project and each command of its workflows and of its action, by
+    where it is."""
+    found = {
+        path: (project / path).read_text(encoding="utf-8")
+        for path in project_files(project)
+        if path.endswith(".sh") or path.startswith(".githooks/")
+    }
+    for path in (*project.glob(".github/workflows/*.yml"), *project.glob("action.yml")):
+        data = load_yaml(path.read_text(encoding="utf-8"))
+        jobs = data["jobs"] if "jobs" in data else {"action": data["runs"]}
+        for name, job in jobs.items():
+            for number, step in enumerate(job.get("steps", [])):
+                where = f"{path.name}, {name}, {step.get('name', number)}"
+                found[where] = step.get("run", "")
+    return found
+
+
+@pytest.mark.parametrize("kind", ["blueprint", *KINDS])
+def test_no_script_and_no_step_pipes_into_a_grep_that_ends_early(
+    projects: dict[str, Path], kind: str
+) -> None:
+    # With pipefail, such a pipe can fail although grep finds the text: grep ends at
+    # once, and what still writes to it fails (SC2337 of ShellCheck 0.12). GitHub runs a
+    # step without a shell of its own without pipefail, but actionlint checks it as if
+    # it had one, and a line moves from one step to another.
+    shell = shell_of(ROOT if kind == "blueprint" else projects[kind])
+    assert {"scripts/check.sh", ".githooks/pre-push"} <= shell.keys()
+    assert [where for where, text in shell.items() if ENDS_EARLY.search(text)] == []
+
+
+@pytest.mark.parametrize(
+    ("command", "early"),
+    [
+        ("occ status | grep -q installed", True),
+        ("git show HEAD |\n  grep --fixed-strings --quiet text", True),
+        ("git show HEAD | \\\n  grep -F -m 1 text", True),
+        ("cat a b | grep -vqE '^x'", True),
+        ('grep -q installed <<<"$(occ status)"', False),
+        ("test -f a || grep -q text a", False),
+        ("occ status | grep -c installed", False),
+    ],
+)
+def test_the_search_for_such_a_pipe_knows_each_way_to_write_it(
+    command: str, early: bool
+) -> None:
+    assert bool(ENDS_EARLY.search(command)) == early
 
 
 def test_the_lock_file_of_the_dev_container_pins_shellcheck_alone() -> None:
