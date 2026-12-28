@@ -2559,3 +2559,47 @@ def test_a_dry_run_of_the_upstream_bot_shows_its_pull_request_and_changes_nothin
     workflow = (project / ".github/workflows/upstream.yml").read_text(encoding="utf-8")
     assert "a fragment of the changelog, changelog.d/nextcloud-<version>.md" in workflow
     assert "CHANGELOG.md" not in workflow
+
+
+# Nextcloud as the starter script asks for it: at first occ fails, then it is installed
+# and has no trusted domain yet, and then it answers both, with a lot of text behind the
+# words that the loop looks for. Waiting once more is one time too many.
+INSTALLING = """set -euo pipefail
+run=demo
+waits=0
+sleep() {
+  waits=$((waits + 1))
+  ((waits <= 2)) || exit 3
+}
+occ() {
+  case "$waits $1" in
+    0*) return 1 ;;
+    "1 config:system:get") return 1 ;;
+    *" status") echo '{"installed":true}' ;;
+    *) echo nextcloud ;;
+  esac
+  seq 1 40000
+}
+"""
+
+
+@pytest.mark.skipif(BASH is None, reason="the loop runs in bash, Git Bash on Windows")
+def test_the_pictures_wait_until_nextcloud_is_installed(
+    projects: dict[str, Path], tmp_path: Path
+) -> None:
+    script = (projects["nextcloud-app"] / "scripts/screenshots.sh").read_text("utf-8")
+    start = script.index("for ((second = 0; ; second += 5)); do\n")
+    loop = script[start : script.index("\ndone\n", start)] + "\ndone\n"
+    waits = tmp_path / "waits.sh"
+    waits.write_text(
+        INSTALLING + loop + 'echo "ready after $waits"\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+
+    assert BASH
+    run = subprocess.run(
+        [BASH, waits.as_posix()], capture_output=True, text=True, check=False
+    )
+
+    assert (run.returncode, run.stdout) == (0, "ready after 2\n"), run.stderr

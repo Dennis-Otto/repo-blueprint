@@ -1198,7 +1198,7 @@ jobs:
               return 0
             fi
             if [[ -n "$missing" && "$conclusion" == cancelled && -z "$steps" ]] &&
-              ! grep -vF "$TIMED" <<<"$errors" | grep -q .; then
+              ! grep -q . <<<"$(grep -vF "$TIMED" <<<"$errors")"; then
               verdict=outside
               where="the runner, which left no log"
               return 0
