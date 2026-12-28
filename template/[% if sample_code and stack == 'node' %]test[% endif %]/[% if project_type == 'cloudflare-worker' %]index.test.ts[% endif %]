@@ -5,7 +5,7 @@
 // src/index.ts and calls worker.fetch(request, { ...env, TOKEN: "test" },
 // createExecutionContext()), with env and createExecutionContext from cloudflare:test.
 import { exports } from "cloudflare:workers";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
 import { greet } from "../src/greet.ts";
@@ -19,8 +19,8 @@ describe("greet", () => {
     expect(() => greet("  ")).toThrow(RangeError);
   });
 
-  it("keeps every name", () => {
-    fc.assert(
+  it("keeps every name", async () => {
+    await fc.assert(
       fc.property(
         fc.string().filter((name) => name.trim() !== ""),
         (name) => greet(name).includes(name.trim()),

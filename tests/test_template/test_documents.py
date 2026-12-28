@@ -48,7 +48,7 @@ def remapper(project: Path) -> Callable[[str], str]:
     """The remaps of lychee.toml, as lychee applies them: the first rule whose regular
     expression matches a link changes it."""
     config = tomllib.loads((project / "lychee.toml").read_text(encoding="utf-8"))
-    rules = []
+    rules: list[tuple[re.Pattern[str], str]] = []
     for rule in config["remap"]:
         pattern, replacement = rule.split()
         # Lychee writes a group of the regular expression as $1, Python as \g<1>.

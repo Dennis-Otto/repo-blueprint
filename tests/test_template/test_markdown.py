@@ -743,6 +743,9 @@ def test_a_new_repository_photographs_its_website_and_what_its_kind_shows(
     assert "page.clock.set_fixed_time(CLOCK)" in script
     assert "-r /tmp/screenshots-browser-requirements.txt" in script
     assert 'docker network create --internal "$run"' in script
+    # With pipefail, a pipe into grep -q can fail although grep finds the text: grep ends
+    # at once, and what still writes to it fails (SC2337 of ShellCheck).
+    assert not re.search(r"\| *grep -\w*q", script)
     assert (project / ".github/screenshots-browser-requirements.txt").read_text(
         encoding="utf-8"
     ) == (ROOT / "stacks/screenshots/requirements-browser.txt").read_text(

@@ -100,6 +100,24 @@ def test_no_script_calls_what_it_looks_up_by_a_name_from_outside(
         assert not re.search(r"\.get\([^()]*\)(\?\.)?\(", script), path.name
 
 
+@pytest.mark.parametrize("kind", NODE)
+def test_the_sample_tests_wait_for_every_property_of_fast_check(
+    projects: dict[str, Path], kind: str
+) -> None:
+    # fast-check 5 has no default export, and its assert always answers a promise: a
+    # test that doesn't await it ends before a property fails.
+    texts = [
+        text
+        for path in (projects[kind] / "test").glob("*.test.ts")
+        if '"fast-check"' in (text := path.read_text(encoding="utf-8"))
+    ]
+    assert len(texts) == 1
+    assert '\nimport * as fc from "fast-check";\n' in texts[0]
+    awaited = re.findall(r"(await )?\bfc\.assert\(", texts[0])
+    assert awaited
+    assert all(awaited)
+
+
 @pytest.mark.parametrize("kind", KINDS)
 def test_only_a_chrome_extension_delivers_to_the_chrome_web_store(
     projects: dict[str, Path], kind: str
