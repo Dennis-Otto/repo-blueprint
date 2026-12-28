@@ -6,7 +6,9 @@
 # Apple silicon, pip builds it from its source, whose hash the lock file pins as well,
 # and the build downloads the release of ShellCheck and checks its sha256. Only the
 # tools of that build, setuptools and setuptools-download, come from PyPI without
-# hashes there, as they do for requirements-dev.txt on Arm. Renovate compiles it again
-# with the command in the header of requirements.txt, together with requirements-dev.txt.
+# hashes there, as they do for requirements-dev.txt on Arm. Its version stands here and
+# in requirements-dev.in, so that a refresh of one lock file alone doesn't part the two:
+# Renovate moves both and compiles their lock files again with the command in the header
+# of each.
 # https://github.com/Dennis-Otto/repo-blueprint
-shellcheck-py
+shellcheck-py==0.11.0.1
