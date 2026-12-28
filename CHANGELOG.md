@@ -7,6 +7,17 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.37.5](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.37.4...v1.37.5) (2026-12-28)
+
+### Bug fixes
+
+* **deps:** update alpine:3.25 docker digest to deacde4 ([#1500](https://github.com/Dennis-Otto/repo-blueprint/issues/1500)) ([d3ec7ab](https://github.com/Dennis-Otto/repo-blueprint/commit/d3ec7ab28028c65c0797ce20a8fa100c98db24df))
+* **deps:** update davidanson/markdownlint-cli2 docker tag to v0.25.0 ([#1503](https://github.com/Dennis-Otto/repo-blueprint/issues/1503)) ([355ed33](https://github.com/Dennis-Otto/repo-blueprint/commit/355ed330473141e11b3ed84cc2aea902364811ab))
+* **deps:** update dependency pytest-homeassistant to v2026.12.3 ([#1501](https://github.com/Dennis-Otto/repo-blueprint/issues/1501)) ([cec7674](https://github.com/Dennis-Otto/repo-blueprint/commit/cec7674835bbaa0fddc05ff3f2b3820eba28575d))
+* **deps:** update the tools of the cloudflare workers ([#1505](https://github.com/Dennis-Otto/repo-blueprint/issues/1505)) ([47bf814](https://github.com/Dennis-Otto/repo-blueprint/commit/47bf814782b695da339861fdeb34069076a5f2b3))
+* **deps:** update the tools of the documents ([#1502](https://github.com/Dennis-Otto/repo-blueprint/issues/1502)) ([34e7ece](https://github.com/Dennis-Otto/repo-blueprint/commit/34e7ece7b8ab75efd8ea8678a822fea26cbfde79))
+* **deps:** update the tools of the node packages ([#1506](https://github.com/Dennis-Otto/repo-blueprint/issues/1506)) ([8052aa5](https://github.com/Dennis-Otto/repo-blueprint/commit/8052aa5a5ba93fc5c87a672f7d056978ea98dd5e))
+
 ## [1.37.4](https://github.com/Dennis-Otto/repo-blueprint/compare/v1.37.3...v1.37.4) (2026-12-27)
 
 ### Bug fixes
