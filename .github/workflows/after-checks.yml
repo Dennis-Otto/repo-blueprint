@@ -317,7 +317,7 @@ jobs:
       pull-requests: read # the head of a pull request
     steps:
       - name: Block every host that the job doesn't need
-        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: block
           disable-sudo-and-containers: true
@@ -716,7 +716,7 @@ jobs:
       issues: write
     steps:
       - name: Block every host that the job doesn't need
-        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: block
           disable-sudo-and-containers: true
@@ -1601,7 +1601,7 @@ jobs:
       actions: write
     steps:
       - name: Block every host that the job doesn't need
-        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: block
           disable-sudo-and-containers: true
@@ -1818,7 +1818,7 @@ jobs:
       pull-requests: read
     steps:
       - name: Block every host that the job doesn't need
-        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: block
           disable-sudo-and-containers: true
@@ -2004,7 +2004,7 @@ jobs:
       actions: write
     steps:
       - name: Block every host that the job doesn't need
-        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: block
           disable-sudo-and-containers: true
@@ -2161,7 +2161,7 @@ jobs:
       pull-requests: read
     steps:
       - name: Block every host that the job doesn't need
-        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: block
           disable-sudo-and-containers: true
@@ -2402,7 +2402,7 @@ jobs:
       pull-requests: read # the head of a pull request
     steps:
       - name: Block every host that the job doesn't need
-        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: block
           disable-sudo-and-containers: true
@@ -2693,7 +2693,7 @@ jobs:
       pull-requests: write
     steps:
       - name: Block every host that the job doesn't need
-        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: block
           disable-sudo-and-containers: true
@@ -2850,7 +2850,7 @@ jobs:
       alerts: ${{ steps.look.outputs.alerts }}
     steps:
       - name: Block every host that the job doesn't need
-        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: block
           disable-sudo-and-containers: true
@@ -3088,7 +3088,7 @@ jobs:
       pull-requests: write # the suggestions on a pull request from a fork, and the comment when the bot fails
     steps:
       - name: Block every host that the job doesn't need
-        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: block
           disable-sudo-and-containers: true
@@ -3271,7 +3271,7 @@ jobs:
         id: branch-app
         continue-on-error: true
         if: steps.collect.outputs.action == 'commit' && steps.release-app.outputs.ready == 'true'
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.RELEASE_AUTOMATION_CLIENT_ID }}
           private-key: ${{ secrets.RELEASE_AUTOMATION_PRIVATE_KEY }}
@@ -3303,7 +3303,7 @@ jobs:
         if: >-
           contains(fromJSON('["pull-request", "close"]'), steps.collect.outputs.action) &&
           steps.release-app.outputs.ready == 'true'
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.RELEASE_AUTOMATION_CLIENT_ID }}
           private-key: ${{ secrets.RELEASE_AUTOMATION_PRIVATE_KEY }}
@@ -3444,7 +3444,7 @@ jobs:
       pull-requests: write # the title, the files and the commits of the pull request, and the comment when the bot fails
     steps:
       - name: Block every host that the job doesn't need
-        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: block
           disable-sudo-and-containers: true
@@ -3606,7 +3606,7 @@ jobs:
         id: app
         continue-on-error: true
         if: steps.release-app.outputs.ready == 'true'
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.RELEASE_AUTOMATION_CLIENT_ID }}
           private-key: ${{ secrets.RELEASE_AUTOMATION_PRIVATE_KEY }}
@@ -3694,7 +3694,7 @@ jobs:
       HEADLINE: "docs: draw the diagrams anew"
     steps:
       - name: Block every host that the job doesn't need
-        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: block
           disable-sudo-and-containers: true
@@ -3867,7 +3867,7 @@ jobs:
         id: app
         continue-on-error: true
         if: steps.release-app.outputs.ready == 'true'
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.RELEASE_AUTOMATION_CLIENT_ID }}
           private-key: ${{ secrets.RELEASE_AUTOMATION_PRIVATE_KEY }}

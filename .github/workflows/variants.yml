@@ -93,7 +93,7 @@ jobs:
       pictures: ${{ steps.pictures.outputs.due }}
     steps:
       - name: Record the network traffic of the job
-        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: audit
       # The merge commit of a pull request, the main it merges into, and every tag, for
@@ -114,7 +114,7 @@ jobs:
         timeout-minutes: 2
         with:
           # renovate: datasource=pypi depName=uv
-          version: "0.13.15"
+          version: "0.14.0"
           enable-cache: true
           prune-cache: true
           cache-dependency-glob: requirements-dev.txt
@@ -124,7 +124,7 @@ jobs:
         timeout-minutes: 5
         with:
           # renovate: datasource=pypi depName=uv
-          version: "0.13.15"
+          version: "0.14.0"
           enable-cache: true
           prune-cache: true
           cache-dependency-glob: requirements-dev.txt
@@ -205,7 +205,7 @@ jobs:
       PROJECT: variant
     steps:
       - name: Record the network traffic of the job
-        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: audit
       # With every tag, for the latest release.
@@ -232,7 +232,7 @@ jobs:
         timeout-minutes: 2
         with:
           # renovate: datasource=pypi depName=uv
-          version: "0.13.15"
+          version: "0.14.0"
           enable-cache: true
           prune-cache: true
           cache-dependency-glob: |
@@ -244,7 +244,7 @@ jobs:
         timeout-minutes: 5
         with:
           # renovate: datasource=pypi depName=uv
-          version: "0.13.15"
+          version: "0.14.0"
           enable-cache: true
           prune-cache: true
           cache-dependency-glob: |
@@ -454,7 +454,7 @@ jobs:
           EOF
       - name: Set up the oldest PHP of the app
         if: matrix.kind == 'nextcloud-app' && steps.php.outputs.oldest != steps.php.outputs.tools
-        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
         timeout-minutes: 5
         with:
           php-version: ${{ steps.php.outputs.oldest }}
@@ -462,7 +462,7 @@ jobs:
           coverage: none
       - name: Set up the PHP of the tools
         if: matrix.start != 'adopted' && matrix.kind == 'nextcloud-app'
-        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
         timeout-minutes: 5
         with:
           php-version: ${{ steps.php.outputs.tools }}
@@ -561,7 +561,7 @@ jobs:
         timeout-minutes: 5
         run: |
           docker run --rm --volume "$PWD/$PROJECT:/repo:ro" --workdir /repo \
-            ghcr.io/hadolint/hadolint:v2.17.0@sha256:fcfb13bca1f605f3eb57d6afe57feb3451d1d4cbdfee1d3bdeeb3e7275b0f569 \
+            ghcr.io/hadolint/hadolint:v2.18.0@sha256:e4093683fae651e75680fc691340cc9c1b800f207c9f7a87e60d25658bd8ae57 \
             hadolint --no-color Dockerfile
 
       # The step App of an Electron app starts it in Electron, which needs a screen, the
@@ -929,7 +929,7 @@ jobs:
         timeout-minutes: 5
         run: |
           docker run --rm --volume "$PWD/$PROJECT:/workdir" \
-            davidanson/markdownlint-cli2:v0.24.2@sha256:c768e94d8bb161c449bde28f60656929ca1f02c3010a405f65c9cac71563a889 \
+            davidanson/markdownlint-cli2:v0.25.0@sha256:b08223e17462fa15145e5ec429cd965cda4f9bc006ead6cd4dacc7de1a4edb06 \
             "**/*.md"
       # The Renovate of the Renovate workflow, which reads the rules of every project.
       # In a new repository only: an update gives every file of the blueprint as a new
@@ -942,7 +942,7 @@ jobs:
         timeout-minutes: 5
         run: |
           docker run --rm --volume "$PWD/$PROJECT:/usr/src/app" --workdir /usr/src/app \
-            ghcr.io/renovatebot/renovate:45.47.1@sha256:fa31fbeacf826308933f68530dbac64c0a5a794be7a749e5d7e0a827bbe05249 \
+            ghcr.io/renovatebot/renovate:45.56.4@sha256:0e9dfdb02801fad78ece5428d79473af4e816fa5c5c3efff22edd5a0a2d45564 \
             renovate-config-validator --strict .github/renovate.json5 .github/renovate-blueprint.json5
       - name: Validate the integration with hassfest
         if: matrix.start != 'adopted' && matrix.kind == 'home-assistant'
@@ -987,7 +987,7 @@ jobs:
       PROJECT: variant
     steps:
       - name: Record the network traffic of the job
-        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: audit
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1002,7 +1002,7 @@ jobs:
         timeout-minutes: 5
         with:
           # renovate: datasource=pypi depName=uv
-          version: "0.13.15"
+          version: "0.14.0"
           enable-cache: true
           prune-cache: true
           cache-dependency-glob: |
@@ -1076,7 +1076,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Record the network traffic of the job
-        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: audit
       # The plan too: a plan that fails skips the legs, which would look like none had
