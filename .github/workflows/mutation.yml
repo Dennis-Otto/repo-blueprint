@@ -61,7 +61,7 @@ jobs:
       parts: ${{ steps.plan.outputs.parts }}
     steps:
       - name: Record the network traffic of the job
-        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: audit
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -107,7 +107,7 @@ jobs:
       how: ${{ steps.how.outputs.plan }}
     steps:
       - name: Record the network traffic of the job
-        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: audit
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -188,7 +188,7 @@ jobs:
         timeout-minutes: 5
         with:
           # renovate: datasource=pypi depName=uv
-          version: "0.13.15"
+          version: "0.14.0"
           enable-cache: true
           prune-cache: true
           cache-dependency-glob: |
@@ -246,15 +246,17 @@ jobs:
     # one that failed or was skipped, however far above it.
     if: ${{ !cancelled() && needs.plan.outputs.kind == 'python' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ github.event_name == 'pull_request' && 40 || 350 }}
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 65 || 350 }}
     permissions:
       contents: read
     env:
-      # The suite runs about ten times as long under the trampolines as without them.
-      MUTMUT_LIMIT: ${{ github.event_name == 'pull_request' && '25m' || '320m' }}
+      # The suite runs about ten times as long under the trampolines as without them:
+      # in homedarts-for-autodarts, the largest of the fleet, 7 to 20 minutes in
+      # December 2026, by the speed of the runner, and once more than 25.
+      MUTMUT_LIMIT: ${{ github.event_name == 'pull_request' && '50m' || '320m' }}
     steps:
       - name: Record the network traffic of the job
-        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: audit
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -274,7 +276,7 @@ jobs:
         timeout-minutes: 5
         with:
           # renovate: datasource=pypi depName=uv
-          version: "0.13.15"
+          version: "0.14.0"
           enable-cache: true
           prune-cache: true
           cache-dependency-glob: |
@@ -354,7 +356,7 @@ jobs:
       INFECTION_LIMIT: ${{ github.event_name == 'pull_request' && '18m' || '330m' }}
     steps:
       - name: Record the network traffic of the job
-        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: audit
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -374,7 +376,7 @@ jobs:
         timeout-minutes: 5
         with:
           # renovate: datasource=pypi depName=uv
-          version: "0.13.15"
+          version: "0.14.0"
           enable-cache: true
           prune-cache: true
           cache-dependency-glob: |
@@ -468,7 +470,7 @@ jobs:
           EOF
       - name: Set up the PHP of the tools
         if: needs.plan.outputs.kind == 'php'
-        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
         timeout-minutes: 5
         with:
           php-version: ${{ steps.php.outputs.version }}
@@ -604,7 +606,7 @@ jobs:
       contents: read
     steps:
       - name: Record the network traffic of the job
-        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: audit
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -698,7 +700,7 @@ jobs:
       issues: write
     steps:
       - name: Block every host that the job doesn't need
-        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: block
           disable-sudo-and-containers: true

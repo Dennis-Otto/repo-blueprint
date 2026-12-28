@@ -139,8 +139,8 @@ occ() {
 # that it writes: a setting of this script before that would race it for config.php.
 echo "Waiting for Nextcloud to install itself."
 for ((second = 0; ; second += 5)); do
-  if occ status --output=json 2>/dev/null | grep -q '"installed":true' &&
-    occ config:system:get trusted_domains 2>/dev/null | grep -qx nextcloud; then
+  if grep -q '"installed":true' <<<"$(occ status --output=json 2>/dev/null)" &&
+    grep -qx nextcloud <<<"$(occ config:system:get trusted_domains 2>/dev/null)"; then
     break
   fi
   if ((second >= 600)); then
