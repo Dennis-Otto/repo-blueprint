@@ -929,7 +929,7 @@ jobs:
         timeout-minutes: 5
         run: |
           docker run --rm --volume "$PWD/$PROJECT:/workdir" \
-            davidanson/markdownlint-cli2:v0.24.2@sha256:c768e94d8bb161c449bde28f60656929ca1f02c3010a405f65c9cac71563a889 \
+            davidanson/markdownlint-cli2:v0.25.0@sha256:b08223e17462fa15145e5ec429cd965cda4f9bc006ead6cd4dacc7de1a4edb06 \
             "**/*.md"
       # The Renovate of the Renovate workflow, which reads the rules of every project.
       # In a new repository only: an update gives every file of the blueprint as a new
