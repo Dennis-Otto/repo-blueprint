@@ -10,7 +10,8 @@ from pathlib import Path
 import pytest
 from shared import ROOT
 
-from blueprint import cli
+from blueprint import adopt, cli
+from blueprint.auto_merge import STOP_UPDATING
 from blueprint.cli import main
 from blueprint.fixes import OPT_OUT
 from blueprint.migrate import (
@@ -23,16 +24,19 @@ from blueprint.migrate import (
     MKDOCS,
     MOVABLE,
     NO_BOT_FIXES_LABEL,
+    STOP_UPDATING_LABEL,
     Migration,
     contribution_labels,
     issue_assistant_project,
     label_name,
     migrate,
     no_bot_fixes_label,
+    stop_updating_label,
 )
 
 # As every repository of the blueprint has it up to the release that moves the labels.
-OLD = """# group decides who sets a label:
+OLD = (
+    """# group decides who sets a label:
 #   type       the kind of an issue
 #   decision   set by the maintainer only
 #   release    set by the bots
@@ -77,8 +81,11 @@ color = "5319e7"
 description = "The pull request of the release bot"
 group = "release"
 """
+    + f"\n{STOP_UPDATING_LABEL}\n"
+)
 
-NEW = """# group decides who sets a label:
+NEW = (
+    """# group decides who sets a label:
 #   type       the kind of an issue
 #   decision   set by the maintainer only
 #   contribution set by the maintainer; the assistant's digest names candidates
@@ -126,6 +133,8 @@ color = "5319e7"
 description = "The pull request of the release bot"
 group = "release"
 """
+    + f"\n{STOP_UPDATING_LABEL}\n"
+)
 
 
 # As the repositories that took release 1.1.0 by an update have it: without the label
@@ -295,6 +304,24 @@ def test_an_update_after_1_1_0_adds_the_label(tmp_path: Path) -> None:
         "wontfix",
         "no-bot-fixes",
     ]
+
+
+def test_an_update_adds_the_label_of_the_branch_bot(tmp_path: Path) -> None:
+    [label] = tomllib.loads(STOP_UPDATING_LABEL)["label"]
+    [wanted] = [each for each in adopt.LABELS if each["name"] == STOP_UPDATING]
+    assert label == wanted
+    # After the last label of its group, as every repository has some of the bots.
+    without = NEW.replace(f"\n{STOP_UPDATING_LABEL}\n", "")
+    assert STOP_UPDATING not in without
+    root = project(tmp_path, f"{without}\n# Ours\n")
+    [found] = migrate(root, fix=True)
+    assert isinstance(found, Migration)
+    assert found.moved is stop_updating_label
+    after = f"{without}\n{STOP_UPDATING_LABEL}\n\n# Ours\n"
+    assert (root / LABELS).read_text(encoding="utf-8") == after
+    assert not migrate(root, fix=False)
+    declined = f"# {STOP_UPDATING}: not here\n{without}"
+    assert stop_updating_label(declined) == declined
 
 
 def test_the_check_names_what_is_left_and_writes_nothing(tmp_path: Path) -> None:

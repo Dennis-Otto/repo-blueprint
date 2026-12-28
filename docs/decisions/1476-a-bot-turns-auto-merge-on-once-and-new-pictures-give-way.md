@@ -1,6 +1,6 @@
 # A bot turns auto-merge on once, and new pictures give way
 
-- Status: accepted, amends [0028](0028-bring-one-pull-request-at-a-time-up-to-date.md) and [0037](0037-pictures-renew-themselves-by-their-pixels.md)
+- Status: accepted, amends [0028](0028-bring-one-pull-request-at-a-time-up-to-date.md) and [0037](0037-pictures-renew-themselves-by-their-pixels.md), amended by [1518](1518-the-release-goes-first-and-a-person-turns-auto-merge-off-for-good.md), with which a person has the last word over Renovate and Dependabot as well
 - Date: 2026-12-23
 
 ## Context
