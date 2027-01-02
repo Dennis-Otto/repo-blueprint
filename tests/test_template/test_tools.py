@@ -70,6 +70,9 @@ def test_the_blueprint_follows_its_own_template(tmp_path: Path) -> None:
         project_type="github-action",
         python_package="blueprint",
         license="MIT-0",
+        # The year of the first release, which the license keeps. The default is the
+        # year of today, with which this test failed from the first of January on.
+        copyright="2026 Dennis Otto",
         successor=True,
         homepage="https://dennis-otto.github.io/repo-blueprint/",
     )
