@@ -77,11 +77,15 @@
   // The fix of a vulnerability of a package that a manifest names comes at once, on
   // any day, in a pull request of its own, and merges once every required check
   // passes; that of an indirect package keeps the week of the refresh of the lock
-  // files (decision 1286 of the blueprint).
+  // files (decision 1286 of the blueprint). It raises the range in the manifest, in
+  // place of the lock file alone, Renovate's own choice here, which goes before every
+  // rule below: npm refuses that for an entry of overrides, so that the fix never
+  // came (decision 1537 of the blueprint).
   vulnerabilityAlerts: {
     minimumReleaseAge: null,
     schedule: ["at any time"],
     automerge: true,
+    rangeStrategy: "bump",
   },
   osvVulnerabilityAlerts: true,
   // Renovate logs at the level info alone that two updates of one dependency met in
@@ -223,7 +227,8 @@
       // update of the lock file alone, Renovate would call npm install with
       // <name>@<version>, which npm refuses for a package that an override names:
       // "Override for tar@8.1.4 conflicts with direct dependency" (EOVERRIDE), so
-      // that the branch of promptline never came (#1335 of the blueprint).
+      // that the branch of promptline never came (#1335 of the blueprint). The fix of
+      // a vulnerability raises the range at once, by vulnerabilityAlerts above.
       matchManagers: ["npm"],
       matchDepTypes: ["overrides"],
       rangeStrategy: "replace",

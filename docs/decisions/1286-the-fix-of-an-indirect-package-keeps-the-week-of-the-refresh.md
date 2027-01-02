@@ -1,6 +1,6 @@
 # The fix of an indirect package keeps the week of the refresh
 
-- Status: accepted, amends [0005](0005-renovate-instead-of-dependabot.md) and follows up [0137](0137-the-refresh-of-the-lock-files-merges-by-itself-from-versions-a-week-old.md)
+- Status: accepted, amends [0005](0005-renovate-instead-of-dependabot.md) and follows up [0137](0137-the-refresh-of-the-lock-files-merges-by-itself-from-versions-a-week-old.md); amended by [1537](1537-the-fix-of-a-vulnerability-raises-the-range-of-the-manifest.md), with which the fix of a package that a manifest names raises its range there, also in `overrides`
 - Date: 2026-12-13
 
 ## Context

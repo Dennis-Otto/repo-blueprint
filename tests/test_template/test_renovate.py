@@ -1152,9 +1152,8 @@ def test_an_advisory_without_a_fix_is_accepted_alone_and_ends(config: str) -> No
 
 # The packages of the build of an Electron app whose advisories no version that its
 # tools ask for fixes yet (repo-blueprint#1232): tar 7 under electron-builder and
-# node-gyp, and plist 3 under app-builder-lib, @electron/osx-sign and
-# @electron/universal.
-ELECTRON_ACCEPTED = ("tar", "plist")
+# node-gyp.
+ELECTRON_ACCEPTED = ("tar",)
 
 
 def test_the_build_of_an_electron_app_accepts_advisories_alone_and_for_a_month() -> (
@@ -1422,11 +1421,15 @@ def test_the_weekly_refresh_of_the_lock_files_merges_by_itself_from_versions_a_w
     for manager in ("poetry", "bundler", "gomod"):
         assert refresh_of(shared, own, manager) == WAITS, manager
     # The age of a refresh, and the command after it, are for the refresh alone: the
-    # fix of a vulnerability still comes at once and merges on its own.
+    # fix of a vulnerability still comes at once and merges on its own. Renovate
+    # forces the settings of this block over every rule, its own rangeStrategy for it
+    # too, update-lockfile, with which npm install fails with EOVERRIDE for an entry of
+    # overrides (#1537): bump writes the fixed version into the manifest instead.
     assert shared["vulnerabilityAlerts"] == {
         "minimumReleaseAge": None,
         "schedule": ["at any time"],
         "automerge": True,
+        "rangeStrategy": "bump",
     }
     # The fix of an indirect package keeps the week of the refresh, as the owner
     # decided on 2026-12-12 (decision 1286), and the comments of the rules say so for
@@ -1451,6 +1454,7 @@ def test_the_weekly_refresh_of_the_lock_files_merges_by_itself_from_versions_a_w
         assert "at once, on any day, in a pull request of its own" in security
         assert "once every required check passes" in security
         assert "keeps the week of the refresh" in security
+        assert "raises the range in the manifest" in security
         rule = comment_above(text, r'^      matchManagers: \["npm"')
         assert "The week holds for such a fix" in rule, runner
         assert "one to two weeks after its release" in rule, runner
