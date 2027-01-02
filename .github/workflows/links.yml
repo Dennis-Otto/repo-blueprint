@@ -78,7 +78,7 @@ jobs:
       !startsWith(github.head_ref, 'release-please--') ||
       github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     # The check reaches every host that the documents link to, so its token only reads;
     # the job issue below writes the issue of broken links.
     permissions:
@@ -139,12 +139,13 @@ jobs:
           key: lychee-${{ github.run_id }}
           restore-keys: lychee-
       # .github/lychee.sh downloads lychee through the API, with the token of the job,
-      # which lychee takes for the links to GitHub as well (decision 0133). The weekly
-      # run keeps an issue of the broken links instead of failing.
+      # which lychee takes for the links to GitHub as well (decision 0133), and asks
+      # again after one and two minutes while only servers failed. The weekly run keeps
+      # an issue of the broken links instead of failing.
       - name: Check the links of the documentation
         id: lychee
         if: steps.documents.outputs.files != ''
-        timeout-minutes: 10
+        timeout-minutes: 15
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}

@@ -246,13 +246,14 @@ jobs:
     runs-on: ubuntu-24.04
     # The sum of the timeouts of its steps (HACS, hassfest, the oldest Home Assistant)
     # and room for the PR coach, so that a slow pull still gets its explanation.
-    timeout-minutes: 30
+    timeout-minutes: 32
     env:
       # What the steps of HACS and of hassfest run first, with eval "$AGAIN": again
-      # runs a command up to three times, 10 and then 20 seconds apart, but only while
+      # runs a command up to three times, 30 and then 90 seconds apart, but only while
       # it fails because it couldn't reach something. On 26 December 2026,
       # raw.githubusercontent.com failed HACS in three runs of
-      # Dennis-Otto/homedarts-for-autodarts, which passed when they ran again. Such a
+      # Dennis-Otto/homedarts-for-autodarts, which passed when they ran again, and a
+      # day later for two minutes, which waits of 10 and 20 seconds didn't outlast. Such a
       # try is one whose container Docker couldn't start (exit code 125), as when the
       # registry doesn't give the image, one that didn't end within two minutes, and
       # one whose output has the words of $2, an expression of grep on each line. Every
@@ -269,7 +270,7 @@ jobs:
         again() {
           local who="$1" words="$2" output="$RUNNER_TEMP/again" wait status why word token
           shift 2
-          for wait in 10 20 0; do
+          for wait in 30 90 0; do
             status=0
             timeout --kill-after=10 120 "$@" >"$output" 2>&1 || status=$?
             why=""
@@ -327,7 +328,7 @@ jobs:
         id: hacs
         if: ${{ !cancelled() }}
         # Three tries of two minutes, and the waits between them.
-        timeout-minutes: 8
+        timeout-minutes: 9
         env:
           INPUT_CATEGORY: integration
           INPUT_COMMENT: "false"
@@ -361,7 +362,7 @@ jobs:
         id: hassfest
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         # Three tries of two minutes, and the waits between them.
-        timeout-minutes: 8
+        timeout-minutes: 9
         run: |
           eval "$AGAIN"
           cat > "$RUNNER_TEMP/hassfest.json" <<'EOF'

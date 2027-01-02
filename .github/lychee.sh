@@ -5,6 +5,8 @@
 # and the exit code of lychee into the output exit_code of the step. It fails when
 # lychee fails, or found no link at all, which means that it read no document: with
 # --no-fail only for the latter, and with --may-find-none for neither of them.
+# It asks up to three times, a minute and then two minutes apart, while every link that
+# failed did so by an error of its server (5xx) or a timeout.
 #   bash .github/lychee.sh [--no-fail] [--may-find-none] report.md [lychee arguments]
 # lychee comes from its release on GitHub, at the version below and checked by its
 # sha256, through .github/download.sh and once in a job. The action downloaded it
@@ -52,9 +54,26 @@ if [[ -z "${GITHUB_TOKEN:-}" && -n "${GH_TOKEN:-}" ]]; then
 fi
 
 mkdir -p "$(dirname "$report")"
-rm -f "$report"
-code=0
-"$folder/lychee" --mode task --format markdown --output "$report" "$@" || code=$?
+# What the report says of a link that failed, and of one whose server failed or gave no
+# answer: that passes by itself, mostly within minutes. raw.githubusercontent.com
+# answered every link of two pull requests of Dennis-Otto/homedarts-for-autodarts with
+# 503 on 27 December 2026, for two minutes, and lychee 0.24 asked such a server only
+# once. Any other failure, such as a page that is gone, stays one at once, also beside
+# such a link.
+failed='^\* (\[ \] )?\['
+passing="$failed"'(5[0-9][0-9]|TIMEOUT)\] '
+for wait in 60 120 0; do
+  rm -f "$report"
+  code=0
+  "$folder/lychee" --mode task --format markdown --output "$report" "$@" || code=$?
+  if ((code == 0 || wait == 0)) || ! grep -qE "$passing" "$report" 2>/dev/null; then
+    break
+  fi
+  others="$(grep -E "$failed" "$report" | grep -cvE "$passing" || true)"
+  ((others == 0)) || break
+  echo "Only servers that failed or gave no answer are left: lychee asks again in $wait seconds."
+  sleep "$wait"
+done
 if [[ ! -s "$report" ]]; then
   echo "lychee wrote no report; its log says why." > "$report"
 fi
