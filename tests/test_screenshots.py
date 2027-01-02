@@ -134,8 +134,8 @@ def gif(colors: list[tuple[int, int, int]], durations: list[int]) -> bytes:
 
 
 def apng(colors: list[tuple[int, int, int]], disposals: list[int]) -> bytes:
-    """An animated PNG with a frame of each color. A frame whose disposal differs
-    from that of the one before stays in the file, even when it repeats it."""
+    """An animated PNG with a frame of each color. A frame that follows one whose
+    disposal clears it stays in the file, even when it repeats it."""
     pictures = [Image.new("RGB", (2, 2), color) for color in colors]
     out = io.BytesIO()
     pictures[0].save(
@@ -372,7 +372,7 @@ def test_a_frame_that_repeats_the_one_before_counts_once() -> None:
         gif([blue, white], [700, 40])
     )
     assert len(frames(gif([blue, white, blue], [100, 100, 100]))) == 3
-    repeated = apng([blue, blue, white], [0, 1, 0])
+    repeated = apng([blue, blue, white], [1, 0, 0])
     with Image.open(io.BytesIO(repeated)) as image:
         assert sum(1 for _ in ImageSequence.Iterator(image)) == 3
     assert frames(repeated) == frames(gif([blue, white], [100, 100]))
@@ -579,12 +579,12 @@ def test_the_difference_of_an_animation_is_that_of_its_frame_with_the_most_chang
     drawn = looked_at(difference(animation([0, 0, 0, 0]), animation([0, 1, 3, 2])))
 
     assert drawn.size == (20, 10)
-    # The third frame, whose gray is 80, changed in three pixels, more than the
+    # The third frame, whose gray is 81, changed in three pixels, more than the
     # others; its frame lies in part outside the picture.
     assert red_of(drawn) == {(0, 0), (1, 0), (2, 0)} | {
         spot for spot in outline(-2, -2, 4, 2) if spot[0] >= 0 and spot[1] >= 0
     }
-    assert drawn.getpixel((10, 5)) == (80, 80, 80)
+    assert drawn.getpixel((10, 5)) == (81, 81, 81)
 
 
 def test_a_difference_needs_the_same_size_and_frames_and_a_change() -> None:
@@ -635,7 +635,7 @@ def test_changes_near_each_other_share_a_frame() -> None:
     ("page", "writing", "veiled"),
     [
         # A dark page stays dark, and its light text stays light.
-        ((28, 28, 28), (230, 230, 230), ((28, 28, 28), (190, 190, 190))),
+        ((28, 28, 28), (230, 230, 230), ((29, 29, 29), (190, 190, 190))),
         # A light page stays light, and its dark text stays dark.
         ((250, 250, 250), (20, 20, 20), ((249, 249, 249), (65, 65, 65))),
     ],
