@@ -2315,8 +2315,12 @@ def settings_command(
         refused, unoffered = apply(api, repo, settings, drift, plan.private)
         after = check(api, repo, settings, plan.private)
         # A refused write shows nothing about what GitHub keeps.
-        if "security" not in {*refused, *unoffered}:
-            after = kept(repo, drift, after, plan.private)
+        taken = [
+            item
+            for item in drift
+            if item.setting.partition(".")[0] not in {*refused, *unoffered}
+        ]
+        after = kept(repo, taken, after, plan.private)
         drift = offered_only(repo, after, unoffered)
     for reason in refused.values():
         print(f"blueprint.py: {reason}", file=sys.stderr)
@@ -2527,8 +2531,18 @@ def create_command(api: Api, arguments: argparse.Namespace, root: Path) -> int:
                 file=sys.stderr,
             )
             registering = 2
-    applied = settings_command(api, repo, settings, "apply", arguments.config)
-    checklist_command(api, repo, settings, root)
+    try:
+        applied = settings_command(api, repo, settings, "apply", arguments.config)
+        checklist_command(api, repo, settings, root)
+    except GitHubError as error:
+        # The repository is there, so what is left needs the command that goes on.
+        print(
+            f"blueprint.py: {error}. {repo} is on GitHub, but its settings may not be"
+            f" applied in full: run {SETTINGS_APPLY} once that is fixed, and then"
+            " python3 .github/blueprint.py checklist.",
+            file=sys.stderr,
+        )
+        applied = 2
     print(f"None of it holds up your first change: {FIRST_CHANGE}")
     return 2 if 2 in (applied, registering) else 0
 

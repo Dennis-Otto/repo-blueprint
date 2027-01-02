@@ -323,6 +323,27 @@ def test_without_code_scanning_no_workflow_sends_its_findings_there(
 
 
 @pytest.mark.parametrize("kind", ["blueprint", *KINDS])
+def test_the_scorecard_rates_a_private_repository_only_with_code_security(
+    projects: Mapping[str, Path], kind: str
+) -> None:
+    # Its action supports no other private repository, where its run was red: the job
+    # couldn't even check out the code, as its rights named no right to read it.
+    root = ROOT if kind == "blueprint" else projects[kind]
+    job = job_in(
+        (root / ".github/workflows/scorecard.yml").read_text("utf-8"), "analysis"
+    )
+    assert condition_of(job) == (
+        f"{WITH_CODE_SCANNING} || !github.event.repository.private"
+    )
+    # The published results allow a job no right to write but these two.
+    assert job["permissions"] == {
+        "contents": "read",
+        "security-events": "write",
+        "id-token": "write",
+    }
+
+
+@pytest.mark.parametrize("kind", ["blueprint", *KINDS])
 def test_without_code_scanning_codeql_does_not_analyze(
     projects: Mapping[str, Path], kind: str
 ) -> None:

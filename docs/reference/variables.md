@@ -13,7 +13,7 @@ The workflows read the variables of the repository as `vars.NAME` and its secret
 - [`BETA_CHANNEL`](#beta_channel): `true` makes every change for users that reaches `main`, a `feat`, `fix` or `perf`, a beta of the next release, such as `1.3.0-beta.2`, which the release publishes as a prerelease for the testers who take prereleases.
 - [`BLUEPRINT_AUTOMERGE`](#blueprint_automerge): `off` makes every update of the blueprint wait for the maintainer, where its pull request would merge itself once every check passes; an update with conflicts waits either way.
 - [`BLUEPRINT_OWNERSHIP`](#blueprint_ownership): `fail` makes the check *lint* fail on a pull request of a person that changes a file of the blueprint outside the marked lines of the project in `CONTRIBUTING.md`, `SUPPORT.md`, `SECURITY.md`, `GOVERNANCE.md` and `.gitignore`.
-- [`CODE_SCANNING`](#code_scanning): `off` keeps every finding out of code scanning, which GitHub offers a private repository only with GitHub Code Security: CodeQL doesn't analyze, since its terms allow it on private code only with GitHub Code Security or Advanced Security, and its check passes with a notice; zizmor fails on every finding; OSV-Scanner and the Scorecard keep theirs in their checks.
+- [`CODE_SCANNING`](#code_scanning): `off` keeps every finding out of code scanning, which GitHub offers a private repository only with GitHub Code Security: CodeQL doesn't analyze, since its terms allow it on private code only with GitHub Code Security or Advanced Security, and its check passes with a notice; zizmor fails on every finding; OSV-Scanner keeps its own in its check, and the Scorecard, whose action supports no other private repository, is skipped there.
 - [`CWS_EXTENSION_ID`](#cws_extension_id): The ID of the item of a Chrome extension in the Chrome Web Store, from the address of the item in the Developer Dashboard, to which the workflow *Chrome Web Store* delivers every release.
 - [`CWS_PUBLISHER_ID`](#cws_publisher_id): The ID of the publisher of a Chrome extension, under *Account* in the Developer Dashboard of the Chrome Web Store; the API of the store names the item by it and `CWS_EXTENSION_ID`.
 - [`CWS_SERVICE_ACCOUNT`](#cws_service_account): The address of the service account of Google, such as `chrome-web-store@PROJECT.iam.gserviceaccount.com`, which the Developer Dashboard admits to the item and as which the workflow *Chrome Web Store* signs in, with the OIDC token of GitHub and no stored secret.
@@ -67,7 +67,7 @@ What the workflows say of it:
 
 ### `CODE_SCANNING`
 
-`off` keeps every finding out of code scanning, which GitHub offers a private repository only with GitHub Code Security: CodeQL doesn't analyze, since its terms allow it on private code only with GitHub Code Security or Advanced Security, and its check passes with a notice; zizmor fails on every finding; OSV-Scanner and the Scorecard keep theirs in their checks. The settings bot sets it to `off` on such a repository and back to `on` once GitHub offers code scanning; `[variables]` of `.github/repository.project.toml` decides instead where it names it.
+`off` keeps every finding out of code scanning, which GitHub offers a private repository only with GitHub Code Security: CodeQL doesn't analyze, since its terms allow it on private code only with GitHub Code Security or Advanced Security, and its check passes with a notice; zizmor fails on every finding; OSV-Scanner keeps its own in its check, and the Scorecard, whose action supports no other private repository, is skipped there. The settings bot sets it to `off` on such a repository and back to `on` once GitHub offers code scanning; `[variables]` of `.github/repository.project.toml` decides instead where it names it.
 
 - **Set by:** you, where you want it: in `[variables]` of `.github/repository.project.toml`, which the settings bot applies, or under *Settings → Secrets and variables → Actions → Variables*
 - **Read by:** [`ci-php.yml`](https://github.com/Dennis-Otto/repo-blueprint/blob/main/.github/workflows/ci-php.yml) (CI (php), where `ci_workflow == 'php'`); [`codeql.yml`](https://github.com/Dennis-Otto/repo-blueprint/blob/main/.github/workflows/codeql.yml) (CodeQL, every repository); [`osv-scanner.yml`](https://github.com/Dennis-Otto/repo-blueprint/blob/main/.github/workflows/osv-scanner.yml) (OSV-Scanner, every repository); [`scorecard.yml`](https://github.com/Dennis-Otto/repo-blueprint/blob/main/.github/workflows/scorecard.yml) (OpenSSF Scorecard, every repository); [`zizmor.yml`](https://github.com/Dennis-Otto/repo-blueprint/blob/main/.github/workflows/zizmor.yml) (Workflow security, every repository)
@@ -75,6 +75,7 @@ What the workflows say of it:
 What the workflows say of it:
 
 - `codeql.yml`: A private repository without GitHub Code Security has no code scanning: there the settings bot sets the variable `CODE_SCANNING` to off, and the check passes without an analysis, because the terms of CodeQL allow it on private code only with GitHub Code Security or Advanced Security.
+- `scorecard.yml`: Its action supports a private repository only with GitHub Advanced Security, or GitHub Code Security, its part that brings code scanning; the settings bot sets `CODE_SCANNING` to off without it.
 
 ### `CWS_EXTENSION_ID`
 
@@ -352,7 +353,6 @@ The token that GitHub gives every run of a workflow, for its repository alone an
 What the workflows say of it:
 
 - `publish-store.yml`: The release bot publishes a release with the `GITHUB_TOKEN`, whose events start no workflow, so Release verification starts this one once the release has passed; it also starts every day from the schedule, and by hand with a tag.
-- `release.yml`: A pull request of the release app starts the checks; one of the job's `GITHUB_TOKEN` would start none.
 
 ### `OPENAI_API_KEY`
 

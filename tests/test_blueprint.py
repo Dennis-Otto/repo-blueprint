@@ -386,6 +386,19 @@ EMPTY_REFUSED = {
 }
 
 
+# What GitHub answered on 2 January 2027 to a private repository for the approval of
+# the runs of a fork: its errors are one sentence, not a list.
+APPROVAL_REFUSED = {
+    "message": "Validation Failed",
+    "errors": "Fork PR approval is not allowed for private repositories.",
+    "documentation_url": (
+        "https://docs.github.com/rest/actions/permissions"
+        "#get-fork-pr-contributor-approval-permissions-for-a-repository"
+    ),
+    "status": "422",
+}
+
+
 class FakeGitHub:
     """The parts of GitHub's API that blueprint.py uses, kept in memory."""
 
@@ -403,8 +416,8 @@ class FakeGitHub:
                 "secret_scanning_non_provider_patterns": {"status": "disabled"},
             },
         }
-        # The switches of security_and_analysis that the plan of the repository lacks:
-        # GitHub answers their write with success and keeps them as they are.
+        # The switches of the repository and of its security_and_analysis that its plan
+        # lacks: GitHub answers their write with success and keeps them as they are.
         self.kept_off: set[str] = set()
         self.switches = {
             "immutable-releases": False,
@@ -454,6 +467,9 @@ class FakeGitHub:
         # the bypass of administrators, as a private repository without Enterprise
         # may answer 422; 0 when it doesn't.
         self.refuses_bypass = 0
+        # How GitHub answers the question for the default setup of CodeQL: by its
+        # settings, or with this refusal.
+        self.code_scanning_refusal = ""
         self.og_image = False
         # Where GitHub serves the social preview: the upload, or a card of its own.
         self.og_url = "https://opengraph.githubassets.com/1/Dennis-Otto/demo"
@@ -570,6 +586,7 @@ class FakeGitHub:
                 r"/actions/permissions/fork-pr-contributor-approval",
                 self.fork_pr_approval,
             ),
+            (r"/code-scanning/default-setup", self.default_setup),
             (r"/actions/permissions/workflow", self.workflow_permissions),
             (r"/actions/permissions/selected-actions", self.selected_actions),
             (r"/actions/permissions", self.actions_permissions),
@@ -629,7 +646,7 @@ class FakeGitHub:
                         for name, status in value.items()
                         if name not in self.kept_off
                     )
-                else:
+                elif key not in self.kept_off:
                     self.repo[key] = value
         return 200, self.repo
 
@@ -637,7 +654,15 @@ class FakeGitHub:
         self.repo["topics"] = body["names"]
         return 200, {"names": body["names"]}
 
+    def default_setup(self, method: str, body: Any) -> tuple[int, Any]:
+        if self.code_scanning_refusal:
+            return 403, {"message": self.code_scanning_refusal}
+        return 200, {"state": "not-configured"}
+
     def switch(self, method: str, body: Any, name: str) -> tuple[int, Any]:
+        if name == "private-vulnerability-reporting" and self.repo.get("private"):
+            # GitHub has it for public repositories alone.
+            return 404, {"message": "Not Found"}
         if method == "GET":
             if name == "vulnerability-alerts":
                 return (
@@ -656,6 +681,8 @@ class FakeGitHub:
         return 200, self.workflow
 
     def fork_pr_approval(self, method: str, body: Any) -> tuple[int, Any]:
+        if self.repo.get("private"):
+            return 422, APPROVAL_REFUSED
         if method == "PUT":
             self.fork_approval = body["approval_policy"]
             return 204, None
@@ -1745,10 +1772,187 @@ def test_a_variable_of_the_settings_as_code_wins_over_the_plan(
     assert main_rules(github)[-1] == "code_scanning"
 
 
+def on_github_free(github: FakeGitHub) -> None:
+    """A private repository of a user on GitHub Free, as GitHub answered its owner on
+    1 and 2 January 2027: none of these refusals was in the tests before, and each
+    stopped or failed the settings of the first real one."""
+    github.repo.update(private=True, security_and_analysis=None, allow_auto_merge=False)
+    github.kept_off.add("allow_auto_merge")
+    github.code_scanning_refusal = (
+        "Code scanning is not enabled for this repository. Please enable code scanning"
+        " in the repository settings."
+    )
+    listing = f"repos/{REPO}/rulesets?includes_parents=false&per_page=100"
+    for request in (("GET", listing), ("POST", f"repos/{REPO}/rulesets")):
+        github.fail[request] = (403, RULESETS_REFUSAL)
+    protection = f"repos/{REPO}/branches/main/protection"
+    github.fail[("GET", protection)] = (403, RULESETS_REFUSAL)
+    github.fail[("POST", f"repos/{REPO}/pages")] = (422, PAGES_REFUSAL)
+
+
+def with_every_switch(root: Path) -> None:
+    """The settings with auto-merge, the approval of the runs of a fork and every
+    switch of the security, as the template has them."""
+    config = (
+        generic_patterns(root)
+        .replace("[repository]\n", "[repository]\nallow_auto_merge = true\n")
+        .replace("[actions]\n", "[actions]\nFORK")
+        .replace('fork_pr_approval = "all_external_contributors"\n', "")
+        .replace("FORK", 'fork_pr_approval = "all_external_contributors"\n')
+    )
+    (root / ".github/repository.toml").write_text(config, encoding="utf-8")
+
+
+def test_the_settings_pass_on_a_private_repository_on_github_free(
+    github: FakeGitHub, root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    on_github_free(github)
+    with_every_switch(root)
+    run(github, root, "settings", "apply")
+    set_secrets(github)
+    capsys.readouterr()
+
+    for action in ("apply", "check"):
+        assert run(github, root, "settings", action) == 0
+        captured = capsys.readouterr()
+        assert captured.err == ""
+        match, _, notices = captured.out.partition(
+            "GitHub doesn't do this for the repository, which fails nothing:\n"
+        )
+        assert match == f"The settings of {REPO} match .github/repository.toml.\n"
+        offer = f"GitHub doesn't offer it to the private repository {REPO} on its plan"
+        once = "the next run of the settings sets it once the repository is public"
+        for setting in (
+            "repository.allow_auto_merge: GitHub has false",
+            'security.private_vulnerability_reporting: GitHub has "not offered"',
+            'security.secret_scanning: GitHub has "not offered"',
+            'security.secret_scanning_push_protection: GitHub has "not offered"',
+            'security.secret_scanning_non_provider_patterns: GitHub has "not offered"',
+        ):
+            assert (
+                f"  {setting}, the configuration wants true\n      {offer}; {once}"
+                in (notices)
+            )
+        # In the words of the errors: the message is only "Validation Failed".
+        assert (
+            '  actions.fork_pr_approval: GitHub has "not offered", the configuration'
+            f' wants "all_external_contributors"\n      {offer} and answered "Fork PR'
+            f' approval is not allowed for private repositories."; {once}'
+        ) in notices
+        assert 'rulesets: GitHub has "not offered"' in notices
+        assert (
+            f'  pages: GitHub has "off", the configuration wants "on"\n      {offer}; '
+            f"{once}"
+        ) in notices
+    # The workflows know it, and the other switches are on.
+    assert github.variables["CODE_SCANNING"] == "off"
+    assert github.variables["DEPENDENCY_REVIEW"] == "off"
+    assert github.switches["vulnerability-alerts"]
+    assert github.permissions["sha_pinning_required"]
+    # Nothing asks GitHub for what it doesn't offer.
+    written = {path for method, path in github.calls if method in ("PUT", "POST")}
+    assert f"repos/{REPO}/private-vulnerability-reporting" not in written
+    assert (
+        f"repos/{REPO}/actions/permissions/fork-pr-contributor-approval"
+    ) not in written
+
+
+def test_the_settings_of_a_private_repository_follow_once_it_is_public(
+    github: FakeGitHub, root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    on_github_free(github)
+    with_every_switch(root)
+    run(github, root, "settings", "apply")
+    set_secrets(github)
+    github.repo.update(private=False, security_and_analysis={})
+    github.repo["security_and_analysis"] = {
+        key: {"status": "disabled"} for key in blueprint.settings.ANALYSIS
+    }
+    github.kept_off.clear()
+    github.fail.clear()
+    capsys.readouterr()
+
+    assert run(github, root, "settings", "apply") == 0
+
+    assert capsys.readouterr().out == (
+        f"The settings of {REPO} match .github/repository.toml.\n"
+    )
+    assert github.repo["allow_auto_merge"] is True
+    assert github.fork_approval == "all_external_contributors"
+    assert github.switches["private-vulnerability-reporting"]
+    assert github.variables["CODE_SCANNING"] == "on"
+
+
+def test_auto_merge_that_github_keeps_off_a_private_repository_fails_no_run(
+    github: FakeGitHub, root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Only the write shows it where the rulesets can be read.
+    github.repo.update(private=True, allow_auto_merge=False)
+    github.kept_off.add("allow_auto_merge")
+    with_every_switch(root)
+    run(github, root, "settings", "apply")
+    set_secrets(github)
+    capsys.readouterr()
+
+    assert run(github, root, "settings", "apply") == 0
+
+    out = capsys.readouterr().out
+    assert (
+        f"GitHub accepted allow_auto_merge = true for {REPO} but keeps it off, likely"
+        " because the plan of the repository lacks the switch; set allow_auto_merge ="
+        " false under [repository] in .github/repository.project.toml"
+    ) in out
+
+
+def test_another_refusal_of_the_approval_of_forks_still_fails(
+    github: FakeGitHub, root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    github.repo["private"] = True
+    path = f"repos/{REPO}/actions/permissions/fork-pr-contributor-approval"
+    github.fail[("GET", path)] = 403
+
+    assert run(github, root, "settings", "check") == 2
+    assert "GitHub answered 403: simulated failure" in capsys.readouterr().err
+
+    # Nor does a public repository pass, whatever GitHub says.
+    github.repo["private"] = False
+    github.fail[("GET", path)] = (422, str(APPROVAL_REFUSED["errors"]))
+    assert run(github, root, "settings", "check") == 2
+
+
+def test_an_approval_that_the_settings_leave_out_is_no_notice(
+    github: FakeGitHub,
+) -> None:
+    github.repo["private"] = True
+
+    assert check_actions(Api(github), REPO, {}, private=True) == []
+
+
+@pytest.mark.parametrize(
+    ("refusal", "security"),
+    [
+        ("Code scanning is not enabled for this repository.", False),
+        ("Advanced Security must be enabled for this repository.", False),
+        ("Resource not accessible by integration", None),
+        ("", None),
+    ],
+)
+def test_the_plan_of_a_private_repository_without_any_switch(
+    github: FakeGitHub, refusal: str, security: bool | None
+) -> None:
+    # GitHub answers null for the switches both where the plan has none and to a token
+    # that may not read them.
+    github.repo.update(private=True, security_and_analysis=None)
+    github.code_scanning_refusal = refusal
+
+    assert read_plan(Api(github), REPO).code_security is security
+
+
 def test_a_token_that_may_not_read_the_security_decides_nothing(
     github: FakeGitHub, root: Path
 ) -> None:
     github.repo.update(private=True, security_and_analysis=None)
+    github.code_scanning_refusal = "Resource not accessible by integration"
     with_code_scanning(root)
     settings = Settings.load(root / ".github/repository.toml", root)
 
@@ -5108,6 +5312,25 @@ def test_create_fails_when_github_refuses_a_part_of_the_settings(
     assert "the pages could not be applied" in capsys.readouterr().err
     # The checklist all the same, with the rest.
     assert any(path.endswith("/community/profile") for _, path in github.calls)
+
+
+def test_create_says_how_to_go_on_when_github_stops_the_settings(
+    github: FakeGitHub,
+    copy: Path,
+    shell: Shell,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    github.fail[("GET", f"repos/{REPO}/actions/permissions")] = 403
+
+    assert run(github, copy, "create") == 2
+
+    captured = capsys.readouterr()
+    assert (
+        f"GitHub answered 403: simulated failure. {REPO} is on GitHub, but its settings"
+        " may not be applied in full: run python3 .github/blueprint.py settings apply"
+        " once that is fixed, and then python3 .github/blueprint.py checklist."
+    ) in captured.err
+    assert captured.out.endswith(f"first change: {cli.FIRST_CHANGE}\n")
 
 
 def test_create_with_dry_run_changes_nothing(
