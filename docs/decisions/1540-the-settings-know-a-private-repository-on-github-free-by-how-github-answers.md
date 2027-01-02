@@ -35,4 +35,4 @@ Option 3.
 
 ## Consequences
 
-`create --private`, `settings apply` and `settings check` pass on GitHub Free, and name in one list what GitHub doesn't offer. Once the repository is public or on a plan that has the rest, the next run of the settings sets it. The tests have a private repository that answers as GitHub did on 2027-01-02; an answer that changes shows as a failed run again, not as a setting that silently stays off.
+`create --private`, `settings apply` and `settings check` pass on GitHub Free, and name in one list what GitHub doesn't offer. `create` pushes before it applies the settings, so the runs of that first push don't know `CODE_SCANNING` yet, and OSV-Scanner, the Scorecard and the check of the workflows can be red once. Once the repository is public or on a plan that has the rest, the next run of the settings sets it. The tests have a private repository that answers as GitHub did on 2027-01-02; an answer that changes shows as a failed run again, not as a setting that silently stays off.
