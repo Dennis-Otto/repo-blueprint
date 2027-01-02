@@ -6,7 +6,8 @@ from hypothesis import settings
 
 # Property tests try fixed inputs in the CI, so that a run repeats exactly, and new
 # random ones locally and in the nightly Property tests workflow, which can replay a
-# seed.
+# seed. In the CI, Hypothesis starts with a profile of its own that has fixed inputs,
+# and a profile takes from it what it doesn't set, so "local" asks for random ones.
 settings.register_profile("ci", deadline=None, derandomize=True, print_blob=True)
-settings.register_profile("local", deadline=None)
+settings.register_profile("local", deadline=None, derandomize=False)
 settings.load_profile("ci" if os.environ.get("CI") else "local")

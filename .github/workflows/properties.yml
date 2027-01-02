@@ -67,8 +67,18 @@ jobs:
           if python -c "import pytest_timeout" 2>/dev/null; then
             options+=(--timeout=120)
           fi
+          # A profile with fixed inputs ignores the seed, and Hypothesis only warns: every
+          # night would try the same inputs and pass. So the warning is an error here.
+          options+=(-W "error:The --hypothesis-seed:hypothesis.errors.HypothesisWarning")
+          log="$RUNNER_TEMP/properties.log"
           status=0
-          python -m pytest -m hypothesis --hypothesis-profile=local --hypothesis-seed="$seed" "${options[@]}" || status=$?
+          set -o pipefail
+          python -m pytest -m hypothesis --hypothesis-profile=local --hypothesis-seed="$seed" "${options[@]}" 2>&1 | tee "$log" || status=$?
+          if grep -q -- '--hypothesis-seed=.* option has no effect' "$log"; then
+            fixed="The seed had no effect, so these tests try the same inputs every night. Where tests/conftest.py registers the profile local, add derandomize=False: settings.register_profile(\"local\", deadline=None, derandomize=False)"
+            echo "$fixed" >> "$GITHUB_STEP_SUMMARY"
+            echo "::error title=Property tests with fixed inputs::$fixed"
+          fi
           # 5: the project has no property tests yet.
           if [[ "$status" == 5 ]]; then
             echo "No property tests to run." >> "$GITHUB_STEP_SUMMARY"

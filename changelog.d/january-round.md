@@ -10,6 +10,13 @@
 - **The fix of a vulnerability in an npm override arrives.** When `overrides` in your `package.json` raises a package and the version there got an advisory of its own, Renovate asked npm for a change that npm refuses, in every run, and the fix waited for the weekly refresh. A security update now raises the version in the manifest as well as in the lock file, for every kind of package. So the users of a package that you publish get the fixed version too, and a wide range such as `>=2.0` starts at the fixed version from then on.
 - **A site that is down for a moment no longer fails the check of the links.** While every link that fails does so by an error of its server or a timeout, the check asks again after one minute and after two more. A page that is gone still fails at once.
 - **A badge that answers too slowly no longer fails the website.** The build downloads the pictures and badges of other sites anew each time, and one that took longer than five seconds turned `main` red. It starts again now, up to twice, while nothing else is wrong.
+- **The property tests of the night try new inputs again.** Hypothesis starts with fixed inputs in the CI, which the profile `local` of the template took over, so every night repeated the same ones. `tests/conftest.py` is yours, so in a Python project or a Home Assistant integration that you already have, change the line yourself:
+
+  ```python
+  settings.register_profile("local", deadline=None, derandomize=False)
+  ```
+
+  A profile of your own for such runs needs the same `derandomize=False`. Until then, the workflow *Property tests* fails and names this line, rather than pass without having tried anything new.
 - **HACS and hassfest wait longer for GitHub:** the check of a Home Assistant integration tries again after 30 and 90 seconds instead of 10 and 20, since outages of a few minutes outlasted it.
 - **The fix of a Renovate update has the type of the update.** The bot called each one `fix(deps)`, which would have made a release for a tool of the tests, and the check *release type* refused it. It also leaves an update alone while an open pull request of a person names it.
 - **A release has one section for each kind of change,** also when one pull request writes `### Bug fixes` and another one `### Fixed`: it takes the name that your changelog used last.
