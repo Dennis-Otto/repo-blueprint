@@ -256,9 +256,6 @@ def apply_security(api: Api, repo: str, drift: list[Drift]) -> None:
         drift, key=lambda item: item.setting != "security.dependabot_alerts"
     ):
         key = item.setting.removeprefix("security.")
-        if item.manual:
-            # Not offered: a request would be refused, and the others with it.
-            continue
         if key in switches:
             request = api.put if item.want else api.delete
             done = "on" if item.want else "off"
