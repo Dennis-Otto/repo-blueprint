@@ -208,15 +208,15 @@ Unter Windows legst du die Umgebung mit `py -3 -m venv %USERPROFILE%\.venvs\copi
 
 **Wenn alles in Ordnung ist:** Der Pull Request zeigt die Zeile *checks of the release*, die sagt, dass sie einmal laufen, vor dem Merge. Schalte Auto-Merge an, und sie starten binnen Minuten, siehe [Die Prüfungen laufen einmal, vor dem Merge](features/releases.md#die-prüfungen-laufen-einmal-vor-dem-merge).
 
-**Was du siehst:** Der Pull Request `chore: release x.y.z` zeigt keine Prüfungen und keine solche Zeile, und die Zusammenfassung des Release-Workflows sagt, dass das Repository keine Release-App nennt.
+**Was du siehst:** Es kommt kein Pull Request `chore: release x.y.z`, obwohl eine Funktion oder eine Korrektur gemergt ist, und die Zusammenfassung des Release-Workflows sagt *The release bot needs the release app of the owner*. In einem Repository, das seinen Release-Pull-Request schon vorher hatte, zeigt er keine Prüfungen und keine solche Zeile.
 
-**Warum:** Ohne die Release-App hält release-please den Release-Pull-Request mit dem Token des Jobs, das keinen Workflow startet, und nur die Release-App darf einen Release-Tag anlegen und signieren, sodass kein Release veröffentlicht werden kann.
+**Warum:** Nur die Release-App darf den Release-Pull-Request so öffnen, dass seine Prüfungen starten, und einen Release-Tag anlegen und signieren. Bis die App verbunden ist, sagt der Release-Workflow das in einer Warnung und besteht, und nichts geht verloren: Der erste Release-Pull-Request nimmt alles auf, was bis dahin gemergt ist.
 
 **Was zu tun ist:**
 
 1. Führe `python3 .github/blueprint.py app register` aus, wie die Seite [Dein eigenes Konto](own-account.md#3-die-release-app-registrieren) zeigt. Der Befehl registriert die Release-App, setzt ihren privaten Schlüssel und öffnet den Pull Request, der sie nennt; für eine App, die es schon gibt, tut das `app connect --key-file FILE`. Die Variable [`RELEASE_AUTOMATION_CLIENT_ID`](reference/variables.md#release_automation_client_id) nennt sie dann, und das Secret [`RELEASE_AUTOMATION_PRIVATE_KEY`](reference/variables.md#release_automation_private_key) des Environments `release` hält den Schlüssel.
 2. Installiere die App im Repository und merge den Pull Request.
-3. Starte den Release-Workflow unter *Actions → Release → Run workflow*, oder merge den nächsten Pull Request. Er aktualisiert den Release-Pull-Request als die App, und seine Prüfungen starten.
+3. Starte den Release-Workflow unter *Actions → Release → Run workflow*, oder merge den nächsten Pull Request. Er öffnet oder aktualisiert den Release-Pull-Request als die App, und seine Prüfungen starten, sobald das Release kurz vor dem Merge steht.
 
 Scheitert das Token der App, etwa bei einer App, die im Repository nicht installiert ist, oder einem Schlüssel, der nicht zu ihr gehört, scheitert der Schritt, der das Token anfordert, und der Bot-Health-Bot hält ein Issue offen, bis ein Lauf besteht. Ein anderer Pull Request, dessen Prüfungen nicht gestartet sind, startet sie, wenn eine Person ihn schließt und wieder öffnet; der Release-Pull-Request startet sie mit Auto-Merge.
 
@@ -239,7 +239,7 @@ Scheitert das Token der App, etwa bei einer App, die im Repository nicht install
 
 **Was du siehst:** Ein Lauf eines Bots, etwa Settings, der Blueprint-Bot, der Branch-Bot oder der Fix-Bot, zeigt die Annotation *This repository names no release app in the variable RELEASE_AUTOMATION_CLIENT_ID* oder *has no private key of its release app*, und seine Zusammenfassung beginnt mit *… needs the release app of the owner*.
 
-**Warum:** Jeder Bot, der als Release-App handelt, prüft die App, bevor er nach ihrem Token fragt, in seinem Schritt *Check that the release app is set up*, und nennt, was fehlt, statt am Token mit einem Fehler zu scheitern, der nichts über die Ursache sagt. Ein Bot, dessen Arbeit die der App ist, schlägt fehl: der Blueprint-Bot, der Settings-Bot, der Upstream-Bot einer Nextcloud-App, Renovate in einem Workflow des Repositorys und das Rollout. Ein Bot, der einem Pull Request nur weiterhilft, warnt und macht ohne das Token weiter: der Fix-Bot, der Branch-Bot, der Diagramm- und der Screenshot-Bot, das Mergen der Updates von Dependabot und der Release-Bot.
+**Warum:** Jeder Bot, der als Release-App handelt, prüft die App, bevor er nach ihrem Token fragt, in seinem Schritt *Check that the release app is set up*, und nennt, was fehlt, statt am Token mit einem Fehler zu scheitern, der nichts über die Ursache sagt. Ein Bot, dessen Arbeit die der App ist, schlägt fehl: der Blueprint-Bot, der Settings-Bot in seinem wöchentlichen Lauf, der Upstream-Bot einer Nextcloud-App, Renovate in einem Workflow des Repositorys und das Rollout. Ein Bot, der einem Pull Request nur weiterhilft, warnt und macht ohne das Token weiter: der Fix-Bot, der Branch-Bot, der Diagramm- und der Screenshot-Bot, das Mergen der Updates von Dependabot und der Release-Bot, der bis dahin keinen Release-Pull-Request öffnet. Auch der Settings-Bot warnt nach einem Push nur, damit der erste Push eines neuen Repositorys grün ist.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/diagrams/the-check-of-the-release-app.de.dark.svg">
@@ -345,6 +345,20 @@ bash scripts/diagrams.sh --extract
 ```
 
 Nach einem Kommentar, dass der Bot nicht committen konnte, nennt die Zusammenfassung seines Laufs, was fehlt, und [Ein Bot sagt, dass er die Release-App braucht](#ein-bot-sagt-dass-er-die-release-app-braucht), wie du es einrichtest.
+
+## Die GitHub-App zeigt kein Diagramm eines privaten Repositorys
+
+**Was du siehst:** In der GitHub-App auf dem Handy hat die README eines privaten Repositorys ein kaputtes Bild, wo ein Diagramm hingehört. Auf github.com zeigt dieselbe Seite es, und in einem öffentlichen Repository zeigt es auch die App.
+
+**Warum:** Der Blueprint zeigt ein Diagramm mit einem `<picture>`, dessen `srcset` das Bild für das dunkle Design mit einem Pfad des Repositorys nennt. In einem privaten Repository braucht ein Bild die Rechte des Lesers. Einfache Bilder in Markdown zeigte die App dort, jedes `<picture>` blieb kaputt, so gesehen auf einem iPhone im dunklen Design im Januar 2027. GitHub gibt der App beide Pfade so, wie sie in der Datei stehen. Was die App daraus macht, ist also ihre Sache, und keine Einstellung des Repositorys ändert es.
+
+**Was zu tun ist:** Zeige nur das helle Bild, das eine weiße Karte hat und in beiden Designs lesbar ist, als einfaches Markdown statt des `<picture>`:
+
+```markdown
+![Der Titel des Diagramms: seine Beschreibung](docs/images/diagrams/<name>.svg)
+```
+
+`scripts/diagrams.sh`, die Prüfung *diagrams* und der Diagramm-Bot zeichnen es weiter, denn sie finden es an seinem Pfad. Den `alt`-Text schreiben sie nur in ein `<picture>`, ändere diesen Text also mit dem Diagramm. Die einfachen Bilder, die die App zeigte, waren WebP; bleibt auch ein SVG kaputt, zeige eines als WebP oder PNG. Sobald das Repository öffentlich ist, funktioniert das `<picture>` überall.
 
 ## Der Titel eines Pull Requests hat sich geändert, oder eine Datei ist in changelog.d aufgetaucht
 

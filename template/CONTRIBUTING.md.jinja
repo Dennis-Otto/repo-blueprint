@@ -68,7 +68,7 @@ A fragment holds the entries of one pull request, each below the heading of its 
 - **Dark mode:** the settings follow the theme of the system.
 ```
 
-The headings are those of the blueprint, `Breaking changes`, `Features`, `Changes`, `Bug fixes` and `Performance`, those of [Keep a Changelog](https://keepachangelog.com/), `Added`, `Changed`, `Deprecated`, `Removed`, `Fixed` and `Security`, and every other one that `CHANGELOG.md` has already.
+The headings are those of the blueprint, `Breaking changes`, `Features`, `Changes`, `Bug fixes` and `Performance`, those of [Keep a Changelog](https://keepachangelog.com/), `Added`, `Changed`, `Deprecated`, `Removed`, `Fixed` and `Security`, and every other one that `CHANGELOG.md` has already. A release puts two names of one kind, such as `Bug fixes` and `Fixed`, under the one that the changelog took last.
 
 - **Moved by the release:** The release bot moves the entries of every fragment and of Unreleased into the section of the next release, each kind of change below one heading, and deletes the fragments in the same commit of the release pull request.
 - **Checked and fixed:** `bash scripts/check.sh` checks every fragment as the release takes it in, those that wait on `main` for the next release too, with `python3 .github/blueprint.py fragments`. A heading that surely means a kind of change, such as `### Fixes` for `### Fixed` or `## Features` for `### Features`, `python3 .github/blueprint.py fragments --fix` renames, as the fix bot does on the branch of a pull request and suggests on one from a fork; a heading as close to one kind as to another, such as `### Change`, stays for you.
@@ -271,6 +271,7 @@ The GitHub app, the stores of the projects and other renderers of Markdown show 
 </picture>
 ```
 
+- In a private repository, the GitHub app for phones leaves such a `<picture>` broken, while github.com shows it. Where its readers use the app, show the light picture alone, on its white card, as plain Markdown: `![The title: its description](docs/images/diagrams/<name>.svg)`. The script, the check and the bot draw it as well, but leave its text to you ([troubleshooting](https://dennis-otto.github.io/repo-blueprint/troubleshooting.html#the-github-app-shows-no-diagram-of-a-private-repository)).
 - A diagram runs from top to bottom (`flowchart TB`), so that it keeps its size in a narrow column and on a phone, and has `accTitle` and `accDescr` for screen readers, which the `alt` of its picture repeats.
 - Labels are text in the pictures: `<br>` breaks a line, and a label in `` "`…`" `` takes `**bold**` and `*italic*`.
 - Colors are tints that read in the light and the dark theme, the same in every repository made from the blueprint: blue (`#526cfe`) the blueprint and its bots, orange (`#f59e0b`) you and what is yours, green (`#16a34a`) what comes out, as in `classDef bot fill:#526cfe2e,stroke:#526cfe,stroke-width:2px`.

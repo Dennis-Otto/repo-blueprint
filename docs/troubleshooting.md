@@ -208,15 +208,15 @@ On Windows, create the environment with `py -3 -m venv %USERPROFILE%\.venvs\copi
 
 **When all is well:** the pull request shows the row *checks of the release*, which says that they run once, before it merges. Turn auto-merge on, and they start within minutes, see [The checks run once, before it merges](features/releases.md#the-checks-run-once-before-it-merges).
 
-**What you see:** the pull request `chore: release x.y.z` shows no checks and no such row, and the summary of the Release workflow says that the repository names no release app.
+**What you see:** no pull request `chore: release x.y.z` comes, although a feature or a fix is merged, and the summary of the Release workflow says *The release bot needs the release app of the owner*. In a repository that had its release pull request before, it shows no checks and no such row.
 
-**Why:** without the release app, release-please keeps the release pull request with the token of the job, which starts no workflow, and only the release app may create and sign a release tag, so no release can be published.
+**Why:** only the release app may open the release pull request so that its checks start, and create and sign a release tag. Until the app is connected, the Release workflow says so in one warning and passes, and nothing is lost: the first release pull request takes up everything merged so far.
 
 **What to do:**
 
 1. Run `python3 .github/blueprint.py app register`, as the page [Your own account](own-account.md#3-register-the-release-app) shows. It registers the release app, sets its private key and opens the pull request that names it, or `app connect --key-file FILE` does so for an app that exists; the variable [`RELEASE_AUTOMATION_CLIENT_ID`](reference/variables.md#release_automation_client_id) then names it, and the secret [`RELEASE_AUTOMATION_PRIVATE_KEY`](reference/variables.md#release_automation_private_key) of the environment `release` holds the key.
 2. Install the app on the repository, and merge the pull request.
-3. Start the Release workflow under *Actions → Release → Run workflow*, or merge the next pull request. It updates the release pull request as the app, and its checks start.
+3. Start the Release workflow under *Actions → Release → Run workflow*, or merge the next pull request. It opens or updates the release pull request as the app, and its checks start once the release is about to merge.
 
 When the token of the app fails, as for an app that isn't installed on the repository or a key that doesn't belong to it, the step that asks for the token fails, and the bot-health bot keeps an issue open until a run passes. Another pull request whose checks didn't start starts them when a person closes and reopens it; the release pull request starts them with auto-merge.
 
@@ -239,7 +239,7 @@ When the token of the app fails, as for an app that isn't installed on the repos
 
 **What you see:** a run of a bot, such as Settings, the blueprint bot, the branch bot or the fix bot, shows the annotation *This repository names no release app in the variable RELEASE_AUTOMATION_CLIENT_ID* or *has no private key of its release app*, and its summary starts with *… needs the release app of the owner*.
 
-**Why:** every bot that acts as the release app checks for the app before it asks for its token, in its step *Check that the release app is set up*, and names what is missing rather than fail at the token with an error that says nothing of the cause. A bot whose work is what the app does fails: the blueprint bot, the settings bot, the upstream bot of a Nextcloud app, Renovate in a workflow of the repository and the Rollout. A bot that only helps a pull request along warns and goes on without the token: the fix bot, the branch bot, the diagram and screenshot bots, the merge of Dependabot's updates and the release bot.
+**Why:** every bot that acts as the release app checks for the app before it asks for its token, in its step *Check that the release app is set up*, and names what is missing rather than fail at the token with an error that says nothing of the cause. A bot whose work is what the app does fails: the blueprint bot, the settings bot in its weekly run, the upstream bot of a Nextcloud app, Renovate in a workflow of the repository and the Rollout. A bot that only helps a pull request along warns and goes on without the token: the fix bot, the branch bot, the diagram and screenshot bots, the merge of Dependabot's updates, and the release bot, which opens no release pull request until then. The settings bot only warns after a push too, so that the first push of a new repository is green.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/diagrams/the-check-of-the-release-app.dark.svg">
@@ -345,6 +345,20 @@ bash scripts/diagrams.sh --extract
 ```
 
 After a comment that the bot couldn't commit, the summary of its run names what is missing, and [A bot says that it needs the release app](#a-bot-says-that-it-needs-the-release-app) how to set it up.
+
+## The GitHub app shows no diagram of a private repository
+
+**What you see:** in the GitHub app on a phone, a README of a private repository has a broken picture where a diagram belongs. On github.com, the same page shows it, and so does the app in a public repository.
+
+**Why:** the blueprint shows a diagram with a `<picture>`, whose `srcset` names the picture for the dark theme by a path of the repository. In a private repository, a picture needs the rights of the reader. The app showed plain pictures of Markdown there, and left each `<picture>` broken, as seen on an iPhone in the dark theme in January 2027. GitHub gives the app both paths as they stand in the file, so what it does with them is the app's own, and no setting of the repository changes it.
+
+**What to do:** show the light picture alone, which has a white card and reads in both themes, as plain Markdown instead of the `<picture>`:
+
+```markdown
+![The title of the diagram: its description](docs/images/diagrams/<name>.svg)
+```
+
+`scripts/diagrams.sh`, the check *diagrams* and the diagram bot keep drawing it, as they find it by its path. They write the `alt` only into a `<picture>`, so change this text with the diagram. The plain pictures that the app showed were in WebP; when an SVG stays broken too, show one in WebP or PNG. Once the repository is public, the `<picture>` works everywhere.
 
 ## The title of a pull request changed, or a file appeared in changelog.d
 
