@@ -236,7 +236,7 @@ The job *publish the website* of Docs, and of the Dashboard, takes the website t
 ### The link check
 
 - **What it reads:** in a pull request, the documents that it changes, and every document when it changes the rules or lychee itself, or moves or deletes a file that a document may link to. The weekly run reads every document, those in `.github/` too.
-- **A site that is down for a moment** fails nothing: while every link that fails does so by an error of its server or a timeout, the check asks again after one minute and after two more. One that stays down fails only the pull requests that link to it, as lychee keeps the answers of the sites for a day. A page that is gone fails at once.
+- **A site that is down for a moment** fails nothing: while every link that fails does so by an error of its server or a timeout, the check asks again after one minute and after two more. One that stays down fails only the pull requests that link to it, as lychee keeps the answers of the sites for a day. A page that is gone fails at once. The build of the website does the same for the pictures and badges of other sites that it downloads: when nothing but a missing answer keeps it from passing, it starts again after 10 seconds and after 30 more.
 - **[A link to a file, a folder or a heading of the repository itself](https://github.com/Dennis-Otto/repo-blueprint/blob/main/CONTRIBUTING.md#links-to-this-repository)** on `main` is read at the merge commit of the pull request, so a link to one that the pull request adds passes before the merge, and one to what it deletes fails.
 - **What it leaves out:** the changelog, the texts of the licenses in `LICENSES/` and the folders of the dependencies and of a build, such as `node_modules/` and `dist/`.
 
