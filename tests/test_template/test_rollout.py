@@ -769,8 +769,10 @@ NO_PRIVATE_KEY = (
 
 # Each job that acts as the release app, its bot, and whether its run fails without the
 # app: a bot whose work is what the app does fails, one that only helps a pull request
-# along warns, and the pull request goes on without it.
-RELEASE_APP_BOTS = {
+# along warns, and the pull request goes on without it. The settings bot warns after a
+# push, as the first one of a new repository comes before its app, and fails otherwise.
+NOT_AFTER_A_PUSH = "${{ github.event_name != 'push' }}"
+RELEASE_APP_BOTS: dict[tuple[str, str], tuple[str, bool]] = {
     ("after-checks.yml", "diagrams"): ("the diagram bot", False),
     ("after-checks.yml", "fixes"): ("the fix bot", False),
     ("after-checks.yml", "own-branch"): ("the fix bot", False),
@@ -846,7 +848,10 @@ def test_every_token_of_the_release_app_comes_after_its_check(
         assert env["CLIENT_ID"] == "${{ vars.RELEASE_AUTOMATION_CLIENT_ID }}"
         assert env["KEY_SET"] == "${{ secrets.RELEASE_AUTOMATION_PRIVATE_KEY != '' }}"
         bot, required = RELEASE_APP_BOTS[name, job_id]
-        assert (env["BOT"], env["REQUIRED"]) == (bot, "true" if required else "false")
+        fails = "true" if required else "false"
+        if name == "settings.yml":
+            fails = NOT_AFTER_A_PUSH
+        assert (env["BOT"], env["REQUIRED"]) == (bot, fails)
         assert env["TASK"], where
         assert env["WITHOUT"], where
         checked.add((name, job_id))
@@ -977,20 +982,23 @@ def test_the_settings_bot_says_what_a_refused_token_lacks(tmp_path: Path) -> Non
 
 @pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
 @pytest.mark.parametrize(
-    ("name", "job_id"), sorted(RELEASE_APP_BOTS), ids=lambda part: part
+    ("name", "job_id", "event"),
+    [
+        *((name, job_id, "schedule") for name, job_id in sorted(RELEASE_APP_BOTS)),
+        ("settings.yml", "check", "push"),
+    ],
+    ids=lambda part: part,
 )
 def test_each_bot_says_that_it_needs_the_release_app(
-    tmp_path: Path, name: str, job_id: str
+    tmp_path: Path, name: str, job_id: str, event: str
 ) -> None:
     bot, required = RELEASE_APP_BOTS[name, job_id]
     env = workflow_steps.step(name, job_id, RELEASE_APP_CHECK)["env"]
-    done = workflow_steps.run_step(
-        tmp_path,
-        name,
-        job_id,
-        RELEASE_APP_CHECK,
-        env={"CLIENT_ID": "", "KEY_SET": "false"},
-    )
+    given = {"CLIENT_ID": "", "KEY_SET": "false"}
+    if env["REQUIRED"] == NOT_AFTER_A_PUSH:
+        required = event != "push"
+        given["REQUIRED"] = str(required).lower()
+    done = workflow_steps.run_step(tmp_path, name, job_id, RELEASE_APP_CHECK, env=given)
 
     level = "error" if required else "warning"
     sentence = (
@@ -1038,6 +1046,29 @@ def test_a_bot_says_that_its_release_app_lacks_the_private_key(
     assert NO_PRIVATE_KEY in done.summary
     assert done.returncode == (1 if required else 0)
     assert done.outputs == {}
+
+
+def test_the_release_bot_does_nothing_of_a_release_without_the_release_app() -> None:
+    """The settings as code let no workflow open a pull request with the token of its
+    job, so release-please without the app failed every push to a new repository."""
+    steps = workflow_steps.job("release.yml", "release-please")["steps"]
+    names = [found.get("name") for found in steps]
+    first = names.index("Have the release pull request rebuilt on the current main")
+    # What is left without the app needs no release pull request: a draft that waits,
+    # and which of the later jobs have work.
+    without = {
+        "Take up a release that an earlier run left as a draft",
+        "Say on the release pull request why its checks wait",
+        "Look which jobs have work",
+        "Wait until Harden-Runner has removed Docker",
+    }
+    for found in steps[first:]:
+        needs_it = "steps.app.outputs.token != ''" in found.get("if", "")
+        assert needs_it is (found["name"] not in without), found["name"]
+    release = workflow_steps.step_in(
+        {"steps": steps}, "Update the release pull request, or create the release"
+    )
+    assert release["with"]["token"] == "${{ steps.app.outputs.token }}"
 
 
 @pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")

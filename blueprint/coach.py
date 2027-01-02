@@ -872,6 +872,28 @@ def check_runs(api: Api, repo: str, sha: str) -> list[Run]:
         page += 1
 
 
+def held_workflows(api: Api, repo: str, sha: str) -> list[str]:
+    """The workflows of a commit whose newest run waits for the approval of a
+    maintainer, as GitHub holds those of a pull request from the fork of an outside
+    contributor. Such a run has no job and so no check run: only the runs of the
+    workflows tell that the checks haven't even started."""
+    newest: dict[tuple[str, str], Json] = {}
+    data = api.get(f"repos/{repo}/actions/runs?head_sha={sha}&per_page=100") or {}
+    for run in data.get("workflow_runs", []):
+        key = (str(run.get("path")), str(run.get("event")))
+        # The ids of the runs grow: a pull request that was closed and opened again has
+        # a second run of each workflow.
+        if key not in newest or run["id"] > newest[key]["id"]:
+            newest[key] = run
+    return sorted(
+        {
+            str(run.get("name") or "")
+            for run in newest.values()
+            if run.get("conclusion") == "action_required"
+        }
+    )
+
+
 def signatures_required(api: Api, repo: str, base: str) -> bool:
     """Whether a rule of a branch requires signed commits. Any other refusal than that
     of a plan without rulesets is an error: the coach then gives no all-clear."""
@@ -1031,6 +1053,21 @@ def halted(stopped: list[Run]) -> list[str]:
     return lines
 
 
+def waiting(held: Sequence[str]) -> list[str]:
+    """What the report says of the workflows that GitHub holds for an approval."""
+    one = len(held) == 1
+    count = "1 workflow waits" if one else f"{len(held)} workflows wait"
+    names = ", ".join(code(name, NAME_LENGTH) for name in held[:FINDINGS])
+    more = f" and {len(held) - FINDINGS} more" if len(held) > FINDINGS else ""
+    return [
+        f"\u23f8\ufe0f **{count} for the approval of a maintainer,** and "
+        f"{'its checks haven' if one else 'their checks haven'}'t run yet: {names}"
+        f"{more}. GitHub holds the workflows of a pull request from a fork until a"
+        " maintainer starts them with *Approve and run*, after each push anew. The"
+        " contributor has nothing to do for it."
+    ]
+
+
 def merge_blocked(unverified: int) -> str:
     """What the report says first of commits that block the merge."""
     commits = "1 commit of this pull request has"
@@ -1110,11 +1147,13 @@ def render(
     parts: Sequence[Part] = (),
     unverified: int = 0,
     drafted: Sequence[str] = (),
+    held: Sequence[str] = (),
 ) -> str:
     """The comment of the PR coach on a pull request; fixed holds the files of the
     head when the fix bot made it, drafted those when the head is its draft of the
     changelog, parts what the report says of the pull request itself, after the checks,
-    and unverified how many of its commits block its merge."""
+    unverified how many of its commits block its merge, and held the workflows that
+    wait for the approval of a maintainer."""
     failed = [run for run in runs if run.failed]
     stopped = [run for run in runs if run.stopped]
     pending = sum(1 for run in runs if run.pending)
@@ -1122,10 +1161,10 @@ def render(
     if unverified:
         lines += [merge_blocked(unverified), ""]
     if merged(pull):
-        lines += [last_word(len(failed), bool(pending or stopped)), ""]
+        lines += [last_word(len(failed), bool(pending or stopped or held)), ""]
         # No run of the coach may follow, so it names none that still runs, such as
         # the clean-up that the merge started, and none to start again.
-        pending, stopped = 0, []
+        pending, stopped, held = 0, [], []
     elif failed:
         count = f"{len(failed)} check{'s' if len(failed) > 1 else ''}"
         lines += [
@@ -1134,7 +1173,7 @@ def render(
             "follows.",
             "",
         ]
-    elif pending or stopped:
+    elif pending or stopped or held:
         lines += ["⏳ No check has failed so far.", ""]
     else:
         lines += ["✅ **Every check passed.** Thank you!", ""]
@@ -1143,6 +1182,8 @@ def render(
     if pending:
         running = "1 check is" if pending == 1 else f"{pending} checks are"
         lines += [f"{running} still running.", ""]
+    if held:
+        lines += [*waiting(held), ""]
     if stopped:
         lines += [*halted(stopped), ""]
     if fixed is not None:
@@ -1262,6 +1303,7 @@ def report(
     found = {run.id: findings(api, repo, run) for run in failed[:SECTIONS]}
     if unverified:
         found[SIGNATURE_RUN] = [commit.finding() for commit in unverified]
+    held = held_workflows(api, repo, sha)
     # After the merge, nobody pulls the commit of the fix bot any more.
     headline, files = ("", []) if merged(pull) else commit_of_bot(api, repo, sha)
     body = render(
@@ -1275,6 +1317,7 @@ def report(
         parts,
         len(unverified),
         files if headline == DRAFT_HEADLINE else (),
+        held,
     )
     if comment is not None and comment.get("body") == body:
         said = f"The report of #{number} is up to date:\n\n{body}"

@@ -1,6 +1,6 @@
 # A private repository passes its checks without what its plan lacks
 
-- Status: accepted
+- Status: accepted, amended by [1540](1540-the-settings-know-a-private-repository-on-github-free-by-how-github-answers.md), with which the settings know a private repository on GitHub Free by what GitHub really answers there, and the Scorecard is skipped without GitHub Code Security
 - Date: 2026-10-25
 
 ## Context

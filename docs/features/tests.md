@@ -42,6 +42,6 @@ For a Python package or a GitHub Action: coverage-guided fuzzing of every target
 
 ## Property tests
 
-In Python and Home Assistant projects: the property tests with new random inputs every night, beyond the fixed inputs of the CI; a failure shows its seed in the summary, and a run by hand with that seed replays it.
+In Python and Home Assistant projects: the property tests with new random inputs every night, beyond the fixed inputs of the CI; a failure shows its seed in the summary, and a run by hand with that seed replays it. A night whose seed has no effect, because the profile `local` in `tests/conftest.py` has fixed inputs, fails and says what to change.
 
 **How:** `properties.yml`: Hypothesis.

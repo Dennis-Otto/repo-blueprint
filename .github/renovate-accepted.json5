@@ -8,7 +8,7 @@
 {
   "packageRules": [
     {
-      "description": "stacks/home-assistant/osv-scanner.toml accepts every advisory of orjson 3.13.0 until 2027-01-10: Home Assistant pins orjson 3.13.0, up to its latest release 2026.12.2, and no later version of orjson is out on 2026-12-13, so no update of the lock file can take a fix. Only the test plugin installs orjson here, for the tests of the integration. Looked at on 2026-12-13: the four advisories are about JSON that orjson reads or writes on behalf of an attacker, such as the body of a request; the tests run in CI on the files of the project, on no machine of a user. The update of pytest-homeassistant whose Home Assistant pins a fixed orjson ends this.",
+      "description": "stacks/home-assistant/osv-scanner.toml accepts every advisory of orjson 3.13.0 until 2027-02-01: Home Assistant pins orjson 3.13.0, up to its latest release 2026.12.4 and the beta 2027.1.0b0, and no later version of orjson is out on 2027-01-02, so no update of the lock file can take a fix. Only the test plugin installs orjson here, for the tests of the integration. Its advisories are still the four of December 2026: they are about JSON that orjson reads or writes on behalf of an attacker, such as the body of a request; the tests run in CI on the files of the project, on no machine of a user. The update of pytest-homeassistant whose Home Assistant pins a fixed orjson ends this.",
       "matchFileNames": [
         "/^stacks/home-assistant/[^/]+$/"
       ],
@@ -22,7 +22,7 @@
       "enabled": false
     },
     {
-      "description": "stacks/home-assistant/osv-scanner.toml accepts every advisory of pillow 13.0.0 until 2027-01-19: Home Assistant pins Pillow 13.0.0, up to its latest release 2026.12.3, and no released version of Pillow fixes its advisory of ImageMath on 2026-12-22: it names every version up to 13.0.0, the newest on PyPI, and the fix is merged upstream, in pull request 10641 of Pillow, but not released. Only the test plugin installs Pillow here, for the tests of the integration. The crash is in ImageMath, whose integer divide and modulo end the process on INT32_MIN with -1; the code of Home Assistant 2026.12.2, which the test plugin pins, uses no ImageMath, and no other module of Pillow imports it. The update of pytest-homeassistant whose Home Assistant pins a fixed Pillow ends this.",
+      "description": "stacks/home-assistant/osv-scanner.toml accepts every advisory of pillow 13.0.0 until 2027-02-01: Home Assistant pins Pillow 13.0.0, up to its latest release 2026.12.4 and the beta 2027.1.0b0, on 2027-01-02, and only Pillow 13.1.0 of that day fixes its advisory of ImageMath, so no update of the lock file can take the fix before Home Assistant does. Only the test plugin installs Pillow here, for the tests of the integration. The crash is in ImageMath, whose integer divide and modulo end the process on INT32_MIN with -1; the code of Home Assistant 2026.12.2, which the test plugin pins, uses no ImageMath, and no other module of Pillow imports it. The update of pytest-homeassistant whose Home Assistant pins a fixed Pillow ends this.",
       "matchFileNames": [
         "/^stacks/home-assistant/[^/]+$/"
       ],

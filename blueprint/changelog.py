@@ -107,6 +107,9 @@ KINDS = (
     "Performance",
     "Security",
 )
+# The names of one kind of change, that of the blueprint's release-please and that of
+# Keep a Changelog, which two fragments may each take.
+SAME = (("Features", "Added"), ("Changes", "Changed"), ("Bug fixes", "Fixed"))
 
 
 @dataclass(frozen=True)
@@ -385,14 +388,38 @@ def fragment_sections(fragments: Sequence[Fragment]) -> list[tuple[str, str]]:
     return sorted(sections, key=lambda section: rank.get(section[0], len(KINDS)))
 
 
+def one_name(text: str, released: str) -> str:
+    """The text with one name for each kind of change that has two in it, such as
+    Bug fixes and Fixed from two pull requests: the one that the released sections of
+    the changelog took last, or that of the blueprint. A text with one of them alone
+    keeps it."""
+    headings = headings_of(SUBHEADING, text)
+    found = {kind_of(match) for match in headings}
+    names: dict[str, str] = {}
+    for pair in SAME:
+        both = [f"### {name}" for name in pair]
+        if found.issuperset(both):
+            used = (kind_of(match) for match in headings_of(SUBHEADING, released))
+            kept = next((kind for kind in used if kind in both), both[0])
+            names |= dict.fromkeys(both, kept)
+    for match in reversed(headings):
+        if name := names.get(kind_of(match)):
+            text = f"{text[: match.start()]}{name}{text[match.end() :]}"
+    return text
+
+
 def unreleased_text(changelog: Changelog, fragments: Sequence[Fragment] = ()) -> str:
     """The text of Unreleased with the entries of the fragments, each kind of change
-    under one heading; the headings of Unreleased come first, as they are."""
+    under one heading and one name; the headings of Unreleased come first, as they
+    are."""
     found = changelog.find(UNRELEASED)
     parts = [] if found is None else [changelog.sections[found][1].strip("\n")]
     parts += [f"{heading}\n\n{body}" for heading, body in fragment_sections(fragments)]
     text = "\n\n".join(part for part in parts if part.strip())
-    return merge_headings(f"{text}\n") if text else ""
+    released = "\n".join(
+        body for heading, body in changelog.sections if not UNRELEASED.match(heading)
+    )
+    return merge_headings(one_name(f"{text}\n", released)) if text else ""
 
 
 def with_fragments(text: str, fragments: Sequence[Fragment]) -> str:

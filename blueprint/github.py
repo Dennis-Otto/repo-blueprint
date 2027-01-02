@@ -92,6 +92,12 @@ class GitHubError(Exception):
         self.details = tuple(details)
 
     @property
+    def said(self) -> str:
+        """Why GitHub refused the request, in its own words: what its errors say, or
+        its message, which alone is often only "Validation Failed"."""
+        return "; ".join(self.details) or self.message
+
+    @property
     def rate_limited(self) -> bool:
         return rate_limited(self.status, self.message)
 
@@ -217,8 +223,11 @@ def error_codes(data: Json) -> list[str]:
 def error_details(data: Json) -> list[str]:
     """What the errors of a refused request say, in GitHub's words: an error is a
     sentence of its own, such as "Variable value cannot be empty.", or an object with
-    a message, or else with the field and the code that it refused."""
+    a message, or else with the field and the code that it refused. One endpoint of the
+    Actions answers a lone sentence in place of the list."""
     errors = data.get("errors") if isinstance(data, dict) else None
+    if isinstance(errors, str) and errors:
+        return [errors]
     if not isinstance(errors, list):
         return []
     details = []

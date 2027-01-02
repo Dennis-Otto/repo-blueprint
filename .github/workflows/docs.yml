@@ -64,8 +64,8 @@ jobs:
   docs:
     name: docs
     runs-on: ubuntu-24.04
-    # The accessibility check, with its limit below, and five minutes for the rest.
-    timeout-minutes: 35
+    # The accessibility check, with its limit below, and ten minutes for the rest.
+    timeout-minutes: 40
     permissions:
       contents: read
       pages: read # whether GitHub Pages publishes from this workflow
@@ -198,11 +198,31 @@ jobs:
           folder=.cache/plugin/privacy
           [[ ! -d "$folder" ]] || find "$folder" -type f ! -name '*.woff2' ! -name '*.woff' \
             ! -name '*.ttf' ! -name '*.css' ! -name '*.js' -delete
+      # A picture or a badge whose site is slow for a moment fails the strict build, as
+      # my.home-assistant.io did on main of Dennis-Otto/homedarts-for-autodarts on 2
+      # January 2027: the privacy plugin waits five seconds for each file and then only
+      # warns. While no answer, or an error of the server (5xx, 429), is all that the
+      # build warns of, it starts again, up to twice, and takes what it has already from
+      # .cache. Anything else, such as a link to a page that isn't there or a picture
+      # that is gone (404), fails at once.
       - name: Build the website
         id: build
         if: steps.site.outputs.build == 'true'
-        timeout-minutes: 5
-        run: mkdocs build --strict
+        timeout-minutes: 10
+        run: |
+          set -o pipefail
+          log="$RUNNER_TEMP/website.log"
+          passing="^WARNING .*Couldn't retrieve .*(timed out|Max retries exceeded|Connection (aborted|broken)|: 5[0-9][0-9] Server Error|: 429 )"
+          for wait in 10 30 0; do
+            code=0
+            mkdocs build --strict 2>&1 | tee "$log" || code=$?
+            ((code != 0 && wait != 0)) || exit "$code"
+            missed="$(grep -cE "$passing" "$log" || true)"
+            others="$(grep -E '^(WARNING|ERROR) ' "$log" | grep -cvE "$passing" || true)"
+            ((missed > 0 && others == 0)) || exit "$code"
+            echo "Only files of other sites are missing, which gave no answer just now: the build starts again in $wait seconds."
+            sleep "$wait"
+          done
       # What the hooks of .github/mkdocs_blueprint.py promise, in the files that the
       # real plugins wrote, so that a new version of Material or of the i18n plugin
       # that breaks a hook fails here, before the website is published: a sitemap in

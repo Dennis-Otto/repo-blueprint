@@ -1250,6 +1250,8 @@ class FakeGitHub:
         self.runs: list[dict[str, Any]] = recorded["check_runs"]
         self.annotations: dict[str, list[dict[str, Any]]] = recorded["annotations"]
         self.comments: list[dict[str, Any]] = []
+        # The runs of the workflows for the head; those of the checks have jobs.
+        self.workflow_runs: list[dict[str, Any]] = []
         # The files of the pull request, and the artifacts of the repository.
         self.files: list[dict[str, Any]] = []
         self.artifacts: list[dict[str, Any]] = []
@@ -1329,6 +1331,8 @@ class FakeGitHub:
             if self.refused:
                 return 403, {"message": self.refused}
             return 200, self.page(self.rules, *found.groups())
+        if path == f"actions/runs?head_sha={SHA}&per_page=100":
+            return 200, {"workflow_runs": self.workflow_runs}
         if path == "actions/artifacts?name=website&per_page=100":
             return 200, {"artifacts": self.artifacts}
         if found := re.fullmatch(
@@ -1684,6 +1688,105 @@ def test_a_cancelled_check_has_not_passed() -> None:
     assert "haven't passed until they run again" in body
     assert "\n- `reuse`\n" in body
     assert "evil.example" not in body
+
+
+def held_run(number: int, name: str, conclusion: str | None) -> dict[str, Any]:
+    """A run of a workflow as GitHub answers it, such as one that it holds."""
+    return {
+        "id": number,
+        "name": name,
+        "path": f".github/workflows/{name.lower()}.yml",
+        "event": "pull_request",
+        "status": "completed" if conclusion else "in_progress",
+        "conclusion": conclusion,
+    }
+
+
+def test_workflows_that_wait_for_an_approval_are_no_all_clear() -> None:
+    # The first push of an outside contributor: only the checks that start on
+    # pull_request_target ran, and GitHub held every other workflow, none of whose
+    # checks exists yet. The coach said that every check had passed.
+    github = FakeGitHub()
+    github.runs = github.runs[:1]
+    github.finish()
+    github.workflow_runs = [
+        held_run(3, "Lint", "action_required"),
+        held_run(2, "CI", "action_required"),
+        held_run(1, "Title", "success"),
+    ]
+    part = [Part("It makes the release 1.2.0.\n", news=True)]
+
+    run_report(github, about=lambda pull: part)
+
+    body = body_of(github)
+    assert "Every check passed" not in body
+    assert body.startswith(
+        f"{MARKER}\n### PR coach\n\n⏳ No check has failed so far.\n\n"
+        "\u23f8\ufe0f **2 workflows wait for the approval of a maintainer,** and their"
+        " checks haven't run yet: `CI`, `Lint`. GitHub holds the workflows of a pull"
+        " request from a fork until a maintainer starts them with *Approve and run*,"
+        " after each push anew. The contributor has nothing to do for it.\n\n"
+    )
+
+    # One of them, next to a check that failed.
+    github.workflow_runs[1]["conclusion"] = "success"
+    github.finish("failure")
+    run_report(github)
+    body = body_of(github)
+    assert "**1 check failed.**" in body
+    assert (
+        "**1 workflow waits for the approval of a maintainer,** and its checks" in body
+    )
+
+    # Once they are approved and pass, the report says so.
+    github.workflow_runs[0]["conclusion"] = "success"
+    github.finish()
+    run_report(github)
+    assert "✅ **Every check passed.** Thank you!" in body_of(github)
+    assert "approval" not in body_of(github)
+
+
+def test_a_run_that_waited_before_counts_no_more_after_a_newer_one() -> None:
+    # Closed and opened again: each workflow has a second run, which was approved.
+    github = FakeGitHub()
+    github.workflow_runs = [
+        held_run(8, "CI", None),
+        held_run(4, "CI", "action_required"),
+        held_run(9, "Lint", "success"),
+        held_run(5, "Lint", "action_required"),
+    ]
+
+    run_report(github)
+
+    assert "approval" not in body_of(github)
+
+
+def test_many_workflows_that_wait_are_named_within_bounds() -> None:
+    github = FakeGitHub()
+    github.workflow_runs = [
+        held_run(number, f"W{number:02}", "action_required") for number in range(25)
+    ]
+
+    run_report(github)
+
+    body = body_of(github)
+    assert "**25 workflows wait for the approval of a maintainer,**" in body
+    last = blueprint.coach.FINDINGS - 1
+    assert f"`W{last:02}` and {25 - last - 1} more. GitHub holds" in body
+
+
+def test_a_merged_pull_request_speaks_of_no_workflow_that_waits() -> None:
+    github = FakeGitHub()
+    run_report(github)
+    github.finish()
+    github.merge()
+    github.workflow_runs = [held_run(1, "CI", "action_required")]
+
+    run_report(github)
+
+    body = body_of(github)
+    assert "✅ **Merged.** No check had failed. Thank you!" in body
+    assert "approval" not in body
 
 
 def test_a_check_that_ran_again_counts_with_its_newest_run() -> None:

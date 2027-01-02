@@ -119,12 +119,12 @@ The release of a merge that fails, as at a push of its tag that GitHub refuses f
 
 ## Renovate updates that fail
 
-When a pull request of Renovate fails a required check in the code of the project, as when an update changes how a dependency behaves and a test, the lint or the types catch it, the AI engine of the issue assistant writes the fix. A pull request of its own from `bot/renovate-fix/<name>`, titled `fix(deps): let <package> <version> pass`, holds the update and the fix and merges itself once every required check passes. Renovate then closes its own, as `main` has its version.
+When a pull request of Renovate fails a required check in the code of the project, as when an update changes how a dependency behaves and a test, the lint or the types catch it, the AI engine of the issue assistant writes the fix. A pull request of its own from `bot/renovate-fix/<name>`, titled `fix(deps): let <package> <version> pass`, or with the type of Renovate's own title, such as `chore(deps)`, holds the update and the fix and merges itself once every required check passes. Renovate then closes its own, as `main` has its version.
 
 - **What the engine reads:** the head of the update, Renovate's list of the updates without the release notes that it quotes, and the errors and the end of the log of each job that broke. It may only read and change files, never run one, in a job without a token that writes and without any secret but its key.
 - **What another job checks** before it commits the change as the release app: each file is plain text, decides nothing of what a workflow runs, runs with no rights and belongs to the project, not to the blueprint. The fix stays under 20 files and 600 lines.
 - **No weaker check:** the fix adds nothing that switches a check off or skips a test, such as `# noqa` or `test.skip`, changes no settings of a check, such as `.coveragerc` or `tsconfig.json`, and takes no assertion or test away. Otherwise the bot opens nothing, and the summary of its run names each file and why.
-- **What stays with a person:** a failure outside the code, a check that only `dependency-review` holds, an update that waits for its maintainer, a head that the engine tried already and a fifth try in a day. The summary says why.
+- **What stays with a person:** a failure outside the code, a check that only `dependency-review` holds, an update that waits for its maintainer, one that an open pull request of a person names, a head that the engine tried already and a fifth try in a day. The summary says why.
 - **The risk that remains** is a fix that is wrong in its meaning and still passes every check, such as an assertion changed into a weaker one: it merges as well, since the checks are its review, as they are for the update itself.
 - **On and off:** it runs where the environment `issue-assistant` holds the key of the engine, `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY`, and `.github/issue-assistant/config.toml` names the engine `claude`. The variable `RENOVATE_FIX` or `ISSUE_ASSISTANT_AI` set to `off` turns it off, and the label `no-bot-fixes` keeps it away from one pull request.
 
@@ -236,7 +236,7 @@ The job *publish the website* of Docs, and of the Dashboard, takes the website t
 ### The link check
 
 - **What it reads:** in a pull request, the documents that it changes, and every document when it changes the rules or lychee itself, or moves or deletes a file that a document may link to. The weekly run reads every document, those in `.github/` too.
-- **A site that is down for a moment** fails only the pull requests that link to it: lychee keeps the answers of the sites for a day and asks again for a link that failed.
+- **A site that is down for a moment** fails nothing: while every link that fails does so by an error of its server or a timeout, the check asks again after one minute and after two more. One that stays down fails only the pull requests that link to it, as lychee keeps the answers of the sites for a day. A page that is gone fails at once. The build of the website does the same for the pictures and badges of other sites that it downloads: when nothing but a missing answer keeps it from passing, it starts again after 10 seconds and after 30 more.
 - **[A link to a file, a folder or a heading of the repository itself](https://github.com/Dennis-Otto/repo-blueprint/blob/main/CONTRIBUTING.md#links-to-this-repository)** on `main` is read at the merge commit of the pull request, so a link to one that the pull request adds passes before the merge, and one to what it deletes fails.
 - **What it leaves out:** the changelog, the texts of the licenses in `LICENSES/` and the folders of the dependencies and of a build, such as `node_modules/` and `dist/`.
 

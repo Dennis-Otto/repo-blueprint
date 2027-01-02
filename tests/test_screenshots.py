@@ -6,14 +6,18 @@ from __future__ import annotations
 
 import base64
 import io
+import itertools
 import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
+import zlib
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import pytest
 from PIL import Image, ImageSequence
@@ -133,20 +137,37 @@ def gif(colors: list[tuple[int, int, int]], durations: list[int]) -> bytes:
     return out.getvalue()
 
 
-def apng(colors: list[tuple[int, int, int]], disposals: list[int]) -> bytes:
-    """An animated PNG with a frame of each color. A frame whose disposal differs
-    from that of the one before stays in the file, even when it repeats it."""
-    pictures = [Image.new("RGB", (2, 2), color) for color in colors]
-    out = io.BytesIO()
-    pictures[0].save(
-        out,
-        "PNG",
-        save_all=True,
-        append_images=pictures[1:],
-        duration=[100] * len(colors),
-        disposal=disposals,
+def apng(colors: list[tuple[int, int, int]]) -> bytes:
+    """An animated PNG with a frame of each color, one that repeats the frame before
+    it as well, as a recorder writes it; Pillow leaves such a frame out since 13.1."""
+    numbers = itertools.count()
+    chunks = [
+        (b"IHDR", struct.pack(">2I5B", 2, 2, 8, 2, 0, 0, 0)),
+        (b"acTL", struct.pack(">2I", len(colors), 0)),
+    ]
+    for index, color in enumerate(colors):
+        place = struct.pack(">5I2H2B", next(numbers), 2, 2, 0, 0, 1, 10, 0, 0)
+        pixels = zlib.compress((b"\0" + bytes(color) * 2) * 2)
+        chunks.append((b"fcTL", place))
+        # The first frame is the picture of a reader that knows no animation.
+        chunks.append(
+            (b"fdAT", struct.pack(">I", next(numbers)) + pixels)
+            if index
+            else (b"IDAT", pixels)
+        )
+    return b"\x89PNG\r\n\x1a\n" + b"".join(
+        struct.pack(">I", len(data))
+        + kind
+        + data
+        + struct.pack(">I", zlib.crc32(kind + data))
+        for kind, data in [*chunks, (b"IEND", b"")]
     )
-    return out.getvalue()
+
+
+def near(color: Any, other: tuple[int, int, int]) -> bool:
+    """Whether two colors are the same but for the last step of a channel, which the
+    rounding of Pillow decides when it blends two pictures: 13.1 changed it."""
+    return all(abs(a - b) <= 1 for a, b in zip(color, other, strict=True))
 
 
 def git_in(root: Path, *arguments: str) -> str:
@@ -372,7 +393,7 @@ def test_a_frame_that_repeats_the_one_before_counts_once() -> None:
         gif([blue, white], [700, 40])
     )
     assert len(frames(gif([blue, white, blue], [100, 100, 100]))) == 3
-    repeated = apng([blue, blue, white], [0, 1, 0])
+    repeated = apng([blue, blue, white])
     with Image.open(io.BytesIO(repeated)) as image:
         assert sum(1 for _ in ImageSequence.Iterator(image)) == 3
     assert frames(repeated) == frames(gif([blue, white], [100, 100]))
@@ -584,7 +605,7 @@ def test_the_difference_of_an_animation_is_that_of_its_frame_with_the_most_chang
     assert red_of(drawn) == {(0, 0), (1, 0), (2, 0)} | {
         spot for spot in outline(-2, -2, 4, 2) if spot[0] >= 0 and spot[1] >= 0
     }
-    assert drawn.getpixel((10, 5)) == (80, 80, 80)
+    assert near(drawn.getpixel((10, 5)), (80, 80, 80))
 
 
 def test_a_difference_needs_the_same_size_and_frames_and_a_change() -> None:
@@ -657,7 +678,8 @@ def test_a_difference_keeps_the_picture_recognizable(
     drawn = looked_at(difference(saved(before), saved(after)))
 
     background, text = drawn.getpixel((150, 90)), drawn.getpixel((30, 20))
-    assert (background, text) == veiled
+    assert near(background, veiled[0])
+    assert near(text, veiled[1])
     assert max(abs(a - b) for a, b in zip(veiled[0], page, strict=True)) <= 6
     assert drawn.getpixel((100, 50)) == RED
 

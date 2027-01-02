@@ -28,8 +28,8 @@ untrusted text from what may write:
   its own, as main has its version. Renovate's branch takes no commit: one there would
   keep Renovate from rebuilding it, or its next rebuild would drop it (decision 0104).
 
-One try for each head of Renovate, none while a fix of the same update is open, and a
-daily cap for the repository, counted by the runs of the workflow whose engine ran. The
+One try for each head of Renovate, none while a fix of the same update is open, of the
+bot or of a person whose pull request names that of Renovate, and a daily cap for the repository, counted by the runs of the workflow whose engine ran. The
 checks of the fix are those of any pull request; a fix that is wrong in its meaning
 and still passes them, such as an assertion changed into a weaker one in its place, is
 the risk that the maintainer accepted (decision 1409).
@@ -163,7 +163,8 @@ TIMESTAMP = re.compile(r"^[0-9-]+T[0-9:.]+Z ", re.M)
 # A title of Renovate: its type and scope, then what it updates, the version, and what
 # may follow it, such as (major), (was 0.72.0) or [security].
 TITLE = re.compile(
-    r"^\w+(?:\([^)]*\))?!?: (?:update )?(?:(?:dependency|module|package|plugin) )?"
+    r"^(?P<kind>\w+(?:\([^)]*\))?!?): "
+    r"(?:update )?(?:(?:dependency|module|package|plugin) )?"
     r"(?P<name>.+?)(?: (?:docker tag|digest))?(?: to v?(?P<version>[\w.+-]+))?"
     r"(?: \((?:major|was [^()]+)\)| \[security\])*$"
 )
@@ -194,11 +195,28 @@ def subject_of(title: str, number: int) -> str:
 
 
 def fix_title(title: str, number: int) -> str:
-    return f"fix(deps): let {subject_of(title, number)} pass"
+    """The title of the fix, of the type of Renovate's own: the update is the same, so
+    one that makes no release, such as chore(deps) for a tool of the tests, makes none
+    with its fix either, and a major one of what ships keeps its mark."""
+    found = TITLE.match(clean(title, NAME_LENGTH))
+    kind = found["kind"] if found else "fix(deps)"
+    return f"{kind}: let {subject_of(title, number)} pass"
 
 
 def fix_branch(branch: str) -> str:
     return BRANCH + branch.removeprefix(RENOVATE)
+
+
+def mend_of(api: Api, repo: str, number: int) -> int:
+    """The open pull request of a person that names the pull request of Renovate, such
+    as Lets #12 pass, or 0. One of a bot names others too, such as the release notes of
+    an update, which quote numbers of another repository."""
+    named = re.compile(rf"(?<![\w/&]){re.escape(f'#{number}')}\b")
+    for pull in api.get(f"repos/{repo}/pulls?state=open&per_page=100") or []:
+        text = f"{pull.get('title') or ''}\n{pull.get('body') or ''}"
+        if (pull.get("user") or {}).get("type") == "User" and named.search(text):
+            return int(pull["number"])
+    return 0
 
 
 # ---------------------------------------------------------------- the judgement
@@ -649,6 +667,11 @@ def decide(
     if api.get(f"repos/{repo}/pulls?state=open&head={owner}:{fix}"):
         return decision.stop(
             f"An open pull request from {fix} holds a fix of #{number}."
+        )
+    if mend := mend_of(api, repo, number):
+        return decision.stop(
+            f"#{mend} is open and names #{number}, so a person is at it. Once it is "
+            f"merged or closed, the next failure of #{number} gets its try."
         )
     tried, today = tries(api, repo, head, own, now)
     if tried:

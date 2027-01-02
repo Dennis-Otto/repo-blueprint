@@ -72,21 +72,22 @@ Some of what the blueprint turns on is free only for public repositories, and th
 | --- | --- | --- | --- | --- |
 | Actions | free | 2,000 minutes | 3,000 minutes | by the plan |
 | Rulesets for `main` | yes | no | yes | yes |
+| Auto-merge | yes | no | yes | yes |
 | Website | Pages | artifact | Pages | Pages |
 | Code scanning | yes | no (CodeQL skipped) | no (CodeQL skipped) | yes |
 | Dependency review | yes | OSV-Scanner | OSV-Scanner | yes |
 | Secret scanning | yes | gitleaks | gitleaks | with Secret Protection |
-| Environments and their secrets | yes | no | yes | yes |
+| Private reports of vulnerabilities | yes | no | no | no |
 
 GitHub Code Security and GitHub Secret Protection are for organizations on GitHub Team or Enterprise. Without them, every required check still runs and passes where nothing is wrong:
 
-- **`settings apply`** reads whether the repository is private and has GitHub Code Security. Without it, it sets the variables [`CODE_SCANNING`](reference/variables.md#code_scanning) and [`DEPENDENCY_REVIEW`](reference/variables.md#dependency_review) to `off`, and the ruleset of `main` no longer waits for an analysis of code scanning. What GitHub refuses for the plan, such as the rulesets and GitHub Pages on GitHub Free, it names as a notice, which fails nothing; it sets them once the repository is public or on a plan that has them, and sets the variables back to `on`.
+- **`settings apply`** reads whether the repository is private and has GitHub Code Security. Without it, it sets the variables [`CODE_SCANNING`](reference/variables.md#code_scanning) and [`DEPENDENCY_REVIEW`](reference/variables.md#dependency_review) to `off`, and the ruleset of `main` no longer waits for an analysis of code scanning. What GitHub doesn't offer the repository, such as the rulesets, auto-merge and GitHub Pages on GitHub Free, or the private reports of vulnerabilities and the approval of the runs of a fork, which are for public repositories alone, it names as a notice, which fails nothing; it sets them once the repository is public or on a plan that has them, and sets the variables back to `on`.
 - **CodeQL** doesn't analyze: its terms allow it on private code only with GitHub Code Security or Advanced Security. The check *codeql* passes with a notice that says so, so the required checks stay as they are.
-- **zizmor** fails on each finding, with an annotation at its line; **OSV-Scanner** and the **Scorecard** keep their findings in their checks.
+- **zizmor** fails on each finding, with an annotation at its line; **OSV-Scanner** keeps its findings in its check. The **Scorecard** is skipped, since its action supports a private repository only with Code Security.
 - **The dependency review** leaves the vulnerabilities to the check *osv-scanner (pull request)*, which compares the lock files of the pull request with those of its base. The licenses of new dependencies go unchecked.
 - **The website** of every run on `main` is, on GitHub Free, the artifact `website`, as that of a pull request is.
 - **Secret scanning** is the check *gitleaks* of every pull request; GitHub's push protection, which stops a secret before it is pushed, is missing.
-- **Environments** and their secrets, which the release and the bots use, are for private repositories on GitHub Pro, Team or Enterprise only. On GitHub Free, `settings apply` may fail on them.
+- **Environments** and their secrets, which the release and the bots use, work on GitHub Free too: GitHub takes them from `settings apply` for a private repository, although its documentation names them only from GitHub Pro on.
 
 On GitHub Free nothing protects `main`: a push goes past the checks, so keep to pull requests. `python3 .github/blueprint.py checklist` shows a private repository's step *GitHub Code Security on*.
 

@@ -213,11 +213,13 @@ jobs:
           CLIENT_ID: ${{ vars.RELEASE_AUTOMATION_CLIENT_ID }}
           KEY_SET: ${{ secrets.RELEASE_AUTOMATION_PRIVATE_KEY != '' }}
           # Who needs the app and for what, what happens without it, and whether the
-          # run fails then.
+          # run fails then. Not after a push: the first one of a new repository comes
+          # before its owner can have connected the app, and create applies the settings
+          # itself; the weekly run fails until the app is there.
           BOT: the settings bot
           TASK: apply the settings as code
           WITHOUT: no setting has changed
-          REQUIRED: "true"
+          REQUIRED: ${{ github.event_name != 'push' }}
         run: |
           if [[ -z "$CLIENT_ID" ]]; then
             missing="names no release app in the variable RELEASE_AUTOMATION_CLIENT_ID"

@@ -452,16 +452,19 @@ LYCHEE_VERSION = re.search(
 assert LYCHEE_VERSION
 # lychee, which writes down its arguments, each in brackets, the folder it runs in and
 # its token, writes $STUBS/report as its report, if there is one, and ends with the
-# code in $STUBS/code.
+# code in $STUBS/code; $STUBS/report.1 and $STUBS/code.1 are those of its first call.
 FAKE_LYCHEE = r"""#!/usr/bin/env bash
 printf 'lychee' >> "$CALLS"
 printf ' [%s]' "$@" >> "$CALLS"
 printf ' in %s token %s\n' "${PWD##*/}" "${GITHUB_TOKEN:-none}" >> "$CALLS"
+call="$(grep -c '^lychee' "$CALLS")"
+report="$STUBS/report.$call"
+[[ -f "$report" ]] || report="$STUBS/report"
 while (($# > 0)); do
-  [[ "$1" != --output || ! -f "$STUBS/report" ]] || cp "$STUBS/report" "$2"
+  [[ "$1" != --output || ! -f "$report" ]] || cp "$report" "$2"
   shift
 done
-exit "$(cat "$STUBS/code" 2>/dev/null || echo 0)"
+exit "$(cat "$STUBS/code.$call" 2>/dev/null || cat "$STUBS/code" 2>/dev/null || echo 0)"
 """
 
 
@@ -567,6 +570,63 @@ def test_lychee_fails_the_check_as_its_action_did(
     assert (runner / "output").read_text(encoding="utf-8") == f"exit_code={code}\n"
     none = "::error title=No link::lychee found no link: its arguments name no"
     assert (none in result.stdout) is (total == 0 and "--may-find-none" not in options)
+
+
+# The lines of lychee 0.24 for a link whose server failed, as in the run 52041148329 of
+# Dennis-Otto/homedarts-for-autodarts, and for one that is gone.
+DOWN = (
+    "* [503] <https://raw.githubusercontent.com/o/r/main/SECURITY.md> (at 259:251) | "
+    "Rejected status code: 503 Service Unavailable\n"
+)
+SLOW = "* [TIMEOUT] <https://example.org/> (at 3:1) | Request timed out\n"
+GONE = (
+    "* [404] <https://github.com/o/gone> (at 104:164) | Rejected status code: 404 Not "
+    "Found\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("answers", "ends", "waits"),
+    [
+        # The site is back at the second or at the third try.
+        ([DOWN], 0, ["sleep 60"]),
+        ([DOWN + SLOW, f"* [ ] {SLOW[2:]}"], 0, ["sleep 60", "sleep 120"]),
+        # It stays down: the check fails, as before.
+        ([DOWN, DOWN, DOWN], 2, ["sleep 60", "sleep 120"]),
+        # A page that is gone fails at once, also beside a site that is down.
+        ([GONE], 2, []),
+        ([DOWN + GONE], 2, []),
+        ([DOWN, GONE], 2, ["sleep 60"]),
+    ],
+)
+def test_lychee_asks_again_while_only_servers_fail(
+    tmp_path: Path, answers: list[str], ends: int, waits: list[str]
+) -> None:
+    stubs = tmp_path / "stubs"
+    for number, answer in enumerate(answers, start=1):
+        stub(stubs, f"report.{number}", f"{report_of(3)}\n{answer}")
+        stub(stubs, f"code.{number}", "2\n")
+
+    result, calls, runner = run_lychee(
+        tmp_path, "links.md", "README.md", report=report_of(3)
+    )
+
+    assert result.returncode == ends, result.stdout + result.stderr
+    assert [call for call in calls if call.startswith("sleep")] == waits
+    assert len(calls) == 2 * len(waits) + 1
+    assert result.stdout.count("lychee asks again in ") == len(waits)
+    # The log, the summary and the report of an issue have the last answer alone.
+    last = f"{report_of(3)}\n{answers[-1]}" if ends else report_of(3)
+    assert (runner / "summary").read_text(encoding="utf-8") == last
+    assert (tmp_path / "links.md").read_text(encoding="utf-8").startswith(last)
+    assert (runner / "output").read_text(encoding="utf-8") == f"exit_code={ends}\n"
+
+
+def test_the_tries_of_the_link_check_fit_into_its_step() -> None:
+    check = step("links.yml", "links", "Check the links of the documentation")
+    # lychee gives a link 30 seconds, four times with the retries of lychee.toml.
+    assert check["timeout-minutes"] * 60 > 60 + 120 + 3 * (4 * 30 + 3 * 5)
+    assert job("links.yml", "links")["timeout-minutes"] > check["timeout-minutes"]
 
 
 def test_lychee_without_a_report_says_where_to_look(tmp_path: Path) -> None:

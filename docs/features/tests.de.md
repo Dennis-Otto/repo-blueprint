@@ -42,6 +42,6 @@ Für ein Python-Paket oder eine GitHub Action: abdeckungsgesteuertes Fuzzing jed
 
 ## Property-Tests
 
-In Python- und Home-Assistant-Projekten: die Property-Tests jede Nacht mit neuen zufälligen Eingaben, über die festen Eingaben der CI hinaus; ein Fehlschlag zeigt seinen Seed in der Zusammenfassung, und ein Lauf von Hand mit diesem Seed wiederholt ihn.
+In Python- und Home-Assistant-Projekten: die Property-Tests jede Nacht mit neuen zufälligen Eingaben, über die festen Eingaben der CI hinaus; ein Fehlschlag zeigt seinen Seed in der Zusammenfassung, und ein Lauf von Hand mit diesem Seed wiederholt ihn. Eine Nacht, deren Seed nichts bewirkt, weil das Profil `local` in `tests/conftest.py` feste Eingaben hat, scheitert und sagt, was zu ändern ist.
 
 **Womit:** `properties.yml`: Hypothesis.

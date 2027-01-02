@@ -208,6 +208,7 @@ def renovate(github: FakeGitHub, root: Path) -> None:
         ],
         "actions/jobs/11/logs": LOG,
         f"pulls?state=open&head=o:{BRANCH}pytest-9.x": [],
+        "pulls?state=open&per_page=100": [],
         "users/release-app[bot]": {"id": 7},
     }
     github.lists |= {
@@ -290,7 +291,23 @@ def decided(github: FakeGitHub, root: Path, attempt: int = 1) -> Decision:
 def test_the_title_of_a_fix_names_the_package_and_its_version(
     title: str, subject: str
 ) -> None:
-    assert fix_title(title, NUMBER) == f"fix(deps): let {subject} pass"
+    assert fix_title(title, NUMBER).partition(": ")[2] == f"let {subject} pass"
+
+
+@pytest.mark.parametrize(
+    ("title", "kind"),
+    [
+        ("fix(deps): update dependency pillow to v13 [security]", "fix(deps)"),
+        # A tool of the tests: the check *release type* failed the fix(deps) of
+        # Dennis-Otto/homedarts-for-autodarts#1174, which changed only tests.
+        ("chore(deps): update dependency fast-check to v5", "chore(deps)"),
+        ("fix(deps)!: update dependency vite to v8 (major)", "fix(deps)!"),
+        ("ci: update the actions", "ci"),
+        ("Update module golang.org/x/net to v0.30.0", "fix(deps)"),
+    ],
+)
+def test_the_title_of_a_fix_has_the_type_of_the_update(title: str, kind: str) -> None:
+    assert fix_title(title, NUMBER).startswith(f"{kind}: let ")
 
 
 def test_the_branch_of_a_fix_follows_the_branch_of_renovate() -> None:
@@ -876,6 +893,34 @@ def test_an_open_fix_of_the_same_update_waits(
     assert stop(github, tmp_path) == (
         f"An open pull request from {BRANCH}pytest-9.x holds a fix of #{NUMBER}."
     )
+
+
+@pytest.mark.parametrize(
+    ("pull", "waits"),
+    [
+        ({"title": "test: let pytest 9 pass", "body": f"Mends #{NUMBER}."}, True),
+        ({"title": f"fix: what #{NUMBER} needs", "body": None}, True),
+        # Another number, one of another repository, and a pull request of a bot.
+        ({"title": "fix: x", "body": f"After #{NUMBER}1."}, False),
+        ({"title": "fix: x", "body": f"As in o/other#{NUMBER}."}, False),
+        ({"title": "x", "body": f"See #{NUMBER}", "user": {"type": "Bot"}}, False),
+        ({"title": "x", "body": f"See #{NUMBER}", "user": None}, False),
+    ],
+)
+def test_an_open_mend_of_a_person_leaves_nothing_to_the_engine(
+    github: FakeGitHub, tmp_path: Path, pull: dict[str, Any], waits: bool
+) -> None:
+    github.data["pulls?state=open&per_page=100"] = [
+        {"number": NUMBER, "title": "the update", "body": "", "user": {"type": "Bot"}},
+        {"number": 41, "user": {"type": "User"}} | pull,
+    ]
+
+    decision = decided(github, tmp_path)
+
+    assert decision.go is not waits
+    assert (
+        f"#41 is open and names #{NUMBER}, so a person is at it." in decision.said[-1]
+    ) is waits
 
 
 def run_of_the_bot(

@@ -437,11 +437,7 @@ def applied_step(drift: list[Drift], private: bool = False) -> Step:
     private repository lacks only what GitHub may not offer it on its plan."""
     open_items = [item for item in drift if not item.manual]
     only_plan = all(
-        (
-            item.setting.removeprefix("security.") in gated(private)
-            and item.want is True
-            and item.have is False
-        )
+        (item.setting in gated(private) and item.want is True and item.have is False)
         or (private and item.setting.startswith(PAID_PARTS))
         for item in open_items
     )

@@ -156,6 +156,35 @@ def test_a_kind_of_change_that_two_pull_requests_start_is_one_heading() -> None:
     assert release_changelog("1.3.0", main, result) == result
 
 
+@pytest.mark.parametrize(
+    ("older", "kept"),
+    [
+        # The name that the released sections took last, or that of the blueprint.
+        ("### Fixed\n\n- An older fix.\n", "Fixed"),
+        (
+            "### Bug fixes\n\n- Older.\n\n## 1.2.1\n\n### Fixed\n\n- Oldest.\n",
+            "Bug fixes",
+        ),
+        ("### Added\n\n- Something.\n", "Bug fixes"),
+    ],
+)
+def test_two_names_of_one_kind_of_change_are_one_heading(older: str, kept: str) -> None:
+    # Two fragments of Dennis-Otto/homedarts-for-autodarts gave the release 2.20.0 a
+    # section Bug fixes and another one Fixed.
+    main = f"{PREAMBLE}## Unreleased\n\n### Fixed\n\n- By hand.\n\n## 1.2.2\n\n{older}"
+    fragments = [
+        Fragment("changelog.d/a.md", "### Bug fixes\n\n- One.\n"),
+        Fragment("changelog.d/b.md", "### Fixed\n\n- Two.\n\n### Added\n\n- New.\n"),
+    ]
+
+    result = release_changelog("1.3.0", main, branch_changelog(main), fragments)
+
+    section = result.partition("## 1.2.2")[0]
+    assert f"### {kept}\n\n- By hand.\n- One.\n- Two.\n" in section
+    # A kind with one name in the release keeps it.
+    assert re.findall("^### (.+)$", section, re.M) == [kept, "Added"]
+
+
 def test_merged_headings_keep_an_introduction_and_paragraphs() -> None:
     text = (
         "A word first.\n\n### Notes\n\nA paragraph.\n\n"
@@ -628,7 +657,7 @@ def test_a_comment_in_a_block_of_code_is_no_heading() -> None:
     main = main_changelog(unreleased="")
     fragments = [
         fragment("a-install.md", EXAMPLE),
-        fragment("b-quote.md", "### Fixed\n\n- ```sh\n# a comment\n```\n"),
+        fragment("b-quote.md", "### Security\n\n- ```sh\n# a comment\n```\n"),
         fragment("c-token.md", FIX),
     ]
 
@@ -640,7 +669,7 @@ def test_a_comment_in_a_block_of_code_is_no_heading() -> None:
     assert healed(crlf, known) == (crlf, [])
     result = release_changelog("1.3.0", main, branch_changelog(main), fragments)
     assert section_of(result) == (
-        f"{EXAMPLE}\n{FIX}\n### Fixed\n\n- ```sh\n# a comment\n```"
+        f"{EXAMPLE}\n{FIX}\n### Security\n\n- ```sh\n# a comment\n```"
     )
     assert release_changelog("1.3.0", main, result, fragments) == result
     # The text of Unreleased and the notes of a release keep their code as well.

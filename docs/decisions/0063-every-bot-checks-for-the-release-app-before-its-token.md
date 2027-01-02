@@ -1,6 +1,6 @@
 # Every bot checks for the release app before its token, and fails without it only when its work is the app's
 
-- Status: accepted
+- Status: accepted, amended by [1539](1539-the-release-bot-waits-for-its-app-and-a-push-of-a-new-repository-is-green.md), with which the release bot opens no release pull request without the app, and the settings bot only warns after a push
 - Date: 2026-10-24
 
 ## Context

@@ -323,6 +323,27 @@ def test_without_code_scanning_no_workflow_sends_its_findings_there(
 
 
 @pytest.mark.parametrize("kind", ["blueprint", *KINDS])
+def test_the_scorecard_rates_a_private_repository_only_with_code_security(
+    projects: Mapping[str, Path], kind: str
+) -> None:
+    # Its action supports no other private repository, where its run was red: the job
+    # couldn't even check out the code, as its rights named no right to read it.
+    root = ROOT if kind == "blueprint" else projects[kind]
+    job = job_in(
+        (root / ".github/workflows/scorecard.yml").read_text("utf-8"), "analysis"
+    )
+    assert condition_of(job) == (
+        f"{WITH_CODE_SCANNING} || !github.event.repository.private"
+    )
+    # The published results allow a job no right to write but these two.
+    assert job["permissions"] == {
+        "contents": "read",
+        "security-events": "write",
+        "id-token": "write",
+    }
+
+
+@pytest.mark.parametrize("kind", ["blueprint", *KINDS])
 def test_without_code_scanning_codeql_does_not_analyze(
     projects: Mapping[str, Path], kind: str
 ) -> None:
@@ -464,6 +485,81 @@ def test_the_docs_workflow_builds_the_website_once_and_keeps_its_downloads_a_wee
     base = (folder / ".github/mkdocs-blueprint.yml").read_text(encoding="utf-8")
     assert "cache_dir" not in base
     assert "/.cache/" in (folder / ".gitignore").read_text(encoding="utf-8").split("\n")
+
+
+# What MkDocs wrote in the run 53343529416 of Dennis-Otto/homedarts-for-autodarts when a
+# site gave no answer, before it ended with the error of a file that isn't there.
+SLOW = (
+    "WARNING -  Couldn't retrieve https://my.home-assistant.io/badges/blueprints.svg: "
+    "HTTPSConnectionPool(host='my.home-assistant.io', port=443): Read timed out. "
+    "(read timeout=5)\n"
+)
+CRASHED = (
+    "FileNotFoundError: [Errno 2] No such file or directory: "
+    "'.cache/plugin/privacy/assets/external/my.home-assistant.io/badges/blueprints.svg'\n"
+)
+BUSY = SLOW.partition(": HTTPS")[0] + ": 503 Server Error: Service Unavailable\n"
+LIMITED = SLOW.partition(": HTTPS")[0] + ": 429 Client Error: Too Many Requests\n"
+DOWN = SLOW.replace("Read timed out.", "Max retries exceeded with url: /badges")
+REFUSED = SLOW.partition(": HTTPS")[0] + ": 404 Client Error: Not Found\n"
+# The plugin never asks an address of the local network.
+LOCAL = (
+    "WARNING -  Couldn't retrieve http://10.0.0.1/x.svg: Destination is not allowed\n"
+)
+DEAD_LINK = "WARNING -  Doc file 'index.md' contains a link 'x.md', but the target is not found.\n"
+# MkDocs, which writes the output of each call and ends with 1 while it has one.
+MKDOCS = """printf 'mkdocs %s\\n' "$*" >> "$CALLS"
+echo "INFO    -  Building documentation"
+call="$(grep -c '^mkdocs' "$CALLS")"
+[[ ! -f "$RUNNER_TEMP/build.$call" ]] || { cat "$RUNNER_TEMP/build.$call" >&2; exit 1; }
+"""
+SLEEP = """printf 'sleep %s\\n' "$*" >> "$CALLS"
+"""
+
+
+@pytest.mark.parametrize(
+    ("builds", "code", "waits"),
+    [
+        ([], 0, []),
+        ([SLOW + CRASHED], 0, ["sleep 10"]),
+        ([BUSY, LIMITED], 0, ["sleep 10", "sleep 30"]),
+        ([DOWN + BUSY], 0, ["sleep 10"]),
+        # A site that stays away fails the build, as before.
+        ([SLOW, SLOW, SLOW], 1, ["sleep 10", "sleep 30"]),
+        # What a person has to fix fails at once, also beside a slow site.
+        ([DEAD_LINK], 1, []),
+        ([SLOW + DEAD_LINK], 1, []),
+        ([REFUSED], 1, []),
+        ([SLOW + REFUSED], 1, []),
+        ([LOCAL], 1, []),
+        ([CRASHED], 1, []),
+        ([SLOW, DEAD_LINK], 1, ["sleep 10"]),
+    ],
+)
+def test_the_website_builds_again_when_only_another_site_is_slow(
+    tmp_path: Path, builds: list[str], code: int, waits: list[str]
+) -> None:
+    calls = tmp_path / "calls"
+    calls.touch()
+    done = workflow_steps.run_step(
+        tmp_path,
+        "docs.yml",
+        "docs",
+        "Build the website",
+        env={"CALLS": calls.as_posix()},
+        stubs={"mkdocs": MKDOCS, "sleep": SLEEP},
+        files={
+            f"$RUNNER_TEMP/build.{number}": text
+            for number, text in enumerate(builds, start=1)
+        },
+    )
+
+    assert done.returncode == code, done.stdout + done.stderr
+    lines = calls.read_text(encoding="utf-8").splitlines()
+    assert [line for line in lines if line.startswith("sleep")] == waits
+    assert lines.count("mkdocs build --strict") == len(waits) + 1
+    # The log has what each build said.
+    assert all(text in done.stdout for text in builds)
 
 
 @pytest.mark.parametrize("kind", ["blueprint", *KINDS])
@@ -1385,9 +1481,10 @@ def test_every_website_is_checked_for_its_accessibility(
     assert "REPORT_ONLY" not in docs
     # A timeout fails the check now, and every page took 437 seconds on homedarts, the
     # slowest website, at one width, and a second width opens each page twice as often,
-    # so the limit is about twice that, and the job has room for it.
+    # so the limit is about twice that, and the job has room for it and for the build,
+    # which may start twice more (10 minutes).
     assert step["timeout-minutes"] == 30
-    assert job_with(docs, step["name"])["timeout-minutes"] == 35
+    assert job_with(docs, step["name"])["timeout-minutes"] == 40
     assert step["if"] == "${{ !cancelled() && steps.build.outcome == 'success' }}"
     assert step["env"] == {"EVENT": "${{ github.event_name }}"}
     assert step["run"] == (
@@ -1400,8 +1497,9 @@ def test_every_website_is_checked_for_its_accessibility(
         "esac\n"
     )
     steps = job_with(docs, "Check the accessibility of the website")["steps"]
-    runs = [each.get("run") for each in steps]
-    built = runs.index("mkdocs build --strict")
+    build = step_named(docs, "Build the website")
+    assert "mkdocs build --strict" in build["run"]
+    built = steps.index(build)
     install = step_named(docs, "Set up the accessibility check")
     assert "npm ci --prefix .github/a11y --ignore-scripts" in install["run"]
     tools = steps.index(install)

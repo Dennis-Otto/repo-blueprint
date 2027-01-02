@@ -70,6 +70,9 @@ def test_the_blueprint_follows_its_own_template(tmp_path: Path) -> None:
         project_type="github-action",
         python_package="blueprint",
         license="MIT-0",
+        # The year of the first release, which the license keeps. The default is the
+        # year of today, with which this test failed from the first of January on.
+        copyright="2026 Dennis Otto",
         successor=True,
         homepage="https://dennis-otto.github.io/repo-blueprint/",
     )
@@ -1103,11 +1106,85 @@ def test_python_projects_run_property_tests_every_night(
 
     if kind in ("home-assistant", "python-package", "github-action"):
         assert workflow.exists()
-        assert 'settings.register_profile("local"' in (
-            project / "tests/conftest.py"
-        ).read_text(encoding="utf-8")
+        assert LOCAL_PROFILE in (project / "tests/conftest.py").read_text(
+            encoding="utf-8"
+        )
     else:
         assert not workflow.exists()
+
+
+# The profile of the nightly run, and as it was until January 2027.
+LOCAL_PROFILE = 'settings.register_profile("local", deadline=None, derandomize=False)\n'
+INHERITED = 'settings.register_profile("local", deadline=None)\n'
+# A property test that keeps what it tries.
+TRIES = """import os
+
+from hypothesis import given, settings
+from hypothesis import strategies as st
+
+
+@settings(max_examples=5)
+@given(st.integers())
+def test_any_number(number: int) -> None:
+    with open(os.environ["TRIED"], "a", encoding="utf-8") as tried:
+        print(number, file=tried)
+"""
+
+
+@pytest.mark.skipif(BASH is None, reason="the step runs in bash, Git Bash on Windows")
+def test_the_property_tests_of_the_night_follow_their_seed(
+    projects: dict[str, Path], tmp_path: Path
+) -> None:
+    conftests = {
+        (projects[kind] / "tests/conftest.py").read_text(encoding="utf-8")
+        for kind in ("home-assistant", "python-package", "github-action")
+    }
+    [conftest] = conftests
+
+    def night(
+        name: str, seed: int, conftest: str
+    ) -> tuple[workflow_steps.StepResult, str]:
+        folder = tmp_path / name
+        folder.mkdir()
+        tried = folder / "tried.txt"
+        tried.touch()
+        done = workflow_steps.run_step(
+            folder,
+            "properties.yml",
+            "properties",
+            "Run the property tests with random inputs",
+            env={"SEED": str(seed), "TRIED": tried.as_posix()},
+            stubs={"python": f'exec "{Path(sys.executable).as_posix()}" "$@"\n'},
+            files={"tests/conftest.py": conftest, "tests/test_any.py": TRIES},
+            root=projects["python-package"],
+        )
+        return done, tried.read_text(encoding="utf-8")
+
+    first, tried = night("first", 5, conftest)
+    again, same = night("again", 5, conftest)
+    second, other = night("second", 6, conftest)
+
+    # The run is one of the CI, where Hypothesis starts with fixed inputs.
+    for done in (first, again, second):
+        assert done.returncode == 0, done.stdout + done.stderr
+        assert "fixed inputs" not in done.stdout
+    assert tried
+    assert tried == same
+    assert tried != other
+
+    # A project whose conftest.py is older hears of it, and what it has to change.
+    assert LOCAL_PROFILE in conftest
+    fixed, _ = night("fixed", 5, conftest.replace(LOCAL_PROFILE, INHERITED))
+
+    assert fixed.returncode == 1, fixed.stdout + fixed.stderr
+    assert "::error title=Property tests with fixed inputs::" in fixed.stdout
+    assert LOCAL_PROFILE.strip() in fixed.summary
+
+    # A project without a property test passes, as before.
+    nothing, _ = night("nothing", 5, f"{conftest}\ncollect_ignore = ['test_any.py']\n")
+
+    assert nothing.returncode == 0, nothing.stdout + nothing.stderr
+    assert "No property tests to run." in nothing.summary
 
 
 def test_several_copyright_holders(tmp_path: Path) -> None:

@@ -239,8 +239,8 @@ jobs:
           # Who needs the app and for what, what happens without it, and whether the
           # run fails then.
           BOT: the release bot
-          TASK: start the checks of the release pull request, write the rows of the index of decisions into it and sign the release tags
-          WITHOUT: release-please keeps the release pull request with the token of the job, which starts none of its checks, no release can be published, and docs/decisions/README.md gains no row for a new record until you run python3 .github/blueprint.py decisions --complete yourself
+          TASK: open the release pull request, start its checks and sign the release tags
+          WITHOUT: no release pull request comes until then, and the first one takes up everything merged so far
           REQUIRED: "false"
         run: |
           if [[ -z "$CLIENT_ID" ]]; then
@@ -370,6 +370,7 @@ jobs:
       # the last release; of one of anyone who doesn't belong to the repository, and of
       # a bot, the title alone. The token of the job starts no workflow with the edit.
       - name: Give release-please the title of each merged pull request
+        if: steps.app.outputs.token != ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -377,19 +378,21 @@ jobs:
           script=.github/blueprint.py
           [[ -f "$script" ]] || script=blueprint.py
           python3 "$script" --repo "$GITHUB_REPOSITORY" commit-overrides | tee -a "$GITHUB_STEP_SUMMARY"
+      # Only as the release app: the settings as code let no workflow open a pull
+      # request with the token of a job, which would start none of its checks either, so
+      # without the app every push to main would fail here.
       - name: Update the release pull request, or create the release
         id: release
+        if: steps.app.outputs.token != ''
         uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
         with:
-          # A pull request of the release app starts the checks; one of the job's
-          # GITHUB_TOKEN would start none.
-          token: ${{ steps.app.outputs.token || secrets.GITHUB_TOKEN }}
+          token: ${{ steps.app.outputs.token }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
           # Releases only on the tags that the step above signed: a release pull request
-          # merged after it looked, or a run without the release app, would get a tag
-          # without a signature, which the build refuses and nobody can delete. Its
-          # release waits for the next run, which signs the tag first.
+          # merged after it looked would get a tag without a signature, which the build
+          # refuses and nobody can delete. Its release waits for the next run, which
+          # signs the tag first.
           skip-github-release: ${{ steps.sign.outputs.signed != 'true' }}
       - name: Take up a release that an earlier run left as a draft
         id: resume

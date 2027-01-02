@@ -100,7 +100,7 @@ def test_a_validation_that_could_not_reach_something_runs_again(
     done = validated(tmp_path, step, (code, output), (code, output), (0, PASSED))
 
     assert done.returncode == 0, done.stdout
-    assert calls(done) == ["docker", "sleep 10", "docker", "sleep 20", "docker"]
+    assert calls(done) == ["docker", "sleep 30", "docker", "sleep 90", "docker"]
     # The output of each try is in the log, and a check that passed shows no error.
     assert done.stdout.count(output) >= 2
     assert done.stdout.endswith(PASSED)
@@ -150,7 +150,7 @@ def test_a_fault_of_the_project_fails_as_soon_as_everything_is_reached(
     done = validated(tmp_path, HACS, (1, HACS_503), (1, NO_TOPICS), (0, PASSED))
 
     assert done.returncode == 1
-    assert calls(done) == ["docker", "sleep 10", "docker"]
+    assert calls(done) == ["docker", "sleep 30", "docker"]
     assert [error.split(" failed: ")[0] for error in errors(done)] == [
         " <Validation topics>",
         " <Integration o/r> 1/10 checks failed",
@@ -220,7 +220,7 @@ def test_a_validation_that_never_reaches_something_fails_as_an_outage(
     # flaky-test bot and the bot that fixes what an update of Renovate breaks read as
     # a failure outside the code.
     assert done.returncode == code
-    assert calls(done) == ["docker", "sleep 10", "docker", "sleep 20", "docker"]
+    assert calls(done) == ["docker", "sleep 30", "docker", "sleep 90", "docker"]
     said = (
         f"{who} couldn't check the integration in three tries ({why}),"
         f" {CHECK_UNAVAILABLE}, and not a problem of this change. Run the job again."
@@ -253,8 +253,8 @@ def test_each_try_of_a_validation_ends_within_its_step() -> None:
     assert "timeout --kill-after=10 120 " in job["env"]["AGAIN"]
     for name in (HACS, HASSFEST):
         step = workflow_steps.step_in(job, name)
-        # Three tries of 130 seconds at most, and the waits of 10 and 20 between them.
-        assert step["timeout-minutes"] * 60 > 3 * 130 + 30
+        # Three tries of 130 seconds at most, and the waits of 30 and 90 between them.
+        assert step["timeout-minutes"] * 60 > 3 * 130 + 120
         assert "docker run" in step["run"].partition("again ")[2]
         limits.append(step["timeout-minutes"])
     oldest = workflow_steps.step_in(

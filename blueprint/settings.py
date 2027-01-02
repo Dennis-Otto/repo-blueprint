@@ -185,14 +185,22 @@ PLAN_GATED = ("secret_scanning_non_provider_patterns",)
 UNOFFERED = "not offered"
 
 
-def read_security(api: Api, repo: str) -> dict[str, bool | str]:
+def read_security(api: Api, repo: str, private: bool = False) -> dict[str, bool | str]:
     analysis = (api.get(f"repos/{repo}") or {}).get("security_and_analysis")
-    reporting = api.get(f"repos/{repo}/private-vulnerability-reporting") or {}
+    if analysis is None and private and lacks_code_scanning(api, repo):
+        # GitHub names no switch at all to a private repository on GitHub Free, also
+        # not to a token that may read them.
+        analysis = {}
+    reporting = api.get(f"repos/{repo}/private-vulnerability-reporting")
     fixes = api.get(f"repos/{repo}/automated-security-fixes") or {}
     immutable = api.get(f"repos/{repo}/immutable-releases") or {}
     have: dict[str, bool | str] = {
         "immutable_releases": bool(immutable.get("enabled")),
-        "private_vulnerability_reporting": bool(reporting.get("enabled")),
+        # Only a public repository takes private reports of strangers; GitHub doesn't
+        # know the switch of a private one.
+        "private_vulnerability_reporting": UNOFFERED
+        if reporting is None and private
+        else bool((reporting or {}).get("enabled")),
         "dependabot_alerts": api.exists(f"repos/{repo}/vulnerability-alerts"),
         "dependabot_security_updates": bool(fixes.get("enabled")),
     }
@@ -208,13 +216,17 @@ def read_security(api: Api, repo: str) -> dict[str, bool | str]:
     return have
 
 
-def check_security(api: Api, repo: str, want: dict[str, bool]) -> list[Drift]:
-    have = read_security(api, repo)
+def check_security(
+    api: Api, repo: str, want: dict[str, bool], private: bool = False
+) -> list[Drift]:
+    have = read_security(api, repo, private)
     drift = []
     for key, value in want.items():
         current = have.get(key)
         if current == UNOFFERED:
-            if value:
+            if value and private:
+                drift.append(lacking(repo, Drift(f"security.{key}", value, current)))
+            elif value:
                 manual = (
                     f"GitHub doesn't offer {key} for {repo}; set {key} = false under"
                     " [security] in .github/repository.project.toml to stop asking"
@@ -244,9 +256,6 @@ def apply_security(api: Api, repo: str, drift: list[Drift]) -> None:
         drift, key=lambda item: item.setting != "security.dependabot_alerts"
     ):
         key = item.setting.removeprefix("security.")
-        if item.manual:
-            # Not offered: a request would be refused, and the others with it.
-            continue
         if key in switches:
             request = api.put if item.want else api.delete
             done = "on" if item.want else "off"
@@ -265,19 +274,25 @@ def apply_security(api: Api, repo: str, drift: list[Drift]) -> None:
     attempts.finish()
 
 
+# The switch of auto-merge, which GitHub offers a private repository only on a paid
+# plan, as the rulesets.
+AUTO_MERGE = "repository.allow_auto_merge"
+
+
 def gated(private: bool) -> tuple[str, ...]:
-    """The switches of security_and_analysis that the plan of a repository decides:
-    on a private one every switch of secret scanning, which GitHub offers it only with
-    GitHub Secret Protection (decision 0082)."""
-    return ANALYSIS if private else PLAN_GATED
+    """The settings that the plan of a repository decides, which GitHub accepts and
+    keeps off where the plan lacks them: on a private one every switch of secret
+    scanning, which GitHub offers it only with GitHub Secret Protection (decision
+    0082), and auto-merge."""
+    switches = tuple(f"security.{key}" for key in (ANALYSIS if private else PLAN_GATED))
+    return (*switches, AUTO_MERGE) if private else switches
 
 
 def kept(
     repo: str, sent: list[Drift], have: list[Drift], private: bool = False
 ) -> list[Drift]:
-    """The drift after an apply that sent `sent`, in which a switch of
-    security_and_analysis that depends on the plan and that GitHub accepted but kept
-    as it was is a notice.
+    """The drift after an apply that sent `sent`, in which a switch that depends on
+    the plan and that GitHub accepted but kept as it was is a notice.
 
     GitHub answers the write of a switch that the plan of the repository lacks with
     success and leaves the switch as it was, as it keeps the generic patterns of secret
@@ -287,12 +302,12 @@ def kept(
     tried = {
         item.setting
         for item in sent
-        if item.setting.removeprefix("security.") in gated(private) and not item.notice
+        if item.setting in gated(private) and not item.notice
     }
     result = []
     for item in have:
         if item.setting in tried and not item.notice:
-            key = item.setting.removeprefix("security.")
+            table, key = item.setting.split(".")
             state = "on" if item.have else "off"
             item = replace(
                 item,
@@ -301,7 +316,7 @@ def kept(
                     f"GitHub accepted {key} = {json.dumps(item.want)} for {repo} but"
                     f" keeps it {state}, likely because the plan of the repository lacks"
                     " the switch;"
-                    f" set {key} = {json.dumps(item.have)} under [security] in"
+                    f" set {key} = {json.dumps(item.have)} under [{table}] in"
                     " .github/repository.project.toml to stop asking for it"
                 ),
             )
@@ -632,20 +647,39 @@ def line_of(text: str, reference: str) -> int:
 
 
 def check_actions(
-    api: Api, repo: str, want: dict[str, Json], named: dict[str, str] | None = None
+    api: Api,
+    repo: str,
+    want: dict[str, Json],
+    named: dict[str, str] | None = None,
+    private: bool = False,
 ) -> list[Drift]:
     permissions = api.get(f"repos/{repo}/actions/permissions") or {}
     have = dict(api.get(f"repos/{repo}/actions/permissions/workflow") or {})
     have["sha_pinning_required"] = permissions.get("sha_pinning_required", False)
     have["allowed_actions"] = permissions.get("allowed_actions", "all")
-    approval = (
-        api.get(f"repos/{repo}/actions/permissions/fork-pr-contributor-approval") or {}
-    )
-    have["fork_pr_approval"] = approval.get("approval_policy")
-    drift = [
+    unasked = ["selected", TARGET]
+    drift = []
+    try:
+        approval = (
+            api.get(f"repos/{repo}/actions/permissions/fork-pr-contributor-approval")
+            or {}
+        )
+        have["fork_pr_approval"] = approval.get("approval_policy")
+    except GitHubError as error:
+        # No fork of a stranger can send a private repository a pull request, so GitHub
+        # has no approval of its runs to set there, and answers 422.
+        if not (private and refused_by_plan(error)):
+            raise
+        unasked.append("fork_pr_approval")
+        if "fork_pr_approval" in want:
+            item = Drift(
+                "actions.fork_pr_approval", want["fork_pr_approval"], UNOFFERED
+            )
+            drift.append(lacking(repo, item, error))
+    drift += [
         Drift(f"actions.{key}", value, have.get(key))
         for key, value in want.items()
-        if key not in ("selected", TARGET) and have.get(key) != value
+        if key not in unasked and have.get(key) != value
     ]
     selected = want.get("selected")
     if want.get("allowed_actions") == "selected" and isinstance(selected, dict):
@@ -773,7 +807,7 @@ def apply_actions(
 ) -> None:
     keys = {item.setting.removeprefix("actions.") for item in drift}
     # An action that a workflow runs and the list lacks: the list would stop it.
-    lacking = any(item.manual for item in drift)
+    incomplete = any(item.manual for item in drift)
     if keys & {"default_workflow_permissions", "can_approve_pull_request_reviews"}:
         api.put(
             f"repos/{repo}/actions/permissions/workflow",
@@ -784,7 +818,7 @@ def apply_actions(
                 ],
             },
         )
-    switch = "allowed_actions" in keys and not lacking
+    switch = "allowed_actions" in keys and not incomplete
     if switch or "sha_pinning_required" in keys:
         current = api.get(f"repos/{repo}/actions/permissions") or {}
         api.put(
@@ -803,7 +837,7 @@ def apply_actions(
         )
     # The list comes after the switch to the selected actions, which it needs.
     if any(key.startswith("selected.") for key in keys):
-        if lacking:
+        if incomplete:
             widen_selected_actions(api, repo, want["selected"])
         else:
             api.put(
@@ -2095,18 +2129,36 @@ def check(
 ) -> list[Drift]:
     """The differences of GitHub from the settings; private says whether a refusal
     that names the plan is one of what the plan of a private repository lacks."""
-    return (
-        check_repository(api, repo, settings.repository)
-        + check_security(api, repo, settings.security)
-        + check_actions(api, repo, settings.actions, settings.workflows)
-        + check_policies(
-            api, repo, settings.actions.get(TARGET, []), settings.triggers, private
+    repository = check_repository(api, repo, settings.repository)
+    security = check_security(api, repo, settings.security, private)
+    actions = check_actions(api, repo, settings.actions, settings.workflows, private)
+    policies = check_policies(
+        api, repo, settings.actions.get(TARGET, []), settings.triggers, private
+    )
+    rules = rulesets_and_code_owners(api, repo, settings.rulesets, private)
+    pages = check_pages(api, repo, settings.pages)
+    if any(item.setting == "rulesets" for item in rules):
+        # A plan without rulesets for a private repository has neither auto-merge nor
+        # the website: GitHub offers all three from the same plans on.
+        repository, pages = (
+            [
+                lacking(repo, item)
+                if item.setting in (AUTO_MERGE, "pages") and item.want
+                else item
+                for item in part
+            ]
+            for part in (repository, pages)
         )
-        + rulesets_and_code_owners(api, repo, settings.rulesets, private)
+    return (
+        repository
+        + security
+        + actions
+        + policies
+        + rules
         + check_classic_protection(api, repo, private)
         + check_variables(api, repo, settings.variables)
         + check_environments(api, repo, settings.environments)
-        + check_pages(api, repo, settings.pages)
+        + pages
         + check_labels(api, repo, settings.labels)
         + check_community(api, repo)
     )
@@ -2130,12 +2182,18 @@ CODE_SECURITY = ("advanced_security", "code_security")
 # How GitHub refuses a part that the plan of a private repository lacks, such as a
 # ruleset ("Upgrade to GitHub Pro or make this repository public to enable this
 # feature"), the website ("Your current plan does not support GitHub Pages for this
-# repository") or a switch that needs a product of GitHub Advanced Security.
+# repository") or a switch that needs a product of GitHub Advanced Security, and what
+# GitHub has for public repositories alone ("Fork PR approval is not allowed for
+# private repositories", "Secret scanning is not available for this repository").
 PLAN_REFUSAL = re.compile(
     r"upgrade to github|make this repository public|current plan"
-    r"|advanced security|secret protection|code security",
+    r"|advanced security|secret protection|code security"
+    r"|not (?:allowed|available) for (?:private repositories|this repository)",
     re.IGNORECASE,
 )
+# How GitHub refuses the code scanning of a repository without GitHub Code Security to
+# a token that may read its administration; one that may not hears of its permission.
+NO_CODE_SCANNING = re.compile(r"not enabled|must be enabled", re.IGNORECASE)
 # The prefix of the differences of each part of the settings.
 PARTS = {
     "repository": "repository.",
@@ -2156,7 +2214,7 @@ class Plan:
 
     private: bool
     # GitHub Code Security on a private repository; None where the token may not
-    # read security_and_analysis, which then decides nothing.
+    # read the security of the repository, which then decides nothing.
     code_security: bool | None
 
     @property
@@ -2164,12 +2222,27 @@ class Plan:
         return True if not self.private else self.code_security
 
 
+def lacks_code_scanning(api: Api, repo: str) -> bool:
+    """Whether GitHub says that the private repository has no code scanning.
+
+    On GitHub Free it leaves security_and_analysis null, for the owner as for a token
+    that may not read it, so the default setup of CodeQL tells the two apart: GitHub
+    answers that code scanning isn't enabled, or that the token may not ask."""
+    try:
+        api.get(f"repos/{repo}/code-scanning/default-setup")
+    except GitHubError as error:
+        return error.status == 403 and bool(NO_CODE_SCANNING.search(error.said))
+    return False
+
+
 def read_plan(api: Api, repo: str) -> Plan:
     data = api.get(f"repos/{repo}") or {}
     private = data.get("private") is True
     analysis = data.get("security_and_analysis")
     if not isinstance(analysis, dict):
-        return Plan(private, None)
+        return Plan(
+            private, False if private and lacks_code_scanning(api, repo) else None
+        )
     return Plan(
         private,
         any(
@@ -2184,17 +2257,21 @@ def refused_by_plan(error: GitHubError) -> bool:
     """Whether GitHub refused a part of the settings with an answer that names the
     plan; the callers ask only for a private repository, since a public one has every
     part, and such an answer there, as from a policy of an organization, still fails."""
-    return error.status in (403, 422) and bool(PLAN_REFUSAL.search(error.message))
+    return error.status in (403, 422) and bool(
+        PLAN_REFUSAL.search(f"{error.message}: {error.said}")
+    )
 
 
-def lacking(repo: str, item: Drift, error: GitHubError) -> Drift:
-    """The difference of a part that the plan of the repository lacks, as a notice."""
+def lacking(repo: str, item: Drift, error: GitHubError | None = None) -> Drift:
+    """The difference of a part that the plan of the private repository lacks, as a
+    notice, with the answer of GitHub where it refused a request."""
+    answer = f' and answered "{error.said}"' if error else ""
     return replace(
         item,
         notice=True,
         manual=(
             f"GitHub doesn't offer it to the private repository {repo} on its plan"
-            f' and answered "{error.message}"; the next run of the settings sets it'
+            f"{answer}; the next run of the settings sets it"
             " once the repository is public or on a plan that offers it"
         ),
     )
@@ -2277,7 +2354,12 @@ def apply(
     """
 
     def part(prefix: str) -> list[Drift]:
-        return [item for item in drift if item.setting.startswith(prefix)]
+        # What GitHub doesn't offer the repository is no request.
+        return [
+            item
+            for item in drift
+            if item.setting.startswith(prefix) and not item.notice
+        ]
 
     steps: list[tuple[str, Callable[[], None]]] = [
         ("repository", lambda: apply_repository(api, repo, part("repository."))),
